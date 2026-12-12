@@ -31,6 +31,9 @@ src/backend/
     bootstrap/
       dependencies.py
       lifespan.py
+    dependencies/
+      modules.py
+      usecases.py
     infrastructure/
       database/
         base.py
@@ -74,6 +77,7 @@ src/backend/
       api_key.py
       oauth.py
     routers/
+      exception_handlers.py
       v1/
         auth.py
         api_key.py
@@ -237,7 +241,7 @@ sequenceDiagram
     else Domain failure
         S-->>R: Domain exception (ServiceException)
         R-->>C: Exception propagation
-        M-->>C: HTTP error via app/main.py ServiceException handler
+        M-->>C: HTTP error via registered exception handler
     end
 ```
 
@@ -268,17 +272,27 @@ sequenceDiagram
 
 ### 모듈로 전환한 인증 흐름
 
-이메일 회원가입, 비밀번호 로그인(두 요청 형식), 비밀번호 변경에는 아래 저장소 경계를
+이메일 회원가입, 비밀번호 로그인(두 요청 형식), 비밀번호 변경, 세션 갱신, 로그아웃, 계정 토큰 정리에 아래 저장소 경계를
 적용한다. 그 외 기능은 기존 규칙을 따른다.
 
 - 모듈 공개 계약에는 표준 라이브러리만 사용한다. User는 UserInfo를 반환한다.
   Credential은 기존 해시를 모듈 내부에 보관하고 어댑터에서 해싱과 검증을 스레드로 넘긴다.
   인증 코드 소비와 세션 갱신 권한 폐기 후 같은 트랜잭션에서만 준비된 조건부 변경을 호출한다.
-- Bootstrap에서 액세스 토큰 단독 발급은 AccessTokenIssuer에, 세션 토큰 쌍 발급은 TokenProvider에 연결한다.
+- `app/dependencies/modules.py`에서 액세스 토큰 발급·검증과 세션 ID 생성 인터페이스를 연결한다.
+  JWT 라이브러리는 Session 인프라에서만 사용한다.
+- RefreshToken은 세션 인증과 활성 사용자 조회 후 기존 토큰과 로그인 유지 설정을 보존하며
+  만료 시간을 갱신한다. Session은 쿠키 CSRF와 소유자를 검증한다. Redis는 갱신 직전에
+  저장된 세션을 다시 비교해 로그아웃한 세션이 복구되지 않도록 한다.
+  Logout은 사용자의 모든 세션을 해제한다. Redis만 사용하는 작업은 DB 세션을 열지 않는다.
+- Verification은 이메일 인증과 비밀번호 재설정 링크의 키·유효기간을 각각 관리한다.
+  최신 링크만 한 번 사용할 수 있도록 원자적으로 처리한다. 계정 삭제 후에는
+  ClearAccountTokens가 두 모듈을 호출해 토큰을 정리한다.
 - login_attempt는 계정·세션과 별개로 IP별 비밀번호 로그인 실패를 제한한다.
   Redis는 첫 실패부터의 유효 시간과 횟수를 저장하고 도메인 정책은 남은 시도 횟수를 계산한다.
   로그인에 성공하면 카운터를 초기화한다.
-- AuthService는 요청값과 결과를 변환하며 `app/bootstrap/auth.py`에서 의존성을 조립한다.
+- AuthService는 요청값과 결과를 변환하고 유즈케이스를 호출한다.
+  `app/dependencies/usecases.py`는 유즈케이스 조립만 담당한다.
+  Bootstrap은 공통 자원과 앱 시작·종료만 관리한다.
   여러 모듈의 공개 계약은 `app/usecases/`에서만 조합한다. 모듈 간 참조와 업무 코드에서
   구현체를 직접 참조하는 행위를 금지한다.
 - 모듈은 자체 계약과 구현체를 소유한다. SQL 어댑터는 기존 매핑 중 자기 도메인의 행만 사용한다.
@@ -293,7 +307,7 @@ sequenceDiagram
 - 비밀번호 변경에만 잠금이 적용되는 조회 구현을 주입한다. 같은 트랜잭션에서 기존 해시를 기준으로
   변경을 준비하고 인증 코드를 소비한 뒤 세션 갱신을 차단하고 변경을 실행한다.
   Redis 장애 시 변경을 중단한다. 이후 DB 저장이 실패해도 코드 소비와 세션 무효화는 되돌리지 않는다.
-- 모듈 예외는 조립 경계에서 기존 인증 오류로 변환한다. 구조 검사는 import 경계와 유즈케이스 예외 처리
+- 라우터의 예외 핸들러가 모듈 예외를 기존 인증 오류로 변환한다. 구조 검사는 import 경계와 유즈케이스 예외 처리
   금지를 확인한다. 실제 SQL과 외부 작업 순서는 수동 검토한다.
 
 ## Router/Service 인터페이스 리뷰 (필수)
@@ -451,7 +465,7 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 
 1. 요청/응답 스키마 매핑, 쿠키/헤더, 응답 선언만 처리
 2. 비즈니스 로직, 복잡한 도메인 분기, DB 직접 접근 금지
-3. 서비스 메서드 호출 후 도메인 예외는 `app/main.py`로 전파
+3. 서비스 메서드 호출 후 도메인 예외는 등록된 예외 핸들러로 전파
 
 - Service 규칙:
 
@@ -495,14 +509,14 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 
 1. 리포지토리가 SQLAlchemy/드라이버 오류를 잡아 기존 도메인 예외 또는 명시적인 리포지토리 오류 계약으로 변환
 2. 서비스는 업무 흐름·보상 처리를 위해 리포지토리 오류를 처리하고 다른 외부 연동 실패를 도메인 예외로 변환할 수 있지만 SQLAlchemy 예외나 제약조건 이름/error.orig는 해석 금지
-3. `app/main.py`의 전역 예외 핸들러가 `ServiceException`을 HTTP JSON 응답으로 변환
+3. `app/routers/exception_handlers.py`의 전역 예외 핸들러가 `ServiceException`을 HTTP JSON 응답으로 변환
 
 ## 5) 예외 처리 및 로깅 패턴
 
 - 책임 분리:
 
 1. 리포지토리는 DB 실패 원인을 정규화하고 서비스는 업무 복구와 다른 외부 연동 실패 변환을 담당
-2. `app/main.py`가 공통 도메인 예외의 HTTP 변환 및 에러 로깅 수행
+2. `app/routers/exception_handlers.py`가 공통 도메인 예외의 HTTP 변환 및 에러 로깅 수행
 3. 라우터는 엔드포인트별 전송 계층 동작만 처리
 
 - 현재 프로젝트 로깅 동작:

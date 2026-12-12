@@ -5,5 +5,13 @@ class AccessTokenIssuer(Protocol):
     def access_token(self, subject: str, email: str) -> str: ...
 
 
-class TokenProvider(Protocol):
+class AccessTokenVerifier(Protocol):
+    def subject(self, token: str) -> int | None: ...
+
+
+class TokenProvider(AccessTokenIssuer, Protocol):
     def issue(self, user_id: int, email: str) -> tuple[str, str]: ...
+
+
+class SessionIdGenerator(Protocol):
+    def session_id(self) -> str: ...

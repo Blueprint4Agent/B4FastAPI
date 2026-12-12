@@ -2,7 +2,7 @@ import logging
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request, Response, status
+from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -12,8 +12,6 @@ from app.bootstrap.lifespan import lifespan
 from app.core.config.base_path import PrefixPathMiddleware, validate_frontend_path
 from app.core.config.frontend import RuntimeStaticFiles
 from app.core.config.settings import SETTINGS
-from app.core.error import ServiceException, service_exception_to_http
-from app.core.observability.error_logging import exception_log_level
 from app.core.observability.health import HealthCheckResult, ReadinessResponse, get_readiness
 from app.core.observability.log_export import setup_log_export
 from app.core.observability.logging import configure_request_context_logging, get_logger
@@ -31,41 +29,11 @@ from app.core.observability.startup_display import (
 from app.core.observability.tracing import setup_tracing
 from app.core.openapi import register_openapi_contracts
 from app.models.user import UserResponse
+from app.routers.exception_handlers import register_exception_handlers
 from app.routers.v1 import admin, api_key, auth, billing, billing_webhook, events, inbox, inquiry
 from app.services.bootstrap import BootstrapService
 
 logger = get_logger("app.main")
-
-
-def register_exception_handlers(app: FastAPI) -> None:
-    @app.exception_handler(ServiceException)
-    async def service_exception_handler(request: Request, exc: ServiceException):
-        http_exc = service_exception_to_http(exc)
-        logger.log(
-            exception_log_level(http_exc.status_code, error_code=exc.code.error),
-            "Service exception handled globally (method=%s, path=%s, status=%s, code=%s).",
-            request.method,
-            request.url.path,
-            http_exc.status_code,
-            exc.code.error,
-        )
-        return JSONResponse(status_code=http_exc.status_code, content={"detail": http_exc.detail})
-
-    @app.exception_handler(Exception)
-    async def default_exception_handler(_request, _exc):
-        if isinstance(_exc, HTTPException):
-            logger.log(
-                exception_log_level(_exc.status_code),
-                "HTTP exception handled globally (status=%s, detail=%s).",
-                _exc.status_code,
-                _exc.detail,
-            )
-            return JSONResponse(status_code=_exc.status_code, content={"detail": _exc.detail})
-        logger.exception("Unhandled server exception.")
-        return JSONResponse(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={"error": "INTERNAL_ERROR", "message": "An unexpected error occurred."},
-        )
 
 
 class AppConfigResponse(BaseModel):

@@ -4,10 +4,12 @@ from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response, 
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 
+from app.common.exceptions import DomainError
 from app.core.config.settings import SETTINGS
 from app.core.error import AuthErrorCode, AuthException, auth_error_responses
 from app.core.error.response_contracts import current_user_error_responses
 from app.core.observability.logging import get_logger
+from app.dependencies.modules import session_ids
 from app.deps import get_current_directory_user, get_current_session_user, get_current_user
 from app.models.oauth import OAuthProvider, OAuthProvidersResponse
 from app.models.user import (
@@ -34,11 +36,11 @@ from app.models.user import (
     VerifyEmailForm,
     VerifyEmailResponse,
 )
+from app.modules.user.exceptions import InvalidCredentials
 from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
 from app.services.auth import ACCOUNT_CODE_COOLDOWN_SECONDS, ACCOUNT_CODE_TTL_SECONDS, AuthService
 from app.services.profile_photo import ProfilePhotoService
 from app.utils.cookies import clear_refresh_cookies, set_refresh_cookies
-from app.utils.token import create_refresh_session_id
 
 router = APIRouter()
 logger = get_logger("app.router.auth")
@@ -180,7 +182,7 @@ async def oauth_callback(
             url=f"{failure_url}?{failure_query}", status_code=status.HTTP_307_TEMPORARY_REDIRECT
         )
 
-    refresh_session_id = create_refresh_session_id()
+    refresh_session_id = session_ids().session_id()
     try:
         token_payload = await service.oauth_callback_login(
             provider=provider,
@@ -241,7 +243,7 @@ async def oauth_token_login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     service: AuthService = Depends(AuthService),
 ) -> LoginResponse:
-    refresh_session_id = create_refresh_session_id()
+    refresh_session_id = session_ids().session_id()
     form = LoginForm(
         email=form_data.username,
         password=form_data.password,
@@ -269,7 +271,7 @@ async def login(
     form: LoginForm,
     service: AuthService = Depends(AuthService),
 ) -> LoginResponse:
-    refresh_session_id = create_refresh_session_id()
+    refresh_session_id = session_ids().session_id()
     token_payload = await service.login(form, request, refresh_session_id=refresh_session_id)
 
     set_refresh_cookies(
@@ -633,7 +635,10 @@ async def refresh_token(
             user_id=user_id,
             session_id=session_id,
         )
-    except AuthException:
+    except InvalidCredentials as error:
+        clear_refresh_cookies(response)
+        raise AuthException(AuthErrorCode.USER_NOT_FOUND) from error
+    except (AuthException, DomainError):
         clear_refresh_cookies(response)
         raise
 

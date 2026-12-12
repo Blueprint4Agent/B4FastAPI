@@ -314,14 +314,8 @@ def test_email_enabled_signup_requires_verification_before_login(
 @pytest.mark.email_enabled
 def test_email_enabled_forgot_password_issues_reset_token(
     email_enabled_integration_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
 ):
-    """Scenario: when EMAIL_ENABLED=true, forgot-password returns success and issues reset token."""
-    fixed_password_reset_token = "integration-password-reset-token"
-    monkeypatch.setattr(
-        "app.services.auth.create_password_reset_token",
-        lambda: fixed_password_reset_token,
-    )
+    """The reset link delivered by mail can be consumed."""
 
     # Given: a signed-up user in email-enabled mode.
     signup_response = email_enabled_integration_client.post(
@@ -348,10 +342,10 @@ def test_email_enabled_forgot_password_issues_reset_token(
     assert name == "b4fastapi.mail.send"
     assert payload["message"]["kind"] == "password_reset"
     assert payload["message"]["language"] == "ko"
-    assert fixed_password_reset_token in payload["message"]["link"]
+    reset_token = parse_qs(urlsplit(payload["message"]["link"]).query)["token"][0]
     reset_password_response = email_enabled_integration_client.post(
         "/api/v1/auth/reset-password",
-        json={"token": fixed_password_reset_token, "password": "NewValidPass1!"},
+        json={"token": reset_token, "password": "NewValidPass1!"},
     )
     assert reset_password_response.status_code == 200
 

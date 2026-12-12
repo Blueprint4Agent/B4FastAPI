@@ -1,12 +1,12 @@
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from jose import jwt
+from jose import JWTError, jwt
 
-from ..domain.token import AccessTokenIssuer, TokenProvider
+from ..domain.token import AccessTokenVerifier, SessionIdGenerator, TokenProvider
 
 
-class JwtTokenProvider(TokenProvider, AccessTokenIssuer):
+class JwtTokenProvider(TokenProvider, AccessTokenVerifier, SessionIdGenerator):
     def __init__(self, secret: str, algorithm: str, lifetime: timedelta):
         self._secret = secret
         self._algorithm = algorithm
@@ -18,3 +18,13 @@ class JwtTokenProvider(TokenProvider, AccessTokenIssuer):
 
     def issue(self, user_id: int, email: str) -> tuple[str, str]:
         return self.access_token(str(user_id), email), secrets.token_urlsafe(32)
+
+    def subject(self, token: str) -> int | None:
+        try:
+            claims = jwt.decode(token, self._secret, algorithms=[self._algorithm])
+            return int(claims.get("sub"))
+        except (JWTError, TypeError, ValueError):
+            return None
+
+    def session_id(self) -> str:
+        return secrets.token_urlsafe(24)
