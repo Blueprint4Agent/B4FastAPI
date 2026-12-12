@@ -1,6 +1,6 @@
 from .domain.entity import Credential
 from .domain.password import NewPassword, PasswordHasher
-from .exceptions import InvalidCredentials, StaleCredential
+from .exceptions import InvalidCredentials, MissingCredential, StaleCredential
 from .interface import CredentialModule, PasswordChange
 from .repository import CredentialRepository
 
@@ -35,3 +35,12 @@ class CredentialModuleImpl(CredentialModule):
                 raise StaleCredential()
 
         return change
+
+    async def reset(self, user_id: int, password: str) -> None:
+        new = NewPassword(password)
+        current = await self._repository.find(user_id)
+        if current is None:
+            raise MissingCredential()
+        digest = await self._hasher.hash(new.value)
+        if not await self._repository.replace(current, digest):
+            raise MissingCredential()

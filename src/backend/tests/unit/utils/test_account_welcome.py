@@ -23,7 +23,7 @@ def test_oauth_greeting_is_only_queued_for_new_identity(monkeypatch, sample_user
     create = AsyncMock(return_value=sample_user)
     monkeypatch.setattr("app.services.auth.Users.create_oauth_user", create)
     enqueue = AsyncMock()
-    monkeypatch.setattr("app.services.auth.MAIL_QUEUE_SERVICE.enqueue_welcome", enqueue)
+    monkeypatch.setattr("app.core.mail.queue.MAIL_QUEUE_SERVICE.enqueue_welcome", enqueue)
     service = AuthService()
     # When: the provider identity is resolved twice.
     asyncio.run(service._resolve_oauth_user(profile, "ko"))

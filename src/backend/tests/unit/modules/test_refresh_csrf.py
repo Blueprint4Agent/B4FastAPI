@@ -1,5 +1,5 @@
 import asyncio
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import fakeredis.aioredis
 import pytest
@@ -12,7 +12,7 @@ from app.modules.session.module import SessionModuleImpl
 def test_csrf_concurrent_bootstrap_expiry_renewal_and_revocation():
     async def scenario():
         redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
-        repo = RedisSessionRepository(redis, 1)
+        repo = RedisSessionRepository(AsyncMock(return_value=redis), 1)
         tokens = Mock()
         tokens.access_token.return_value = "access"
         session = SessionModuleImpl(repo, tokens)
@@ -60,7 +60,9 @@ def test_csrf_concurrent_bootstrap_expiry_renewal_and_revocation():
 def test_explicit_refresh_rejects_wrong_owner_or_token_and_malformed_records():
     async def scenario():
         redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
-        session = SessionModuleImpl(RedisSessionRepository(redis, 1), Mock())
+        session = SessionModuleImpl(
+            RedisSessionRepository(AsyncMock(return_value=redis), 1), Mock()
+        )
         await session.store(1, "sid", "secret", False)
         for owner, token in ((2, "secret"), (1, "wrong"), (1, "한글")):
             with pytest.raises(InvalidSession):

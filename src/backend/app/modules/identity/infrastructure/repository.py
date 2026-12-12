@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from sqlalchemy import select, update
@@ -9,8 +10,12 @@ from ..repository import IdentityRepository
 
 
 class SqlIdentityRepository(IdentityRepository):
-    def __init__(self, db: AsyncSession):
-        self._db = db
+    def __init__(self, session: Callable[[], AsyncSession]):
+        self._session = session
+
+    @property
+    def _db(self) -> AsyncSession:
+        return self._session()
 
     async def register_email(self, user_id: int, email: str) -> None:
         self._db.add(Row(user_id=user_id, provider="email", identifier=email))

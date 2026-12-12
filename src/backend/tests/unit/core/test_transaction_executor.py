@@ -14,29 +14,32 @@ def test_concurrent_operations_get_independent_sessions_and_post_commit_hooks():
         database = Database(DatabaseConfig.from_url("sqlite+aiosqlite:///:memory:"))
         barrier = asyncio.Barrier(2)
         completed = []
+        sessions = []
 
         class Operation(BaseUseCase[BaseInput, BaseOutput]):
-            def __init__(self, db):
-                self.db = db
-
             @transactional
             async def execute(self, data):
+                db = executor.current_session()
+                sessions.append(db)
                 await barrier.wait()
-                assert self.db.in_transaction()
+                assert db is executor.current_session()
+                assert db.in_transaction()
                 return BaseOutput()
 
             async def after_commit(self, data, result):
-                assert not self.db.in_transaction()
-                completed.append(self.db)
+                with pytest.raises(LookupError):
+                    executor.current_session()
+                completed.append(self)
 
-        async def build(db):
-            return Operation(db)
-
-        executor = TransactionExecutor(database.session, build)
+        executor = TransactionExecutor(database.session)
         try:
-            await asyncio.gather(executor.execute(BaseInput()), executor.execute(BaseInput()))
+            await asyncio.gather(
+                executor.execute(Operation(), BaseInput()),
+                executor.execute(Operation(), BaseInput()),
+            )
             assert len(completed) == 2
-            assert completed[0] is not completed[1]
+            assert sessions[0] is not sessions[1]
+            assert all(not session.in_transaction() for session in sessions)
         finally:
             await database.close()
 
@@ -51,12 +54,34 @@ def test_missing_transaction_declaration_stops_execution():
             async def execute(self, data):
                 raise AssertionError("Unexpected execution")
 
-        async def build(db):
-            return Undeclared()
-
         try:
             with pytest.raises(TypeError, match="Missing @transactional"):
-                await TransactionExecutor(database.session, build).execute(BaseInput())
+                await TransactionExecutor(database.session).execute(Undeclared(), BaseInput())
+        finally:
+            await database.close()
+
+    asyncio.run(scenario())
+
+
+def test_failed_operation_releases_session_without_post_commit_work():
+    async def scenario():
+        database = Database(DatabaseConfig.from_url("sqlite+aiosqlite:///:memory:"))
+        executor = TransactionExecutor(database.session)
+
+        class FailingOperation(BaseUseCase[BaseInput, BaseOutput]):
+            @transactional
+            async def execute(self, data):
+                assert executor.current_session().in_transaction()
+                raise ValueError("rollback")
+
+            async def after_commit(self, data, result):
+                pytest.fail("Failed operation reached after_commit")
+
+        try:
+            with pytest.raises(ValueError, match="rollback"):
+                await executor.execute(FailingOperation(), BaseInput())
+            with pytest.raises(LookupError):
+                executor.current_session()
         finally:
             await database.close()
 

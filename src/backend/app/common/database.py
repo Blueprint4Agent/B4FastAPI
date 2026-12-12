@@ -8,10 +8,8 @@ from app.core.config.settings import SETTINGS
 from app.core.observability.tracing import instrument_sqlalchemy_engine
 from app.infrastructure.database.config import DatabaseConfig
 from app.infrastructure.database.session import Database
-from app.infrastructure.redis.client import RedisClient
-from app.infrastructure.redis.config import RedisConfig
+from app.infrastructure.transaction import TransactionExecutor
 
-redis_manager = RedisClient(lambda: RedisConfig(SETTINGS.REDIS_URL, SETTINGS.REDIS_IN_MEMORY))
 _database: Database | None = None
 
 
@@ -45,3 +43,6 @@ async def dispose_db() -> None:
     database, _database = _database, None
     if database is not None:
         await database.close()
+
+
+transactions = TransactionExecutor(get_db)

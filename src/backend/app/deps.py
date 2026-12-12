@@ -14,9 +14,9 @@ from app.core.error import (
     AuthException,
 )
 from app.core.object_storage import ObjectStorage
-from app.dependencies.modules import access_token_verifier
 from app.models.api_key import APIKey, APIKeys
 from app.models.user import UserResponse, UserRole, Users
+from app.modules.session.infrastructure.token_provider import tokens
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", auto_error=False)
 api_key_security = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -28,7 +28,7 @@ async def get_current_token_user(
     if token_auth is None:
         return None
 
-    user_id = access_token_verifier().subject(token_auth)
+    user_id = tokens.subject(token_auth)
     if user_id is None:
         raise AuthException(
             code=AuthErrorCode.INVALID_TOKEN,

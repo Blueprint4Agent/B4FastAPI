@@ -2,7 +2,7 @@
 
 import asyncio
 
-from app.bootstrap.dependencies import dispose_db
+from app.common.database import dispose_db
 from app.core.celery.app import celery_app
 
 

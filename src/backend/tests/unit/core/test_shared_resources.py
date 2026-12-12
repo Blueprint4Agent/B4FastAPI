@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from sqlalchemy import text
 
-from app.bootstrap import dependencies
+from app.common import database
 from app.core.config.settings import SETTINGS
 from app.infrastructure.database.config import DatabaseConfig
 from app.infrastructure.database.exceptions import DatabaseConfigurationError
@@ -16,20 +16,20 @@ from app.infrastructure.redis.exceptions import RedisConfigurationError
 
 def test_session_scope_and_reopening_database(monkeypatch, tmp_path):
     """Scenario: reuse the engine but never share a session between units of work."""
-    monkeypatch.setattr(dependencies, "_database", None)
+    monkeypatch.setattr(database, "_database", None)
     monkeypatch.setattr(SETTINGS, "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'scope.db'}")
 
     async def exercise():
-        engine = dependencies.get_engine()
+        engine = database.get_engine()
         try:
-            async with dependencies.get_db() as first, dependencies.get_db() as second:
+            async with database.get_db() as first, database.get_db() as second:
                 assert first is not second
                 assert first.bind is second.bind is engine
                 assert await first.scalar(text("PRAGMA foreign_keys")) == 1
-            await dependencies.dispose_db()
-            assert dependencies.get_engine() is not engine
+            await database.dispose_db()
+            assert database.get_engine() is not engine
         finally:
-            await dependencies.dispose_db()
+            await database.dispose_db()
 
     asyncio.run(exercise())
 

@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,8 +10,12 @@ from ..repository import CredentialRepository
 
 
 class SqlCredentialRepository(CredentialRepository):
-    def __init__(self, db: AsyncSession):
-        self._db = db
+    def __init__(self, session: Callable[[], AsyncSession]):
+        self._session = session
+
+    @property
+    def _db(self) -> AsyncSession:
+        return self._session()
 
     async def add(self, credential: Credential) -> None:
         self._db.add(Row(user_id=credential.user_id, password_hash=credential.digest))

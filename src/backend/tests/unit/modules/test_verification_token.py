@@ -1,4 +1,5 @@
 import asyncio
+from unittest.mock import AsyncMock
 
 import fakeredis.aioredis
 import pytest
@@ -12,7 +13,9 @@ from app.modules.verification.module import VerificationModuleImpl
 def test_link_has_one_winner_and_rejects_replaced_tokens(reset):
     async def scenario():
         client = fakeredis.aioredis.FakeRedis(decode_responses=True)
-        module = VerificationModuleImpl(RedisVerificationRepository(client, 10, 5))
+        module = VerificationModuleImpl(
+            RedisVerificationRepository(AsyncMock(return_value=client), 10, 5, secret="fixture")
+        )
         issue = module.issue_reset if reset else module.issue
         consume = module.consume_reset if reset else module.consume_email
         first = await issue(123)

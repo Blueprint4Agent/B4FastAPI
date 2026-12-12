@@ -2,7 +2,7 @@ import inspect
 
 from redis.asyncio.client import PubSub
 
-from app.bootstrap.dependencies import redis_manager
+from app.common.redis import redis_manager
 from app.core.observability.logging import get_logger
 from app.core.realtime.events import RealtimeEvent
 

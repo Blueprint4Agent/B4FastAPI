@@ -16,12 +16,11 @@ from sqlalchemy import (
     or_,
     select,
     text,
-    update,
 )
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
 
-from app.bootstrap.dependencies import get_db
+from app.common.database import get_db
 from app.core.config.settings import SETTINGS
 from app.core.error import AuthErrorCode, AuthException
 from app.infrastructure.database.base import Base
@@ -571,34 +570,6 @@ class UserRepository:
             auth_identity.last_login_ip = login_ip
             auth_identity.last_login_user_agent = user_agent
             await db.commit()
-
-    async def mark_email_verified(self, user_id: int) -> UserResponse | None:
-        async with get_db() as db:
-            result = await db.execute(
-                update(User)
-                .where(User.id == user_id, User.is_active.is_(True), User.is_verified.is_(False))
-                .values(is_verified=True)
-                .returning(User)
-            )
-            user = result.scalar_one_or_none()
-            await db.commit()
-            return UserResponse.model_validate(user) if user else None
-
-    async def update_password_hash(self, user_id: int, password_hash: str) -> bool:
-        async with get_db() as db:
-            result = await db.execute(
-                select(Credential)
-                .join(User, User.id == Credential.user_id)
-                .where(User.id == user_id, User.is_active.is_(True))
-            )
-            credential = result.scalar_one_or_none()
-            if credential is None:
-                return False
-
-            credential.password_hash = password_hash
-            credential.updated_at = datetime.now(UTC)
-            await db.commit()
-            return True
 
     async def update_user_profile(
         self,

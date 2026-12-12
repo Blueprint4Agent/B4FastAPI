@@ -1,4 +1,6 @@
-from sqlalchemy import select, text
+from collections.abc import Callable
+
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User as Row
@@ -24,9 +26,13 @@ def snapshot(row: Row) -> User:
 
 
 class SqlUserRepository(UserRepository):
-    def __init__(self, db: AsyncSession, *, for_change: bool = False):
+    def __init__(self, session: Callable[[], AsyncSession], *, for_change: bool = False):
         self._for_change = for_change
-        self._db = db
+        self._session = session
+
+    @property
+    def _db(self) -> AsyncSession:
+        return self._session()
 
     async def exists_by_email(self, email: str) -> bool:
         return await self._db.scalar(select(Row.id).where(Row.email == email)) is not None
@@ -49,4 +55,14 @@ class SqlUserRepository(UserRepository):
             else:
                 query = query.with_for_update()
         row = await self._db.scalar(query)
+        return snapshot(row) if row else None
+
+    async def activate_email(self, user_id: int) -> User | None:
+        # Recheck eligibility on the write if the account changed after lookup.
+        row = await self._db.scalar(
+            update(Row)
+            .where(Row.id == user_id, Row.is_active.is_(True), Row.is_verified.is_(False))
+            .values(is_verified=True)
+            .returning(Row)
+        )
         return snapshot(row) if row else None

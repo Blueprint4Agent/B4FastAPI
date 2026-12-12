@@ -15,3 +15,15 @@ class InvalidEmailLink(InvalidLink):
 
 class InvalidResetLink(InvalidLink):
     pass
+
+
+class InvalidDeletionCode(DomainError):
+    code = "ACCOUNT_DELETE_CODE_INVALID"
+
+
+class PasswordCodeThrottled(DomainError):
+    code = "PASSWORD_CHANGE_CODE_THROTTLED"
+
+
+class DeletionCodeThrottled(DomainError):
+    code = "ACCOUNT_DELETE_CODE_THROTTLED"

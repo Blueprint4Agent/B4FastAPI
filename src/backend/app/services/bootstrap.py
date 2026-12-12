@@ -2,8 +2,8 @@
 
 from app.core.config.settings import SETTINGS
 from app.core.error import AuthException
-from app.dependencies.modules import access_token_issuer
 from app.models.user import UserResponse, UserRole, Users
+from app.modules.session.infrastructure.token_provider import tokens
 
 
 class BootstrapService:
@@ -15,9 +15,7 @@ class BootstrapService:
             else None
         )
         bootstrap_token = (
-            access_token_issuer().access_token(
-                subject=str(bootstrap_user.id), email=bootstrap_user.email
-            )
+            tokens.access_token(subject=str(bootstrap_user.id), email=bootstrap_user.email)
             if bootstrap_user
             else None
         )

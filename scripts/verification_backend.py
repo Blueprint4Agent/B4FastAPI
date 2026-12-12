@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 
 PREFIX = "src/backend/"
 # Preserve old-base detection during migration. Shared providers may expose SQL sessions.
-PERSISTENCE_PREFIXES = ("app.core.db", "app.infrastructure.database", "app.bootstrap.dependencies")
+PERSISTENCE_PREFIXES = ("app.core.db", "app.infrastructure.database", "app.common.database")
 PROTECTED = {"auth", "api_key", "user", "oauth", "admin", "billing", "billing_webhook"}
 COMMON = {"tests/test_smoke.py", "tests/test_openapi_contract.py"}
 

@@ -7,12 +7,12 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
-import app.bootstrap.dependencies as database
-from app.bootstrap.dependencies import redis_manager
+import app.common.database as database
+from app.common.redis import redis_manager
 from app.core.config.settings import SETTINGS
 from app.core.mail.service import MAIL_SERVICE, NullMailProvider
 from app.models.user import AuthIdentity, Credential, User, UserResponse, UserRole
-from app.utils.security import hash_password
+from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
 from tests.fixtures.scenario_seed_data import (
     DEFAULT_SEED_PROFILE,
     SeedProfileSchema,
@@ -161,7 +161,7 @@ async def _seed_default_users(
     seed_profile: SeedProfileSchema = DEFAULT_SEED_PROFILE,
 ) -> None:
     session_factory = database.get_session_factory()
-    shared_password_hash = hash_password(seed_profile.primary_user.password)
+    shared_password_hash = await StoredPasswordHasher().hash(seed_profile.primary_user.password)
 
     async with session_factory() as session:
         seed_users: list[User] = []

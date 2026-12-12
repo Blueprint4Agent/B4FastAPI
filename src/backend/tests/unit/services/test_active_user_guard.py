@@ -78,13 +78,13 @@ def test_only_change_guard_requests_write_protection(dialect):
     """Scenario: ordinary reads remain separate from the protected account check."""
     db = Mock(scalar=AsyncMock(return_value=None), execute=AsyncMock())
     db.get_bind.return_value.dialect.name = dialect
-    repository = SqlUserRepository(db)
+    repository = SqlUserRepository(lambda: db)
     assert asyncio.run(repository.find_by_id(7)) is None
     db.execute.assert_not_awaited()
     query = db.scalar.await_args.args[0]
     assert "FOR UPDATE" not in str(query.compile(dialect=postgresql.dialect()))
 
-    protected = SqlUserRepository(db, for_change=True)
+    protected = SqlUserRepository(lambda: db, for_change=True)
     assert asyncio.run(protected.find_by_id(7)) is None
     if dialect == "sqlite":
         db.execute.assert_awaited_once()

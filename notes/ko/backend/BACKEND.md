@@ -29,11 +29,21 @@ src/backend/
       ...
   app/
     bootstrap/
-      dependencies.py
       lifespan.py
-    dependencies/
-      modules.py
-      usecases.py
+    common/
+      database.py
+      redis.py
+      transaction.py
+      usecase.py
+    modules/
+      <domain>/
+        exceptions.py
+        interface.py
+        module.py
+        repository.py
+        domain/
+        infrastructure/
+    usecases/
     infrastructure/
       database/
         base.py
@@ -87,9 +97,8 @@ src/backend/
       api_key.py
       realtime.py
     utils/
-      token.py
+      billing.py
       cookies.py
-      security.py
     deps.py
     main.py
   alembic.ini
@@ -112,7 +121,7 @@ src/backend/
 - 공통 자원과 초기화
 1. `app/infrastructure/database/`는 ORM 기반 클래스, 엔진, 세션 팩토리와 마이그레이션 실행을 담당한다.
 2. `app/infrastructure/redis/`는 첫 요청에 연결을 검증하고 클라이언트 하나를 공유하며 실패한 연결을 닫는다.
-3. `app/bootstrap/dependencies.py`에서 설정과 추적 기능을 연결한다. 어댑터, 워커, 명령은 공통 공급자를
+3. `app/common/database.py`와 `app/common/redis.py`에서 공통 자원을 연결한다. 어댑터, 워커, 명령은 공통 공급자를
    재사용하고 세션은 작업별로 분리한다. 공통 인프라는 모듈, 서비스, 모델, bootstrap을 참조하지 않는다.
 4. `app/bootstrap/lifespan.py`는 앱 시작과 종료를 담당한다. DB 종료가 실패해도 Redis를 닫는다.
    개발용 초기 계정은 각 FastAPI 앱의 상태로 관리한다.
@@ -134,7 +143,7 @@ src/backend/
 
 - `app/utils/`
 1. 서비스 간 공유 가능한 재사용 기술 헬퍼
-2. 보안/토큰/쿠키/세션/암호화 유틸 함수
+2. 쿠키 이름과 속성 등 HTTP 처리에 필요한 기술 함수
 3. 도메인 정책 결정 로직 보유 금지
 
 - `app/core/realtime/`
@@ -272,13 +281,18 @@ sequenceDiagram
 
 ### 모듈로 전환한 인증 흐름
 
-이메일 회원가입, 비밀번호 로그인(두 요청 형식), 비밀번호 변경, 세션 갱신, 로그아웃, 계정 토큰 정리에 아래 저장소 경계를
+이메일 회원가입, 인증·재발송, 비밀번호 로그인(두 요청 형식), 비밀번호 변경·재설정, 세션 갱신, 로그아웃, 계정 토큰 정리에 아래 저장소 경계를
 적용한다. 그 외 기능은 기존 규칙을 따른다.
 
 - 모듈 공개 계약에는 표준 라이브러리만 사용한다. User는 UserInfo를 반환한다.
   Credential은 기존 해시를 모듈 내부에 보관하고 어댑터에서 해싱과 검증을 스레드로 넘긴다.
   인증 코드 소비와 세션 갱신 권한 폐기 후 같은 트랜잭션에서만 준비된 조건부 변경을 호출한다.
-- `app/dependencies/modules.py`에서 액세스 토큰 발급·검증과 세션 ID 생성 인터페이스를 연결한다.
+- Credential의 StoredPasswordHasher는 Argon2 해시를 생성하고 기존 Argon2와 bcrypt 해시를
+  검증한다. 해시 라이브러리는 어댑터에서만 사용하며 작업은 이벤트 루프 밖에서 실행한다.
+- Verification은 비밀번호 변경·회원 탈퇴 인증 코드를 관리한다. EmailCodePolicy에서 만료 시간,
+  재발송 간격과 요청·실패 한도를 정한다. Redis 어댑터는 주입된 비밀키로 용도·사용자·난수·코드를
+  묶은 HMAC을 저장한다. 사전 확인 시 만료 시간을 유지하고 최종 사용 시 원자적으로 소비한다.
+- Session 토큰 제공자가 액세스 토큰 발급·검증과 세션 ID 생성을 담당한다.
   JWT 라이브러리는 Session 인프라에서만 사용한다.
 - RefreshToken은 세션 인증과 활성 사용자 조회 후 기존 토큰과 로그인 유지 설정을 보존하며
   만료 시간을 갱신한다. Session은 쿠키 CSRF와 소유자를 검증한다. Redis는 갱신 직전에
@@ -287,16 +301,25 @@ sequenceDiagram
 - Verification은 이메일 인증과 비밀번호 재설정 링크의 키·유효기간을 각각 관리한다.
   최신 링크만 한 번 사용할 수 있도록 원자적으로 처리한다. 계정 삭제 후에는
   ClearAccountTokens가 두 모듈을 호출해 토큰을 정리한다.
+- ResendVerificationEmail과 RequestPasswordReset은 Identity에서 이메일 로그인 수단을 조회한다.
+  User는 활성 계정만 선택하고 인증 메일 재발송 시 이미 인증된 계정을 제외한다.
+  두 요청 모두 발송 대상 여부를 응답에 노출하지 않는다. 커밋 후 발송 대상에 한해
+  Verification이 링크용 토큰을 발급하고 Notification이 메일을 요청한다.
+- VerifyEmail은 링크를 소비하고 조건부로 인증 상태를 변경한다. 커밋 후 환영 메일을
+  요청하며 발송 실패가 인증 결과에 영향을 주지 않는다. ResetPassword는 링크를 소비하고
+  활성 계정을 확인해 기존 비밀번호를 갱신한 다음 커밋 후 세션 갱신 권한을 폐기한다.
+  DB 롤백으로 링크를 복구할 수 없고 커밋 후 Redis 오류로 비밀번호 변경을 되돌릴 수 없다.
+  메일 큐 호출과 링크 구성은 Notification 어댑터에서 담당한다.
 - login_attempt는 계정·세션과 별개로 IP별 비밀번호 로그인 실패를 제한한다.
   Redis는 첫 실패부터의 유효 시간과 횟수를 저장하고 도메인 정책은 남은 시도 횟수를 계산한다.
   로그인에 성공하면 카운터를 초기화한다.
-- AuthService는 요청값과 결과를 변환하고 유즈케이스를 호출한다.
-  `app/dependencies/usecases.py`는 유즈케이스 조립만 담당한다.
-  Bootstrap은 공통 자원과 앱 시작·종료만 관리한다.
-  여러 모듈의 공개 계약은 `app/usecases/`에서만 조합한다. 모듈 간 참조와 업무 코드에서
-  구현체를 직접 참조하는 행위를 금지한다.
+- AuthService 생성자에서 모듈과 어댑터를 연결하고 각 호출 지점에서 유즈케이스에 필요한 모듈을 직접 전달한다.
+  트랜잭션 실행기는 유즈케이스와 입력값을 받아 실행한다. SQL 리포지토리는 주입된 current_session을
+  호출해 같은 작업의 세션을 공유한다. 실행기는 after_commit 전에 세션 연결을 해제한다.
+  Bootstrap은 앱 시작과 종료만 담당한다.
+  모듈 간 동작은 유즈케이스가 조율한다. 다른 모듈 참조와 업무 코드의 구현체 참조를 금지한다.
 - 모듈은 자체 계약과 구현체를 소유한다. SQL 어댑터는 기존 매핑 중 자기 도메인의 행만 사용한다.
-  조립 시 작업별 DB 세션과 앱 공용 Redis 클라이언트, 메일 큐를 주입한다. 모듈에서 풀을 새로 등록하지 않는다.
+  Redis 어댑터는 필요할 때 공용 클라이언트를 얻고, 메일 어댑터는 기존 큐를 사용한다. 모듈에서 풀을 새로 등록하지 않는다.
 - 인프라의 트랜잭션 실행기가 시작, 롤백, 커밋을 관리한다. 가입 시 사용자, 비밀번호, 인증 수단,
   환영 알림을 함께 저장한다. 인증 메일 요청과 로그인 세션 저장은 커밋 성공 후 실행한다.
   이 외부 작업의 실패로 DB가 롤백되지는 않는다.
@@ -304,7 +327,7 @@ sequenceDiagram
   엔티티의 활성 상태 검증을 거쳐 UserInfo를 반환한다. 로그인은 비밀번호 확인 후 이메일 인증 상태를
   판단하며 미등록·비활성 계정도 실패 횟수에 포함한다. 가입 정보와 새 비밀번호는 HTTP 경로 밖에서도
   도메인 정책으로 검증한다.
-- 비밀번호 변경에만 잠금이 적용되는 조회 구현을 주입한다. 같은 트랜잭션에서 기존 해시를 기준으로
+- 비밀번호 변경과 재설정에 잠금이 적용되는 조회 구현을 주입한다. 변경 시 같은 트랜잭션에서 기존 해시를 기준으로
   변경을 준비하고 인증 코드를 소비한 뒤 세션 갱신을 차단하고 변경을 실행한다.
   Redis 장애 시 변경을 중단한다. 이후 DB 저장이 실패해도 코드 소비와 세션 무효화는 되돌리지 않는다.
 - 라우터의 예외 핸들러가 모듈 예외를 기존 인증 오류로 변환한다. 구조 검사는 import 경계와 유즈케이스 예외 처리
@@ -476,7 +499,7 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 - Util 규칙:
 
 1. 여러 서비스에서 쓰는 재사용 헬퍼 배치
-2. 쿠키/세션/토큰/암호화 같은 민감 기술 주제 중앙화
+2. 비밀번호 해싱, 인증 코드 해시, 토큰 처리는 각각 담당 모듈에서 관리
 3. 서비스별 도메인 정책 결정은 util이 아닌 service private 메서드에 유지
 
 ## 4) 예외 모델링 규칙 (필수)

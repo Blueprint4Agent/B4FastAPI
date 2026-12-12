@@ -5,7 +5,7 @@ import pytest
 import stripe
 from sqlalchemy import delete
 
-from app.bootstrap.dependencies import get_db
+from app.common.database import get_db
 from app.core.config.settings import SETTINGS
 from app.models.billing import BillingCustomers
 from app.models.user import User

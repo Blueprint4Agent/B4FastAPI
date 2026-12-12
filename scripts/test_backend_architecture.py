@@ -67,8 +67,8 @@ class ModuleBoundaryTests(unittest.TestCase):
     def test_resource_boundaries(self):
         for path, source in [
             ("infrastructure/database/session.py", "from app.models.user import User"),
-            ("infrastructure/redis/client.py", "from app.bootstrap.dependencies import get_db"),
-            ("routers/v1/example.py", "from app.bootstrap.dependencies import get_db"),
+            ("infrastructure/redis/client.py", "from app.common.database import get_db"),
+            ("routers/v1/example.py", "from app.common.database import get_db"),
             ("routers/v1/example.py", "from app.infrastructure.database.session import Database"),
         ]:
             with self.subTest(path=path, source=source), TemporaryDirectory() as directory:

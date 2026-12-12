@@ -1,5 +1,5 @@
 from .domain.entity import Registration, User
-from .exceptions import DuplicateEmail, InvalidCredentials
+from .exceptions import DuplicateEmail, InvalidCredentials, UserNotFound
 from .interface import UserInfo, UserModule
 from .repository import UserRepository
 
@@ -50,3 +50,31 @@ class UserModuleImpl(UserModule):
             # Missing and inactive accounts share the failed login budget.
             return None
         return _info(user)
+
+    async def verification_recipient(self, user_id: int | None) -> UserInfo | None:
+        if user_id is None:
+            return None
+        user = await self._repository.find_by_id(user_id)
+        return _info(user) if user and user.can_verify_email() else None
+
+    async def verify_email(self, user_id: int) -> UserInfo:
+        if await self.verification_recipient(user_id) is None:
+            raise UserNotFound()
+        updated = await self._repository.activate_email(user_id)
+        if updated is None:
+            raise UserNotFound()
+        return _info(updated)
+
+    async def reset_recipient(self, user_id: int | None) -> UserInfo | None:
+        if user_id is None:
+            return None
+        try:
+            return await self.get_by_id(user_id)
+        except InvalidCredentials:
+            return None
+
+    async def recovery_account(self, user_id: int) -> UserInfo:
+        user = await self.reset_recipient(user_id)
+        if user is None:
+            raise UserNotFound()
+        return user

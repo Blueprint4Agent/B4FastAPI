@@ -1,0 +1,43 @@
+from dataclasses import dataclass, field
+
+from app.common.transaction import transactional
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.modules.credential.interface import CredentialModule
+from app.modules.session.interface import SessionModule
+from app.modules.user.interface import UserModule
+from app.modules.verification.interface import VerificationModule
+
+
+@dataclass(frozen=True, slots=True)
+class Input(BaseInput):
+    token: str = field(repr=False)
+    password: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Output(BaseOutput):
+    user_id: int
+
+
+class ResetPassword(BaseUseCase[Input, Output]):
+    def __init__(
+        self,
+        user: UserModule,
+        credential: CredentialModule,
+        verification: VerificationModule,
+        session: SessionModule,
+    ):
+        self._user = user
+        self._credential = credential
+        self._verification = verification
+        self._session = session
+
+    @transactional
+    async def execute(self, data: Input) -> Output:
+        user_id = await self._verification.consume_reset(data.token)
+        user = await self._user.recovery_account(user_id)
+        await self._credential.reset(user.id, data.password)
+        return Output(user.id)
+
+    async def after_commit(self, data: Input, result: Output) -> None:
+        await self._session.revoke_all(result.user_id)

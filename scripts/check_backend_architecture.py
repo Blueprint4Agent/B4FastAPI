@@ -11,7 +11,7 @@ APP = ROOT / "src/backend/app"
 DB_MODULES = (
     "app.core.db",
     "app.infrastructure.database",
-    "app.bootstrap.dependencies",
+    "app.common.database",
     "sqlalchemy",
     "sqlite3",
     "aiosqlite",
@@ -55,11 +55,11 @@ def qualified(node: ast.expr, bindings: dict[str, str]) -> str:
 # The phased migration reuses only the exact legacy row belonging to each adapter.
 ADAPTER_IMPORTS = {
     "user": {"app.models.user.User"},
-    "credential": {"app.models.user.Credential", "app.utils.security.hash_password", "app.utils.security.verify_password"},
+    "credential": {"app.models.user.Credential"},
     "identity": {"app.models.user.AuthIdentity"},
     "inbox": {"app.models.inbox.InboxNotification"},
-    "notification": {"app.core.mail.queue.MailQueueService"},
-    "verification": {"app.utils.account_verification.consume_email_code"},
+    "notification": {"app.core.mail.queue.MailQueueService", "app.core.mail.queue.MAIL_QUEUE_SERVICE"},
+    "session": {"app.core.config.settings.SETTINGS"},
 }
 
 
@@ -150,7 +150,11 @@ def main() -> int:
         for node, target, _, direct in refs:
             reason = None
             if within(module, "app.infrastructure") and target.startswith("app.") and not (
-                within(target, "app.infrastructure") or within(target, "app.common")
+                within(target, "app.infrastructure") or any(
+                    within(target, prefix) for prefix in (
+                        "app.common.exceptions", "app.common.transaction", "app.common.usecase"
+                    )
+                )
             ):
                 reason = "shared infrastructure must be independent of domains and application wiring"
             if not modular_import_allowed(module, target):

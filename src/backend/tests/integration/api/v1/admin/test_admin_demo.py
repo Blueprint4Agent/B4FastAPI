@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
-from app.bootstrap.dependencies import get_db
+from app.common.database import get_db
 from app.core.config import SETTINGS
 from app.models.user import User
 from app.services.admin import AdminDemoSnapshots, AdminService

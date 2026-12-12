@@ -1,5 +1,6 @@
 import json
 import secrets
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
 from redis.asyncio import Redis
@@ -22,12 +23,12 @@ def refresh_csrf_key(session_id: str) -> str:
 
 
 class RedisSessionRepository(SessionRepository):
-    def __init__(self, client: Redis, days: int):
-        self._client = client
+    def __init__(self, client: Callable[[], Awaitable[Redis]], days: int):
+        self._get_client = client
         self._ttl = timedelta(days=days)
 
     async def store(self, user_id: int, session_id: str, token: str, remember: bool) -> None:
-        redis = self._client
+        redis = await self._get_client()
         ttl = self._ttl
         session_payload = json.dumps(
             {
@@ -46,7 +47,7 @@ class RedisSessionRepository(SessionRepository):
         await redis.expire(refresh_user_sessions_key(user_id), ttl)
 
     async def revoke_all(self, user_id: int) -> None:
-        redis = self._client
+        redis = await self._get_client()
         session_ids = await redis.smembers(refresh_user_sessions_key(user_id))
         if session_ids:
             session_keys = [
@@ -80,13 +81,15 @@ class RedisSessionRepository(SessionRepository):
         return Session(user_id, token, remember)
 
     async def find(self, session_id: str) -> Session | None:
-        return self._deserialize(await self._client.get(refresh_session_key(session_id)))
+        redis = await self._get_client()
+        return self._deserialize(await redis.get(refresh_session_key(session_id)))
 
     async def renew(self, session_id: str, expected: Session) -> bool:
         # Extend the original session only. A concurrent logout must win.
         key = refresh_session_key(session_id)
+        redis = await self._get_client()
         for _ in range(8):
-            async with self._client.pipeline(transaction=True) as pipe:
+            async with redis.pipeline(transaction=True) as pipe:
                 try:
                     await pipe.watch(key)
                     if self._deserialize(await pipe.get(key)) != expected:
@@ -102,13 +105,13 @@ class RedisSessionRepository(SessionRepository):
         return False
 
     async def csrf(self, session_id: str) -> str | None:
-        return await self._client.get(refresh_csrf_key(session_id))
+        redis = await self._get_client()
+        return await redis.get(refresh_csrf_key(session_id))
 
     async def get_or_create_csrf(self, session_id: str) -> str | None:
-        ttl = await self._client.ttl(refresh_session_key(session_id))
+        redis = await self._get_client()
+        ttl = await redis.ttl(refresh_session_key(session_id))
         if ttl <= 0:
             return None
-        await self._client.set(
-            refresh_csrf_key(session_id), secrets.token_urlsafe(32), ex=ttl, nx=True
-        )
+        await redis.set(refresh_csrf_key(session_id), secrets.token_urlsafe(32), ex=ttl, nx=True)
         return await self.csrf(session_id)
