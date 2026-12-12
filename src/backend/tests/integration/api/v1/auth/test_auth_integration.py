@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 import app.common.database as database
 from app.models.user import User
+from tests.fixtures.account import request_delete_code
 from tests.fixtures.payload_data import (
     VALID_PASSWORD,
     build_login_payload,
@@ -362,30 +363,8 @@ def test_email_enabled_forgot_password_issues_reset_token(
     assert login_after_reset_response.json()["detail"]["error"] == "EMAIL_NOT_VERIFIED"
 
 
-def _request_delete_code(client, headers, monkeypatch):
-    from unittest.mock import AsyncMock
-
-    from app.core.config.settings import SETTINGS
-    from app.core.mail.queue import MAIL_QUEUE_SERVICE
-
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
-    publish = AsyncMock()
-    monkeypatch.setattr(MAIL_QUEUE_SERVICE, "enqueue_account_deletion", publish)
-    response = client.post("/api/v1/auth/me/deletion-code", headers=headers)
-    assert response.status_code == 200
-    assert response.json() == {"expires_in": 600, "retry_after": 30}
-    assert client.post("/api/v1/auth/me/deletion-code", headers=headers).status_code == 429
-    code = publish.call_args.kwargs["code"]
-    assert (
-        client.post(
-            "/api/v1/auth/me/deletion-code/verify", headers=headers, json={"code": code}
-        ).status_code
-        == 200
-    )
-    return code
-
-
 @pytest.mark.primary_data
+@pytest.mark.usefixtures("isolated_account_codes")
 def test_delete_account_revokes_credentials_and_allows_fresh_signup(
     integration_client, monkeypatch
 ):
@@ -397,7 +376,7 @@ def test_delete_account_revokes_credentials_and_allows_fresh_signup(
     headers = {"Authorization": f"Bearer {login['access_token']}"}
     key = client.post("/api/v1/api-keys", json={"name": "delete-account-key"}, headers=headers)
     assert key.status_code == 200
-    code = _request_delete_code(client, headers, monkeypatch)
+    code = request_delete_code(client, headers, monkeypatch)
     api_headers = {"X-API-Key": key.json()["api_key"]}
     assert client.post("/api/v1/auth/me/deletion-code", headers=api_headers).status_code == 401
     assert (
@@ -467,6 +446,7 @@ def test_delete_account_revokes_credentials_and_allows_fresh_signup(
 
 
 @pytest.mark.primary_data
+@pytest.mark.usefixtures("isolated_account_codes")
 def test_delete_last_admin_is_rejected(integration_client, monkeypatch):
     """Scenario: deleting the last active administrator preserves administrative access."""
     # Given: the only administrator.
@@ -474,7 +454,7 @@ def test_delete_last_admin_is_rejected(integration_client, monkeypatch):
     signup = client.post("/api/v1/auth/signup", json=build_signup_payload()).json()
     asyncio.run(_set_user_role_by_email(signup["email"], "admin"))
     login = client.post("/api/v1/auth/login", json=build_login_payload()).json()
-    code = _request_delete_code(
+    code = request_delete_code(
         client, {"Authorization": f"Bearer {login['access_token']}"}, monkeypatch
     )
     # When: they confirm self deletion.

@@ -1,3 +1,5 @@
+from collections.abc import Awaitable, Callable
+
 from .domain.entity import Registration, User
 from .exceptions import DuplicateEmail, InvalidCredentials, UserNotFound
 from .interface import UserInfo, UserModule
@@ -78,3 +80,24 @@ class UserModuleImpl(UserModule):
         if user is None:
             raise UserNotFound()
         return user
+
+    async def deletion_recipient(self, user_id: int, email: str | None = None) -> UserInfo:
+        user = await self._repository.find_by_id(user_id)
+        if user is None:
+            raise UserNotFound()
+        user.confirm_deletion(email)
+        return _info(user)
+
+    async def prepare_deletion(
+        self, user_id: int, email: str
+    ) -> Callable[[], Awaitable[dict | None]]:
+        user = await self._repository.find_for_deletion(user_id)
+        if user is None:
+            raise UserNotFound()
+        user.confirm_deletion(email)
+        user.ensure_successor(await self._repository.has_other_admin(user.id))
+
+        async def remove() -> dict | None:
+            return await self._repository.delete(user.id)
+
+        return remove

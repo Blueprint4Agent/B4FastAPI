@@ -35,6 +35,9 @@ from app.models.user import (
     UserRoleStatsResponse,
     Users,
 )
+from app.modules.billing.infrastructure.repository import SqlBillingRepository
+from app.modules.billing.interface import BillingModule
+from app.modules.billing.module import BillingModuleImpl
 from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
 from app.modules.credential.infrastructure.repository import SqlCredentialRepository
 from app.modules.credential.interface import CredentialModule
@@ -49,8 +52,10 @@ from app.modules.login_attempt.infrastructure.repository import RedisLoginAttemp
 from app.modules.login_attempt.interface import LoginAttemptModule
 from app.modules.login_attempt.module import LoginAttemptModuleImpl
 from app.modules.notification.infrastructure.publisher import QueuedMailPublisher
+from app.modules.notification.infrastructure.repository import SqlNotificationRepository
 from app.modules.notification.interface import NotificationModule
 from app.modules.notification.module import NotificationModuleImpl
+from app.modules.profile_photo.interface import ProfilePhotoModule
 from app.modules.session.infrastructure.repository import RedisSessionRepository
 from app.modules.session.infrastructure.token_provider import tokens
 from app.modules.session.interface import SessionModule
@@ -66,14 +71,19 @@ from app.services.profile_photo import ProfilePhotoService
 from app.usecases import (
     change_password,
     clear_account_tokens,
+    delete_account,
     login,
     logout,
     refresh_token as refresh_workflow,
     register_user,
+    request_account_deletion_code,
+    request_password_change_code,
     request_password_reset,
     resend_verification_email,
     reset_password,
+    verify_account_deletion_code,
     verify_email,
+    verify_password_change_code,
 )
 from app.utils.cookies import get_refresh_cookie_value
 
@@ -86,7 +96,10 @@ EMAIL_LANGUAGE_BY_PREFIX = {
 
 class AuthService:
     def __init__(self, photos: ProfilePhotoService = Depends(ProfilePhotoService)):
-        self.photos = photos
+        self._photos: ProfilePhotoModule = photos
+        self._billing: BillingModule = BillingModuleImpl(
+            SqlBillingRepository(transactions.current_session)
+        )
         self._user: UserModule = UserModuleImpl(SqlUserRepository(transactions.current_session))
         self._user_for_change: UserModule = UserModuleImpl(
             SqlUserRepository(transactions.current_session, for_change=True)
@@ -117,7 +130,8 @@ class AuthService:
             )
         )
         self._notification: NotificationModule = NotificationModuleImpl(
-            QueuedMailPublisher(SETTINGS.APP_BASE_URL)
+            QueuedMailPublisher(SETTINGS.APP_BASE_URL),
+            SqlNotificationRepository(transactions.current_session, SETTINGS.SECRET_KEY),
         )
 
     def _ensure_login_enabled(self) -> None:
@@ -306,27 +320,71 @@ class AuthService:
             )
         return code, state
 
+    async def request_password_change_code(
+        self, user_id: int, preferred_language: str | None = None
+    ) -> None:
+        self._ensure_login_enabled()
+        if not SETTINGS.EMAIL_ENABLED:
+            raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
+        try:
+            operation = request_password_change_code.RequestPasswordChangeCode(
+                self._user, self._credential, self._verification, self._notification
+            )
+            await transactions.execute(
+                operation,
+                request_password_change_code.Input(
+                    user_id, self._resolve_email_language(preferred_language)
+                ),
+            )
+        except (AuthException, DomainError):
+            raise
+        except Exception as error:
+            raise AuthException(code=AuthErrorCode.PASSWORD_CHANGE_CODE_SEND_FAILED) from error
+
+    async def verify_password_change_code(self, user_id: int, code: str) -> None:
+        self._ensure_login_enabled()
+        if not SETTINGS.EMAIL_ENABLED:
+            raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
+        try:
+            operation = verify_password_change_code.VerifyPasswordChangeCode(self._verification)
+            await operation.execute(verify_password_change_code.Input(user_id, code))
+        except (AuthException, DomainError):
+            raise
+        except Exception as error:
+            raise AuthException(code=AuthErrorCode.PASSWORD_CHANGE_FAILED) from error
+
     async def request_account_deletion_code(
         self, user_id: int, preferred_language: str | None = None
     ) -> None:
         self._ensure_login_enabled()
         if not SETTINGS.EMAIL_ENABLED:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
-        user = await Users.get_user_response_by_id(user_id)
-        if user is None:
-            raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
         try:
-            code = await self._verification.issue_deletion_code(user_id)
-            await self._notification.account_deletion(
-                email=user.email,
-                name=user.name,
-                code=code,
-                language=self._resolve_email_language(preferred_language),
+            operation = request_account_deletion_code.RequestAccountDeletionCode(
+                self._user, self._verification, self._notification
+            )
+            await transactions.execute(
+                operation,
+                request_account_deletion_code.Input(
+                    user_id, self._resolve_email_language(preferred_language)
+                ),
             )
         except (AuthException, DomainError):
             raise
         except Exception as error:
             raise AuthException(code=AuthErrorCode.ACCOUNT_DELETE_CODE_SEND_FAILED) from error
+
+    async def verify_account_deletion_code(self, user_id: int, code: str) -> None:
+        self._ensure_login_enabled()
+        if not SETTINGS.EMAIL_ENABLED:
+            raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
+        try:
+            operation = verify_account_deletion_code.VerifyAccountDeletionCode(self._verification)
+            await operation.execute(verify_account_deletion_code.Input(user_id, code))
+        except (AuthException, DomainError):
+            raise
+        except Exception as error:
+            raise AuthException(code=AuthErrorCode.ACCOUNT_DELETE_FAILED) from error
 
     async def delete_account(
         self, user_id: int, email: str, code: str, preferred_language: str | None = None
@@ -335,28 +393,23 @@ class AuthService:
         if not SETTINGS.EMAIL_ENABLED:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
         try:
-            user = await Users.get_user_response_by_id(user_id)
-            if user is None:
-                raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
-            if user.email.casefold() != email.strip().casefold():
-                raise AuthException(code=AuthErrorCode.ACCOUNT_DELETE_CONFIRMATION_REQUIRED)
-            await self._verification.consume_deletion_code(user_id, code)
-            from app.services.notifications import notification_row
-
-            notice = notification_row(
-                f"account-deleted:{user_id}",
-                "account_deleted",
-                email=user.email,
-                name=user.name,
-                language=self._resolve_email_language(preferred_language),
+            operation = delete_account.DeleteAccount(
+                self._user,
+                self._verification,
+                self._billing,
+                self._notification,
             )
-            deleted_photo = await Users.delete_account(user_id, email, notification=notice)
+            result = await transactions.execute(
+                operation,
+                delete_account.Input(
+                    user_id, email, code, self._resolve_email_language(preferred_language)
+                ),
+            )
         except (AuthException, DomainError):
             raise
         except Exception as error:
             raise AuthException(code=AuthErrorCode.ACCOUNT_DELETE_FAILED) from error
-        if deleted_photo:
-            await self.photos.cleanup(deleted_photo)
+        await self._photos.cleanup(result.photo)
         try:
             operation = clear_account_tokens.ClearAccountTokens(self._session, self._verification)
             await operation.execute(clear_account_tokens.Input(user_id))
@@ -364,9 +417,7 @@ class AuthService:
             # The deleted DB principal rejects access/refresh/one-time tokens even
             # while Redis is unavailable; orphaned entries retain their normal TTL.
             logger.exception("Deleted account token cleanup failed (user_id=%s).", user_id)
-        from app.services.notifications import wake_notifications
-
-        await wake_notifications()
+        await self._notification.wake_delivery()
         logger.info("Account deleted (user_id=%s).", user_id)
 
     async def signup(self, form: SignupForm, preferred_language: str | None = None) -> UserResponse:
@@ -772,47 +823,6 @@ class AuthService:
             raise AuthException(code=AuthErrorCode.PROFILE_UPDATE_FAILED)
         logger.info("Profile update completed (user_id=%s).", user_id)
         return user
-
-    async def request_password_change_code(
-        self, user_id: int, preferred_language: str | None = None
-    ) -> None:
-        self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
-            raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
-        user = await Users.get_auth_user_by_id(user_id)
-        if user is None or not user.password_hash:
-            raise AuthException(code=AuthErrorCode.INVALID_CREDENTIALS)
-        try:
-            code = await self._verification.issue_password_code(user_id)
-            await self._notification.password_change(
-                email=user.email,
-                name=user.name,
-                code=code,
-                language=self._resolve_email_language(preferred_language),
-            )
-        except (AuthException, DomainError):
-            raise
-        except Exception as error:
-            raise AuthException(code=AuthErrorCode.PASSWORD_CHANGE_CODE_SEND_FAILED) from error
-
-    async def verify_account_email_code(self, user_id: int, code: str, *, password: bool) -> None:
-        self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
-            raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
-        failed = (
-            AuthErrorCode.PASSWORD_CHANGE_FAILED
-            if password
-            else AuthErrorCode.ACCOUNT_DELETE_FAILED
-        )
-        try:
-            if password:
-                await self._verification.check_password_code(user_id, code)
-            else:
-                await self._verification.check_deletion_code(user_id, code)
-        except (AuthException, DomainError):
-            raise
-        except Exception as error:
-            raise AuthException(code=failed) from error
 
     async def change_password(self, user_id: int, form: ChangePasswordForm) -> None:
         self._ensure_login_enabled()

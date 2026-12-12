@@ -284,7 +284,7 @@ sequenceDiagram
 ### Modular auth workflows
 
 For signup, email verification and resend, password login (both transports),
-password change and recovery, session refresh, logout and account token cleanup, use this
+password change and recovery, account code requests and checks, account deletion, session refresh, logout and account token cleanup, use this
 specialization of the repository boundary. Other paths still follow the existing rules.
 
 - Module interfaces expose standard-library contracts only. User returns UserInfo.
@@ -297,6 +297,13 @@ specialization of the repository boundary. Other paths still follow the existing
   lifetime, cooldown and budgets. The Redis adapter uses the injected secret to bind
   the HMAC to purpose, user, nonce and code. Checking preserves expiry. Final use
   consumes the challenge atomically.
+- Password-change requests require an existing credential. Code requests publish only
+  after the recipient lookup commits. Code checks use Verification without a SQL transaction.
+- DeleteAccount confirms the email before consuming the code. User rechecks it under
+  the role-change lock and protects the last active administrator. Billing checks its
+  own checkout history. Notification stages the encrypted notice in the same transaction
+  as deletion. Only after commit does AuthService clean the final photo through the
+  ProfilePhotoModule contract, clear tokens and wake delivery. Rollback cannot restore the code.
 - The Session token provider implements signing, bearer verification and session ID
   generation. JWT code stays in the Session adapter.
 - RefreshToken authenticates the session, looks up an active user and renews the

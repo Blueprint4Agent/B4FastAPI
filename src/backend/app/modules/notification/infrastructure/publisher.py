@@ -47,3 +47,11 @@ class QueuedMailPublisher(MailJobPublisher):
         await self._queue.enqueue_account_deletion(
             to_email=email, user_name=name, code=code, language=language
         )
+
+    async def wake_delivery(self) -> None:
+        try:
+            await self._queue.wake_lifecycle()
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "Notification wake-up unavailable; durable outbox retained."
+            )

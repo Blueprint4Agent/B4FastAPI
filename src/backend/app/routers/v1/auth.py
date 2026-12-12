@@ -386,7 +386,7 @@ async def verify_password_change_code(
     current_user: UserResponse = Depends(get_current_session_user),
     service: AuthService = Depends(AuthService),
 ) -> ResetPasswordResponse:
-    await service.verify_account_email_code(current_user.id, form.code, password=True)
+    await service.verify_password_change_code(current_user.id, form.code)
     return ResetPasswordResponse(message="Code verified.")
 
 
@@ -407,7 +407,7 @@ async def verify_deletion_code(
     current_user: UserResponse = Depends(get_current_session_user),
     service: AuthService = Depends(AuthService),
 ) -> ResetPasswordResponse:
-    await service.verify_account_email_code(current_user.id, form.code, password=False)
+    await service.verify_account_deletion_code(current_user.id, form.code)
     return ResetPasswordResponse(message="Code verified.")
 
 

@@ -193,3 +193,51 @@ def test_welcome_failure_preserves_activation(email_enabled_integration_client, 
     assert result.status_code == 200
     failed.assert_awaited_once()
     assert client.post("/api/v1/auth/login", json=build_login_payload()).status_code == 200
+
+
+def test_deletion_rollback_keeps_account_and_discards_notice(integration_client, monkeypatch):
+    """Scenario: failed deletion cannot leave a pending notice or start post-commit cleanup."""
+    from app.models.notification import Notification
+    from app.modules.user.infrastructure.repository import SqlUserRepository
+    from app.services.profile_photo import ProfilePhotoService
+    from tests.fixtures.account import request_delete_code
+
+    client = integration_client
+    signup = client.post("/api/v1/auth/signup", json=build_signup_payload()).json()
+    login = client.post("/api/v1/auth/login", json=build_login_payload()).json()
+    headers = {"Authorization": "Bearer " + login["access_token"]}
+    code = request_delete_code(client, headers, monkeypatch)
+    payload = {"email": signup["email"], "code": code}
+    cleanup = AsyncMock()
+    revoke = AsyncMock()
+    monkeypatch.setattr(ProfilePhotoService, "cleanup", cleanup)
+    monkeypatch.setattr(RedisSessionRepository, "revoke_all", revoke)
+
+    async def notice():
+        async with get_db() as db:
+            return await db.scalar(
+                select(Notification.id).where(Notification.kind == "account_deleted")
+            )
+
+    staged = []
+    original = SqlUserRepository.delete
+
+    async def fail(self, user_id):
+        await original(self, user_id)
+        await self._db.flush()
+        staged.append(await self._db.scalar(select(Notification.id)))
+        raise RuntimeError("write failed")
+
+    # Given a valid code, fail after both writes reach the same database transaction.
+    with monkeypatch.context() as patch:
+        patch.setattr(SqlUserRepository, "delete", fail)
+        response = client.request("DELETE", "/api/v1/auth/me", headers=headers, json=payload)
+    # Then both writes roll back, while the external proof remains consumed.
+    assert response.json()["detail"]["error"] == "ACCOUNT_DELETE_FAILED"
+    assert len(staged) == 1 and staged[0]
+    assert asyncio.run(notice()) is None
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
+    replay = client.request("DELETE", "/api/v1/auth/me", headers=headers, json=payload)
+    assert replay.json()["detail"]["error"] == "ACCOUNT_DELETE_CODE_INVALID"
+    cleanup.assert_not_awaited()
+    revoke.assert_not_awaited()

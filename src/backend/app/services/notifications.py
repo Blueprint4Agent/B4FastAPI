@@ -1,10 +1,7 @@
 """Lifecycle event -> encrypted outbox -> bounded SMTP delivery."""
 
-import base64
 import hashlib
 import json
-from datetime import UTC, datetime, timedelta
-from typing import Literal
 
 from cryptography.fernet import Fernet
 
@@ -13,35 +10,24 @@ from app.core.mail.queue import MAIL_QUEUE_SERVICE
 from app.core.mail.service import MAIL_SERVICE
 from app.core.observability.logging import get_logger
 from app.models.notification import MAX_DELIVERY_ATTEMPTS, Notification, Notifications
+from app.modules.notification.infrastructure.repository import (
+    NotificationKind,
+    build_notification,
+    outbox_cipher,
+)
 
 logger = get_logger("app.service.notifications")
-NotificationKind = Literal["subscription_started", "plan_changed", "account_deleted"]
 
 
 def cipher() -> Fernet:
-    return Fernet(
-        base64.urlsafe_b64encode(
-            hashlib.sha256(b"mail-notification-v1:" + SETTINGS.SECRET_KEY.encode()).digest()
-        )
-    )
+    return outbox_cipher(SETTINGS.SECRET_KEY)
 
 
 def notification_row(
     key: str, kind: NotificationKind, *, email: str, name: str, language: str = "en", plan: str = ""
 ) -> Notification:
-    now = datetime.now(UTC)
-    recipient = dict(email=email, language=language)
-    if kind != "account_deleted":
-        recipient.update(name=name, plan=plan)
-    payload = cipher().encrypt(json.dumps(recipient).encode()).decode()
-    return Notification(
-        id=hashlib.sha256(key.encode()).hexdigest(),
-        kind=kind,
-        payload=payload,
-        state="pending",
-        attempts=0,
-        available_at=now,
-        expires_at=now + timedelta(hours=72),
+    return build_notification(
+        SETTINGS.SECRET_KEY, key, kind, email=email, name=name, language=language, plan=plan
     )
 
 

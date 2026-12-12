@@ -8,7 +8,8 @@ from PIL import Image
 from app.core.config.settings import SETTINGS
 from app.core.object_storage import StorageError, StorageErrorCode
 from app.models.profile_photo import PhotoPersistenceError, ProfilePhotos
-from app.models.user import Users
+from app.services.profile_photo import ProfilePhotoService
+from tests.fixtures.account import request_delete_code
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -162,16 +163,26 @@ def test_legacy_patch_cannot_reintroduce_base64(integration_client):
     assert result.status_code == 422
 
 
-def test_account_delete_returns_reference_for_cleanup(integration_client):
+@pytest.mark.usefixtures("isolated_account_codes")
+def test_account_delete_returns_reference_for_cleanup(integration_client, monkeypatch):
     """Scenario: committed account deletion retains its final photo reference for cleanup."""
     # Given: an account with a managed photo.
     headers, user_id = login(integration_client)
     integration_client.put("/api/v1/auth/me/photo", content=png(10, 10), headers=headers)
     photo = asyncio.run(ProfilePhotos.get(user_id)).reference
-    # When: the repository deletes the user transactionally.
-    result = asyncio.run(Users.delete_account(user_id, "photo@example.com"))
-    # Then: the service receives the exact key to clean, not a stale pre-delete snapshot.
-    assert result == photo
+    code = request_delete_code(integration_client, headers, monkeypatch)
+    cleanup = AsyncMock()
+    monkeypatch.setattr(ProfilePhotoService, "cleanup", cleanup)
+    # When the account is deleted through the authenticated route.
+    response = integration_client.request(
+        "DELETE",
+        "/api/v1/auth/me",
+        headers=headers,
+        json={"email": "photo@example.com", "code": code},
+    )
+    # Then the exact final reference is passed to storage cleanup.
+    assert response.is_success
+    cleanup.assert_awaited_once_with(photo)
 
 
 def test_ambiguous_commit_does_not_delete_current_image(integration_client, monkeypatch):

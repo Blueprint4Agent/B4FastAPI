@@ -13,6 +13,7 @@ from app.common.database import get_db
 from app.core.config.settings import SETTINGS
 from app.models.billing import BillingCheckout, BillingCheckouts
 from app.services.billing import BillingService
+from tests.fixtures.account import request_delete_code
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
 
@@ -273,10 +274,8 @@ def test_startup_validates_recurring_prices(provider):
     provider.v1.checkout.sessions.create_async.assert_not_called()
 
 
-def test_checkout_history_blocks_account_deletion(integration_client, provider):
-    from app.core.error.auth_exception import AuthException
-    from app.models.user import Users
-
+@pytest.mark.usefixtures("isolated_account_codes")
+def test_checkout_history_blocks_account_deletion(integration_client, provider, monkeypatch):
     # Given: an owner who has started subscription checkout.
     client = integration_client
     headers = login(client)
@@ -286,9 +285,11 @@ def test_checkout_history_blocks_account_deletion(integration_client, provider):
         == 201
     )
     # When/Then: local deletion cannot orphan recurring billing; operator review is required.
-    with pytest.raises(AuthException) as error:
-        asyncio.run(Users.delete_account(owner["id"], owner["email"]))
-    assert error.value.code.error == "ACCOUNT_BILLING_REVIEW_REQUIRED"
+    code = request_delete_code(client, headers, monkeypatch)
+    response = client.request(
+        "DELETE", "/api/v1/auth/me", headers=headers, json={"email": owner["email"], "code": code}
+    )
+    assert response.json()["detail"]["error"] == "ACCOUNT_BILLING_REVIEW_REQUIRED"
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
 
 
