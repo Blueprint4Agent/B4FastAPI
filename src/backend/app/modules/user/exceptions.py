@@ -11,3 +11,7 @@ class EmailNotVerified(DomainError):
 
 class DuplicateEmail(DomainError):
     code = "EMAIL_ALREADY_EXISTS"
+
+
+class InvalidRegistration(DomainError):
+    code = "SIGNUP_FAILED"

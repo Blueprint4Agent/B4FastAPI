@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from ..exceptions import EmailNotVerified
+from .policy import UserPolicy
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,7 +16,25 @@ class User:
     keyboard_shortcuts: dict[str, list[str]] | None
     bio: str | None
     location: str | None
+    is_active: bool
+
+    def ensure_active(self) -> None:
+        UserPolicy.require_active(self.is_active)
 
     def ensure_login(self, verification_required: bool) -> None:
-        if verification_required and not self.is_verified:
-            raise EmailNotVerified()
+        self.ensure_active()
+        UserPolicy.require_verified(self.is_verified, verification_required)
+
+
+@dataclass(frozen=True, slots=True)
+class Registration:
+    email: str
+    name: str
+    verification_required: bool
+
+    @property
+    def verified(self) -> bool:
+        return not self.verification_required
+
+    def __post_init__(self) -> None:
+        UserPolicy.validate_registration(self.email, self.name)

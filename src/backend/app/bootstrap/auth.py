@@ -42,8 +42,8 @@ class AuthScope:
     db: AsyncSession
     redis: Redis
 
-    def user(self) -> UserModuleImpl:
-        return UserModuleImpl(SqlUserRepository(self.db))
+    def user(self, *, for_change: bool = False) -> UserModuleImpl:
+        return UserModuleImpl(SqlUserRepository(self.db, for_change=for_change))
 
     def credential(self) -> CredentialModuleImpl:
         return CredentialModuleImpl(SqlCredentialRepository(self.db), StoredPasswordHasher())
@@ -109,6 +109,6 @@ async def sign_in(data: login.Input) -> login.Output:
 async def change(data: change_password.Input) -> change_password.Output:
     async with auth_scope() as scope:
         operation = change_password.ChangePassword(
-            scope.user(), scope.credential(), scope.verification(), scope.session()
+            scope.user(for_change=True), scope.credential(), scope.verification(), scope.session()
         )
         return await TransactionExecutor(scope.db).run(operation, data)

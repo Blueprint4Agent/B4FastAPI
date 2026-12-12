@@ -1,7 +1,7 @@
 from .domain.entity import Credential
-from .domain.password import PasswordHasher
+from .domain.password import NewPassword, PasswordHasher
 from .exceptions import InvalidCredentials, StaleCredential
-from .interface import CredentialModule
+from .interface import CredentialModule, PasswordChange
 from .repository import CredentialRepository
 
 
@@ -11,18 +11,27 @@ class CredentialModuleImpl(CredentialModule):
         self._hasher = hasher
 
     async def create(self, user_id: int, password: str) -> None:
-        await self._repository.add(Credential(user_id, self._hasher.hash(password)))
+        new = NewPassword(password)
+        digest = self._hasher.hash(new.value)
+        await self._repository.add(Credential(user_id, digest))
 
-    async def verify(self, user_id: int, password: str) -> bool:
+    async def authenticate(self, user_id: int | None, password: str) -> int | None:
+        if user_id is None:
+            return None
         current = await self._repository.find(user_id)
-        return current is not None and current.matches(password, self._hasher)
+        if current is None or not current.matches(password, self._hasher):
+            return None
+        return current.user_id
 
-    async def require(self, user_id: int) -> Credential:
+    async def prepare_change(self, user_id: int, password: str) -> PasswordChange:
         current = await self._repository.find(user_id)
-        if not current:
+        if current is None:
             raise InvalidCredentials()
-        return current
+        new = NewPassword(password)
 
-    async def change(self, current: Credential, password: str) -> None:
-        if not await self._repository.replace(current, self._hasher.hash(password)):
-            raise StaleCredential()
+        async def change() -> None:
+            digest = self._hasher.hash(new.value)
+            if not await self._repository.replace(current, digest):
+                raise StaleCredential()
+
+        return change

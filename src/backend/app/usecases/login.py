@@ -57,10 +57,12 @@ class Login(BaseUseCase[Input, Output]):
     async def execute(self, data: Input) -> Output:
         await self._attempts.check(data.ip)
         user_id = await self._identity.resolve_email(data.email)
-        user = await self._user.active(user_id) if user_id is not None else None
-        if user is None or not await self._credential.verify(user.id, data.password):
+        authenticated_id = await self._credential.authenticate(user_id, data.password)
+        user = await self._user.login(
+            authenticated_id, verification_required=data.verification_required
+        )
+        if user is None:
             await self._attempts.reject(data.ip)
-        self._user.ensure_login(user, data.verification_required)
         await self._attempts.reset(data.ip)
         providers = await self._identity.record_login(user.id, user.email, data.ip, data.user_agent)
         access, refresh = self._session.issue(user.id, user.email)

@@ -48,7 +48,7 @@ class RegisterUser(BaseUseCase[Input, Output]):
     @transactional
     async def execute(self, data: Input) -> Output:
         user = await self._user.create(
-            data.email, data.name, verified=not data.verification_required
+            data.email, data.name, verification_required=data.verification_required
         )
         await self._credential.create(user.id, data.password)
         await self._identity.register_email(user.id, user.email)
@@ -56,7 +56,7 @@ class RegisterUser(BaseUseCase[Input, Output]):
         return Output(user.id, user.role, user.created_at, user.is_verified)
 
     async def after_commit(self, data: Input, result: Output) -> None:
-        if data.verification_required:
+        if not result.is_verified:
             token = await self._verification.issue(result.user_id)
             await self._notification.request_verification(
                 data.email, data.name, token, data.language

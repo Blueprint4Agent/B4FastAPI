@@ -35,10 +35,9 @@ class ChangePassword(BaseUseCase[Input, Output]):
 
     @transactional
     async def execute(self, data: Input) -> Output:
-        await self._user.ensure_active(data.user_id)
-        current = await self._credential.require(data.user_id)
-        await self._verification.consume_password_code(data.user_id, data.code)
-        # Renewal must fail closed before the credential can change.
-        await self._session.revoke_all(data.user_id)
-        await self._credential.change(current, data.password)
-        return Output(data.user_id)
+        user = await self._user.get_by_id(data.user_id)
+        change_password = await self._credential.prepare_change(user.id, data.password)
+        await self._verification.consume_password_code(user.id, data.code)
+        await self._session.revoke_all(user.id)
+        await change_password()
+        return Output(user.id)

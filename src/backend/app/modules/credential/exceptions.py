@@ -7,3 +7,7 @@ class InvalidCredentials(DomainError):
 
 class StaleCredential(DomainError):
     code = "PASSWORD_CHANGE_CODE_INVALID"
+
+
+class InvalidPassword(ValueError):
+    """Password policy violation usable by the HTTP form validator."""

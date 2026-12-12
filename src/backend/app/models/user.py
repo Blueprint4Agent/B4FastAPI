@@ -26,8 +26,10 @@ from app.core.db.session import Base, get_db
 from app.core.error import AuthErrorCode, AuthException
 from app.models.pagination import PageResponse
 from app.models.profile_location import LOCATION_CODES
+from app.modules.credential.domain.policy import CredentialPolicy
+from app.modules.user.domain.policy import UserPolicy
 
-EMAIL_PATTERN = r"^[^\s@]+@[^\s@]+\.[^\s@]+$"
+EMAIL_PATTERN = UserPolicy.EMAIL_PATTERN
 
 
 class UserRole(StrEnum):
@@ -139,14 +141,7 @@ class SignupForm(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password_strength(cls, value: str) -> str:
-        if not any(char.isupper() for char in value):
-            raise ValueError("Password must include at least one uppercase letter.")
-        if not any(char.isdigit() for char in value):
-            raise ValueError("Password must include at least one number.")
-        if not any(not char.isalnum() for char in value):
-            raise ValueError("Password must include at least one symbol.")
-        if any(char.isspace() for char in value):
-            raise ValueError("Password cannot contain spaces.")
+        CredentialPolicy.validate_password(value)
         return value
 
 
@@ -335,14 +330,7 @@ class ResetPasswordForm(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password_strength(cls, value: str) -> str:
-        if not any(char.isupper() for char in value):
-            raise ValueError("Password must include at least one uppercase letter.")
-        if not any(char.isdigit() for char in value):
-            raise ValueError("Password must include at least one number.")
-        if not any(not char.isalnum() for char in value):
-            raise ValueError("Password must include at least one symbol.")
-        if any(char.isspace() for char in value):
-            raise ValueError("Password cannot contain spaces.")
+        CredentialPolicy.validate_password(value)
         return value
 
 
