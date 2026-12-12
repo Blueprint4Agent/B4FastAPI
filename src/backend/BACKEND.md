@@ -29,11 +29,21 @@ src/backend/
       ...
   app/
     bootstrap/
-      dependencies.py
       lifespan.py
-    dependencies/
-      modules.py
-      usecases.py
+    common/
+      database.py
+      redis.py
+      transaction.py
+      usecase.py
+    modules/
+      <domain>/
+        exceptions.py
+        interface.py
+        module.py
+        repository.py
+        domain/
+        infrastructure/
+    usecases/
     infrastructure/
       database/
         base.py
@@ -87,9 +97,8 @@ src/backend/
       api_key.py
       realtime.py
     utils/
-      token.py
+      billing.py
       cookies.py
-      security.py
     deps.py
     main.py
   alembic.ini
@@ -112,7 +121,7 @@ src/backend/
 - Shared resources and bootstrap
 1. `app/infrastructure/database/` owns the ORM base, engine, session factory and migration runner.
 2. `app/infrastructure/redis/` opens one verified client lazily and releases failed connections.
-3. `app/bootstrap/dependencies.py` binds settings and tracing. Reuse its providers in adapters,
+3. `app/common/database.py` and `app/common/redis.py` bind shared resources. Reuse them in adapters,
    workers and commands. Sessions are separate per operation. Shared infrastructure cannot
    import modules, services, models or bootstrap.
 4. `app/bootstrap/lifespan.py` orchestrates startup and cleanup. Close Redis even when database
@@ -135,7 +144,7 @@ src/backend/
 
 - `app/utils/`
 1. Reusable technical helpers shared across services
-2. Security/token/cookie/session/crypto-style utility functions
+2. Transport helpers such as cookie names and attributes
 3. Should not own domain policy decisions
 
 - `app/core/realtime/`
@@ -274,15 +283,22 @@ sequenceDiagram
 
 ### Modular auth workflows
 
-For email signup, password login (both transports), password change, session refresh, logout and account token cleanup, use the following
+For signup, email verification and resend, password login (both transports),
+password change and recovery, session refresh, logout and account token cleanup, use this
 specialization of the repository boundary. Other paths still follow the existing rules.
 
 - Module interfaces expose standard-library contracts only. User returns UserInfo.
   Credential binds a conditional update to the original digest inside the operation;
   its adapter offloads hashing and verification. Only invoke the bound change after
   proof consumption and renewal revocation, within the same transaction.
-- `app/dependencies/modules.py` binds access signing, bearer verification and session ID
-  generation to Session ports. JWT code stays in the Session adapter.
+- Credential's StoredPasswordHasher generates Argon2 hashes and verifies existing
+  Argon2 and bcrypt records off the event loop. Only the adapter imports the libraries.
+- Verification owns password-change and deletion codes. EmailCodePolicy sets the
+  lifetime, cooldown and budgets. The Redis adapter uses the injected secret to bind
+  the HMAC to purpose, user, nonce and code. Checking preserves expiry. Final use
+  consumes the challenge atomically.
+- The Session token provider implements signing, bearer verification and session ID
+  generation. JWT code stays in the Session adapter.
 - RefreshToken authenticates the session, looks up an active user and renews the
   existing token and remember-me flag. Session checks cookie CSRF and ownership.
   Redis compares the saved session before extending expiry so logout wins a race.
@@ -290,16 +306,27 @@ specialization of the repository boundary. Other paths still follow the existing
 - Verification owns email and password reset links. Both preserve separate key
   prefixes and lifetimes and atomically consume the current link once.
   ClearAccountTokens coordinates both modules after account deletion.
+- ResendVerificationEmail and RequestPasswordReset resolve an email identity first.
+  User selects active recipients and excludes verified accounts from resend.
+  Both paths keep a generic response for ineligible addresses. After commit,
+  Verification issues a link and Notification requests delivery for eligible users.
+- VerifyEmail consumes a link and conditionally activates the account. Welcome mail
+  is best effort after commit. ResetPassword consumes its link, checks the active
+  account, updates the existing credential and revokes renewal sessions after commit.
+  A database rollback cannot restore the link. A Redis failure after commit cannot
+  roll back the credential. Notification adapters own queue calls and link formatting.
 - login_attempt limits password failures per IP, independently of account and session
   state. Redis stores the first-failure window and count. Domain policy computes
   remaining attempts. Successful login clears the counter.
-- AuthService adapts requests and invokes the bound operation. `app/dependencies/usecases.py`
-  assembles use cases without executing them. Bootstrap only manages shared resources
-  and lifecycle. Only `app/usecases/` combines public module protocols. Modules must never
-  import a sibling module, its storage, or an adapter implementation into business code.
+- AuthService constructs the modules with their adapters and passes the required
+  module contracts directly to each use case. TransactionExecutor receives an
+  operation and input. SQL repositories use the injected current_session callable
+  to share one session during execution. The executor clears it before after_commit.
+  Bootstrap manages application lifecycle only. Use cases coordinate module operations.
+  Never import siblings or reference concrete adapters in business code.
 - Each module owns its protocols and implementations. SQL adapters reuse only their
-  own existing mapped row. The executor shares one session per operation. Module providers inject
-  the existing application Redis client and mail queue. Never register a new pool in a module.
+  own existing mapped row. Redis adapters request the shared client lazily.
+  The mail adapter uses the existing queue. Never register a new pool in a module.
 - The infrastructure transaction executor owns begin, rollback and commit for these
   adapters. Signup creates user, credential, identity and welcome inbox item atomically.
   The executor runs verification mail work and login session storage only after commit.
@@ -308,7 +335,7 @@ specialization of the repository boundary. Other paths still follow the existing
   calls the entity's active-state check before returning UserInfo. Login validates the
   password before checking email verification and counts missing/inactive accounts as failures.
   Registration and NewPassword apply their domain policies even outside HTTP.
-- Only password change binds a protected user lookup. It prepares a conditional update,
+- Password change and reset bind a protected user lookup. Change prepares a conditional update,
   consumes the code, revokes renewal and applies the update in the same transaction.
   If the database fails later, proof consumption and revocation are not reversed.
 - Router exception handlers map module errors to existing auth responses. The architecture check
@@ -491,7 +518,7 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 - Util rules:
 
 1. Place reusable helpers used by multiple services
-2. Centralize sensitive technical topics (cookies, sessions, tokens, crypto)
+2. Keep password hashing, challenge digests and token handling inside their owning modules
 3. Service-specific domain decisions stay in service private methods, not util modules
 
 ## 4) Exception Modeling Rules (Required)
@@ -707,7 +734,7 @@ loggers. Existing error ownership, masking and LOG_LEVEL policies still apply.
 runtime settings or connecting to services. Root `make check` and change-scoped
 backend verification run it; GitHub Actions are manual-only, not required status gates.
 
-- Routers cannot import app.infrastructure.database, app.bootstrap.dependencies, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
+- Routers cannot import app.infrastructure.database, app.common.database, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
 - From app.models, routers may import only statically identified Pydantic schemas
   and Enum classes (including subclasses). ORM entities/repositories and model
   module/star imports are rejected; import a schema from its defining module.

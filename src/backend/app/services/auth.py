@@ -4,19 +4,18 @@ import secrets
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode
 from urllib.request import Request as URLRequest, urlopen
 
 from fastapi import Depends, Request
 
-from app.bootstrap.dependencies import redis_manager
+from app.common.database import transactions
 from app.common.exceptions import DomainError
+from app.common.redis import redis_manager
 from app.core.config.settings import SETTINGS
 from app.core.error import AuthErrorCode, AuthException
-from app.core.mail.queue import MAIL_QUEUE_SERVICE
 from app.core.observability.logging import get_logger, mask_email
 from app.core.observability.service import observe_service
-from app.dependencies import modules, usecases
 from app.models.oauth import (
     OAuthIdentityProfile,
     OAuthProvider,
@@ -36,6 +35,33 @@ from app.models.user import (
     UserRoleStatsResponse,
     Users,
 )
+from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
+from app.modules.credential.infrastructure.repository import SqlCredentialRepository
+from app.modules.credential.interface import CredentialModule
+from app.modules.credential.module import CredentialModuleImpl
+from app.modules.identity.infrastructure.repository import SqlIdentityRepository
+from app.modules.identity.interface import IdentityModule
+from app.modules.identity.module import IdentityModuleImpl
+from app.modules.inbox.infrastructure.repository import SqlInboxRepository
+from app.modules.inbox.interface import InboxModule
+from app.modules.inbox.module import InboxModuleImpl
+from app.modules.login_attempt.infrastructure.repository import RedisLoginAttemptRepository
+from app.modules.login_attempt.interface import LoginAttemptModule
+from app.modules.login_attempt.module import LoginAttemptModuleImpl
+from app.modules.notification.infrastructure.publisher import QueuedMailPublisher
+from app.modules.notification.interface import NotificationModule
+from app.modules.notification.module import NotificationModuleImpl
+from app.modules.session.infrastructure.repository import RedisSessionRepository
+from app.modules.session.infrastructure.token_provider import tokens
+from app.modules.session.interface import SessionModule
+from app.modules.session.module import SessionModuleImpl
+from app.modules.user.exceptions import InvalidRegistration
+from app.modules.user.infrastructure.repository import SqlUserRepository
+from app.modules.user.interface import UserModule
+from app.modules.user.module import UserModuleImpl
+from app.modules.verification.infrastructure.repository import RedisVerificationRepository
+from app.modules.verification.interface import VerificationModule
+from app.modules.verification.module import VerificationModuleImpl
 from app.services.profile_photo import ProfilePhotoService
 from app.usecases import (
     change_password,
@@ -44,18 +70,12 @@ from app.usecases import (
     logout,
     refresh_token as refresh_workflow,
     register_user,
-)
-from app.utils.account_verification import (
-    consume_deletion_code,
-    consume_email_code,
-    issue_deletion_code,
-    issue_email_code,
+    request_password_reset,
+    resend_verification_email,
+    reset_password,
+    verify_email,
 )
 from app.utils.cookies import get_refresh_cookie_value
-from app.utils.security import hash_password
-
-ACCOUNT_CODE_TTL_SECONDS = 600
-ACCOUNT_CODE_COOLDOWN_SECONDS = 30
 
 logger = get_logger("app.service.auth")
 EMAIL_LANGUAGE_BY_PREFIX = {
@@ -67,6 +87,38 @@ EMAIL_LANGUAGE_BY_PREFIX = {
 class AuthService:
     def __init__(self, photos: ProfilePhotoService = Depends(ProfilePhotoService)):
         self.photos = photos
+        self._user: UserModule = UserModuleImpl(SqlUserRepository(transactions.current_session))
+        self._user_for_change: UserModule = UserModuleImpl(
+            SqlUserRepository(transactions.current_session, for_change=True)
+        )
+        self._credential: CredentialModule = CredentialModuleImpl(
+            SqlCredentialRepository(transactions.current_session), StoredPasswordHasher()
+        )
+        self._identity: IdentityModule = IdentityModuleImpl(
+            SqlIdentityRepository(transactions.current_session)
+        )
+        self._inbox: InboxModule = InboxModuleImpl(
+            SqlInboxRepository(transactions.current_session), SETTINGS.EMAIL_BRAND_NAME
+        )
+        self._attempts: LoginAttemptModule = LoginAttemptModuleImpl(
+            RedisLoginAttemptRepository(redis_manager.get_client, SETTINGS.LOGIN_LOCKED_MINUTES),
+            SETTINGS.LOGIN_FAILED_LIMIT,
+        )
+        self._session: SessionModule = SessionModuleImpl(
+            RedisSessionRepository(redis_manager.get_client, SETTINGS.REFRESH_TOKEN_EXPIRE_DAYS),
+            tokens,
+        )
+        self._verification: VerificationModule = VerificationModuleImpl(
+            RedisVerificationRepository(
+                redis_manager.get_client,
+                SETTINGS.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES,
+                SETTINGS.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES,
+                secret=SETTINGS.SECRET_KEY,
+            )
+        )
+        self._notification: NotificationModule = NotificationModuleImpl(
+            QueuedMailPublisher(SETTINGS.APP_BASE_URL)
+        )
 
     def _ensure_login_enabled(self) -> None:
         if not SETTINGS.LOGIN_ENABLED:
@@ -227,8 +279,7 @@ class AuthService:
             mask_email(user.email),
         )
 
-        session = await modules.session()
-        issued_access_token, refresh_token = await session.create(
+        issued_access_token, refresh_token = await self._session.create(
             user.id,
             user.email,
             refresh_session_id,
@@ -265,25 +316,14 @@ class AuthService:
         if user is None:
             raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
         try:
-            code, retry_after = await issue_deletion_code(
-                user_id,
-                ttl=ACCOUNT_CODE_TTL_SECONDS,
-                cooldown=ACCOUNT_CODE_COOLDOWN_SECONDS,
-                request_limit=5,
-                request_window=3600,
-            )
-            if code is None:
-                raise AuthException(
-                    code=AuthErrorCode.ACCOUNT_DELETE_CODE_THROTTLED,
-                    details={"remaining_seconds": retry_after},
-                )
-            await MAIL_QUEUE_SERVICE.enqueue_account_deletion(
-                to_email=user.email,
-                user_name=user.name,
+            code = await self._verification.issue_deletion_code(user_id)
+            await self._notification.account_deletion(
+                email=user.email,
+                name=user.name,
                 code=code,
                 language=self._resolve_email_language(preferred_language),
             )
-        except AuthException:
+        except (AuthException, DomainError):
             raise
         except Exception as error:
             raise AuthException(code=AuthErrorCode.ACCOUNT_DELETE_CODE_SEND_FAILED) from error
@@ -300,8 +340,7 @@ class AuthService:
                 raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
             if user.email.casefold() != email.strip().casefold():
                 raise AuthException(code=AuthErrorCode.ACCOUNT_DELETE_CONFIRMATION_REQUIRED)
-            if not await consume_deletion_code(user_id, code, attempt_limit=5, window=600):
-                raise AuthException(code=AuthErrorCode.ACCOUNT_DELETE_CODE_INVALID)
+            await self._verification.consume_deletion_code(user_id, code)
             from app.services.notifications import notification_row
 
             notice = notification_row(
@@ -312,14 +351,14 @@ class AuthService:
                 language=self._resolve_email_language(preferred_language),
             )
             deleted_photo = await Users.delete_account(user_id, email, notification=notice)
-        except AuthException:
+        except (AuthException, DomainError):
             raise
         except Exception as error:
             raise AuthException(code=AuthErrorCode.ACCOUNT_DELETE_FAILED) from error
         if deleted_photo:
             await self.photos.cleanup(deleted_photo)
         try:
-            operation = await usecases.clear_account_tokens()
+            operation = clear_account_tokens.ClearAccountTokens(self._session, self._verification)
             await operation.execute(clear_account_tokens.Input(user_id))
         except Exception:
             # The deleted DB principal rejects access/refresh/one-time tokens even
@@ -333,14 +372,24 @@ class AuthService:
     async def signup(self, form: SignupForm, preferred_language: str | None = None) -> UserResponse:
         self._ensure_login_enabled()
         logger.info("Signup attempt (email=%s).", mask_email(form.email))
-        result = await usecases.register_user.execute(
+        operation = register_user.RegisterUser(
+            self._user,
+            self._credential,
+            self._identity,
+            self._inbox,
+            self._verification,
+            self._notification,
+        )
+        result = await transactions.execute(
+            operation,
             register_user.Input(
                 email=form.email,
                 name=form.name,
                 password=form.password,
                 verification_required=SETTINGS.EMAIL_ENABLED,
                 language=self._resolve_email_language(preferred_language),
-            )
+            ),
+            integrity_error=InvalidRegistration,
         )
         logger.info(
             "Signup completed (user_id=%s, verified=%s).", result.user_id, result.is_verified
@@ -358,7 +407,11 @@ class AuthService:
         self, form: LoginForm, request: Request, refresh_session_id: str
     ) -> LoginResponse:
         self._ensure_login_enabled()
-        result = await usecases.login.execute(
+        operation = login.Login(
+            self._user, self._credential, self._identity, self._attempts, self._session
+        )
+        result = await transactions.execute(
+            operation,
             login.Input(
                 email=form.email,
                 password=form.password,
@@ -367,7 +420,7 @@ class AuthService:
                 session_id=refresh_session_id,
                 remember_me=form.remember_me,
                 verification_required=SETTINGS.EMAIL_ENABLED,
-            )
+            ),
         )
         logger.info("Login succeeded (user_id=%s).", result.user_id)
         user = UserResponse(
@@ -392,7 +445,7 @@ class AuthService:
         )
 
     async def logout(self, user_id: int) -> None:
-        operation = await usecases.logout()
+        operation = logout.Logout(self._session)
         await operation.execute(logout.Input(user_id))
         logger.info("Logout completed (user_id=%s).", user_id)
 
@@ -402,8 +455,7 @@ class AuthService:
         if request.headers.get("x-csrf-bootstrap") != "1":
             raise AuthException(code=AuthErrorCode.CSRF_INVALID)
         token, session_id = get_refresh_cookie_value(request)
-        session = await modules.session()
-        return await session.bootstrap_csrf(session_id or "", token)
+        return await self._session.bootstrap_csrf(session_id or "", token)
 
     async def refresh_with_request_context(
         self,
@@ -427,7 +479,8 @@ class AuthService:
             uses_cookies=uses_cookies,
             csrf=request.headers.get("x-csrf-token"),
         )
-        result = await usecases.refresh_token.execute(data)
+        operation = refresh_workflow.RefreshToken(self._user, self._session)
+        result = await transactions.execute(operation, data)
         response = RefreshResponse(
             access_token=result.access_token,
             refresh_token=result.refresh_token,
@@ -605,7 +658,9 @@ class AuthService:
         logger.info(
             "OAuth user created (provider=%s, user_id=%s).", profile.provider.value, created_user.id
         )
-        await self._send_welcome_email(created_user, preferred_language)
+        await self._notification.welcome(
+            created_user.email, created_user.name, self._resolve_email_language(preferred_language)
+        )
         return created_user
 
     async def _http_request_json(
@@ -657,15 +712,12 @@ class AuthService:
         self._ensure_login_enabled()
         if not SETTINGS.EMAIL_ENABLED:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
-        verification = await modules.verification()
-        user_id = await verification.consume_email(token)
-
-        user = await Users.mark_email_verified(user_id)
-        if user is None:
-            raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
-        await self._send_welcome_email(user, preferred_language)
-        logger.info("Email verified (user_id=%s).", user.id)
-        return user
+        operation = verify_email.VerifyEmail(self._user, self._verification, self._notification)
+        result = await transactions.execute(
+            operation, verify_email.Input(token, self._resolve_email_language(preferred_language))
+        )
+        logger.info("Email verified (user_id=%s).", result.id)
+        return UserResponse.model_validate(result, from_attributes=True)
 
     async def resend_verification_email(
         self, email: str, preferred_language: str | None = None
@@ -674,18 +726,15 @@ class AuthService:
         if not SETTINGS.EMAIL_ENABLED:
             logger.debug("Resend verification skipped because email integration is disabled.")
             return
-        user = await Users.get_auth_user_by_email(email)
-        if user is None:
-            logger.debug(
-                "Resend verification skipped: user not found (email=%s).", mask_email(email)
-            )
-            return
-        if user.is_verified:
-            logger.debug("Resend verification skipped: already verified (user_id=%s).", user.id)
-            return
-        language = self._resolve_email_language(preferred_language)
-        await self._send_verification_email(user.id, user.email, user.name, language)
-        logger.info("Verification email queued (user_id=%s).", user.id)
+        operation = resend_verification_email.ResendVerificationEmail(
+            self._identity, self._user, self._verification, self._notification
+        )
+        await transactions.execute(
+            operation,
+            resend_verification_email.Input(
+                email, self._resolve_email_language(preferred_language)
+            ),
+        )
 
     async def request_password_reset(
         self, email: str, preferred_language: str | None = None
@@ -695,16 +744,13 @@ class AuthService:
             logger.debug("Password reset rejected because email integration is disabled.")
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
 
-        user = await Users.get_auth_user_by_email(email)
-        if user is None:
-            logger.debug(
-                "Password reset request ignored for unknown email (%s).", mask_email(email)
-            )
-            return
-
-        language = self._resolve_email_language(preferred_language)
-        await self._send_password_reset_email(user.id, user.email, user.name, language)
-        logger.info("Password reset email queued (user_id=%s).", user.id)
+        operation = request_password_reset.RequestPasswordReset(
+            self._identity, self._user, self._verification, self._notification
+        )
+        await transactions.execute(
+            operation,
+            request_password_reset.Input(email, self._resolve_email_language(preferred_language)),
+        )
 
     async def update_profile(self, user_id: int, form: UpdateProfileForm) -> UserResponse:
         logger.debug("Profile update attempt (user_id=%s).", user_id)
@@ -737,26 +783,14 @@ class AuthService:
         if user is None or not user.password_hash:
             raise AuthException(code=AuthErrorCode.INVALID_CREDENTIALS)
         try:
-            code, retry_after = await issue_email_code(
-                user_id,
-                ttl=ACCOUNT_CODE_TTL_SECONDS,
-                cooldown=ACCOUNT_CODE_COOLDOWN_SECONDS,
-                request_limit=5,
-                request_window=3600,
-                purpose="password_change",
-            )
-            if code is None:
-                raise AuthException(
-                    code=AuthErrorCode.PASSWORD_CHANGE_CODE_THROTTLED,
-                    details={"remaining_seconds": retry_after},
-                )
-            await MAIL_QUEUE_SERVICE.enqueue_password_change(
-                to_email=user.email,
-                user_name=user.name,
+            code = await self._verification.issue_password_code(user_id)
+            await self._notification.password_change(
+                email=user.email,
+                name=user.name,
                 code=code,
                 language=self._resolve_email_language(preferred_language),
             )
-        except AuthException:
+        except (AuthException, DomainError):
             raise
         except Exception as error:
             raise AuthException(code=AuthErrorCode.PASSWORD_CHANGE_CODE_SEND_FAILED) from error
@@ -765,27 +799,17 @@ class AuthService:
         self._ensure_login_enabled()
         if not SETTINGS.EMAIL_ENABLED:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
-        invalid = (
-            AuthErrorCode.PASSWORD_CHANGE_CODE_INVALID
-            if password
-            else AuthErrorCode.ACCOUNT_DELETE_CODE_INVALID
-        )
         failed = (
             AuthErrorCode.PASSWORD_CHANGE_FAILED
             if password
             else AuthErrorCode.ACCOUNT_DELETE_FAILED
         )
         try:
-            if not await consume_email_code(
-                user_id,
-                code,
-                attempt_limit=5,
-                window=600,
-                consume=False,
-                purpose="password_change" if password else "account_delete",
-            ):
-                raise AuthException(code=invalid)
-        except AuthException:
+            if password:
+                await self._verification.check_password_code(user_id, code)
+            else:
+                await self._verification.check_deletion_code(user_id, code)
+        except (AuthException, DomainError):
             raise
         except Exception as error:
             raise AuthException(code=failed) from error
@@ -795,8 +819,12 @@ class AuthService:
         if not SETTINGS.EMAIL_ENABLED:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
         try:
-            await usecases.change_password.execute(
-                change_password.Input(user_id=user_id, code=form.code, password=form.password)
+            operation = change_password.ChangePassword(
+                self._user_for_change, self._credential, self._verification, self._session
+            )
+            await transactions.execute(
+                operation,
+                change_password.Input(user_id=user_id, code=form.code, password=form.password),
             )
         except (AuthException, DomainError):
             raise
@@ -810,71 +838,11 @@ class AuthService:
             logger.debug("Password reset rejected because email integration is disabled.")
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
 
-        verification = await modules.verification()
-        user_id = await verification.consume_reset(token)
-
-        is_updated = await Users.update_password_hash(user_id, hash_password(password))
-        if not is_updated:
-            raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
-
-        operation = await usecases.logout()
-        await operation.execute(logout.Input(user_id))
-        logger.info("Password reset completed (user_id=%s).", user_id)
-
-    async def _send_welcome_email(self, user: UserResponse, preferred_language: str | None) -> None:
-        try:
-            await MAIL_QUEUE_SERVICE.enqueue_welcome(
-                to_email=user.email,
-                user_name=user.name,
-                language=self._resolve_email_language(preferred_language),
-            )
-        except Exception:
-            # A greeting must not turn completed activation/OAuth login into failure.
-            logger.exception("Welcome email publication failed (user_id=%s).", user.id)
-
-    async def _send_verification_email(
-        self,
-        user_id: int,
-        email: str,
-        name: str,
-        language: str,
-    ) -> None:
-        verification = await modules.verification()
-        verification_token = await verification.issue(user_id)
-
-        verify_path = "/verify-email"
-        verify_query = urlencode({"token": verification_token})
-        verify_link = urljoin(f"{SETTINGS.APP_BASE_URL.rstrip('/')}/", verify_path.lstrip("/"))
-        verify_link = f"{verify_link}?{verify_query}"
-
-        await MAIL_QUEUE_SERVICE.enqueue_signup_verification(
-            to_email=email,
-            user_name=name,
-            link=verify_link,
-            language=language,
+        operation = reset_password.ResetPassword(
+            self._user_for_change, self._credential, self._verification, self._session
         )
-
-    async def _send_password_reset_email(
-        self,
-        user_id: int,
-        email: str,
-        name: str,
-        language: str,
-    ) -> None:
-        verification = await modules.verification()
-        reset_token = await verification.issue_reset(user_id)
-
-        reset_path = "/reset-password"
-        reset_query = urlencode({"token": reset_token})
-        reset_link = urljoin(f"{SETTINGS.APP_BASE_URL.rstrip('/')}/", reset_path.lstrip("/"))
-        reset_link = f"{reset_link}?{reset_query}"
-
-        await MAIL_QUEUE_SERVICE.enqueue_password_reset(
-            to_email=email,
-            user_name=name,
-            link=reset_link,
-            language=language,
-        )
+        result = await transactions.execute(operation, reset_password.Input(token, password))
+        logger.info("Password reset completed (user_id=%s).", result.user_id)
 
     def _resolve_email_language(self, preferred_language: str | None) -> str:
         if not preferred_language:

@@ -2,6 +2,7 @@ import asyncio
 from threading import get_ident
 from unittest.mock import AsyncMock
 
+import bcrypt
 import pytest
 
 from app.modules.credential.domain.entity import Credential
@@ -29,8 +30,8 @@ def test_password_work_runs_outside_event_loop(monkeypatch):
         calls.append(("verify", get_ident()))
         return digest == "digest"
 
-    monkeypatch.setattr(password_hasher, "hash_password", hash_password)
-    monkeypatch.setattr(password_hasher, "verify_password", verify_password)
+    monkeypatch.setattr(password_hasher.StoredPasswordHasher._context, "hash", hash_password)
+    monkeypatch.setattr(password_hasher.StoredPasswordHasher._context, "verify", verify_password)
 
     async def exercise():
         adapter = password_hasher.StoredPasswordHasher()
@@ -61,3 +62,26 @@ def test_password_change_defers_hashing_and_keeps_original_digest():
     repository.find.assert_awaited_once_with(7)
     hasher.hash.assert_awaited_once_with("NewPassword1!")
     repository.replace.assert_awaited_once_with(original, "replacement")
+
+
+def test_stored_password_formats_and_malformed_digests():
+    """Scenario: new credentials use Argon2 and existing bcrypt credentials still work."""
+
+    async def exercise():
+        adapter = password_hasher.StoredPasswordHasher()
+        password = "FixturePass1!"
+        fresh = await adapter.hash(password)
+        assert fresh.startswith("$argon2")
+        legacy = bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=4)).decode()
+        for digest in (
+            fresh,
+            legacy,
+            legacy.replace("$2b$", "$2a$"),
+            legacy.replace("$2b$", "$2y$"),
+        ):
+            assert await adapter.verify(password, digest)
+            assert not await adapter.verify("WrongPass1!", digest)
+        for invalid in ("", "unrecognized", "$argon2id$broken", "$2b$broken"):
+            assert not await adapter.verify(password, invalid)
+
+    asyncio.run(exercise())

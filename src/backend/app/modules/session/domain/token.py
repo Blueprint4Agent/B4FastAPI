@@ -9,9 +9,9 @@ class AccessTokenVerifier(Protocol):
     def subject(self, token: str) -> int | None: ...
 
 
-class TokenProvider(AccessTokenIssuer, Protocol):
-    def issue(self, user_id: int, email: str) -> tuple[str, str]: ...
-
-
 class SessionIdGenerator(Protocol):
     def session_id(self) -> str: ...
+
+
+class TokenProvider(AccessTokenIssuer, AccessTokenVerifier, SessionIdGenerator, Protocol):
+    def issue(self, user_id: int, email: str) -> tuple[str, str]: ...

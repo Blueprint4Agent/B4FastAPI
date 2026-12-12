@@ -9,7 +9,7 @@ import pytest
 import stripe
 from sqlalchemy import update
 
-from app.bootstrap.dependencies import get_db
+from app.common.database import get_db
 from app.core.config.settings import SETTINGS
 from app.models.billing import BillingCheckout, BillingCheckouts
 from app.services.billing import BillingService

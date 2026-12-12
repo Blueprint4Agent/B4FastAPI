@@ -18,6 +18,9 @@ class User:
     location: str | None
     is_active: bool
 
+    def can_verify_email(self) -> bool:
+        return UserPolicy.can_verify_email(self.is_active, self.is_verified)
+
     def ensure_active(self) -> None:
         UserPolicy.require_active(self.is_active)
 

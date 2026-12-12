@@ -403,7 +403,7 @@ def test_cache_failure_aborts_before_integrations_and_closes_storage(
 @pytest.mark.parametrize("error", [RuntimeError("failed"), asyncio.CancelledError()])
 def test_failed_cache_creation_closes_unpublished_client(monkeypatch, error):
     """Scenario: a failed/cancelled Redis PING closes its pool before propagating."""
-    from app.bootstrap.dependencies import redis_manager
+    from app.common.redis import redis_manager
     from app.core.config.settings import SETTINGS
 
     # Given: a newly constructed Redis client that cannot finish its first PING.
@@ -424,7 +424,7 @@ def test_failed_cache_creation_closes_unpublished_client(monkeypatch, error):
 
 def test_existing_cache_client_is_pinged_again(monkeypatch):
     """Scenario: an existing client still needs fresh startup connection evidence."""
-    from app.bootstrap.dependencies import redis_manager
+    from app.common.redis import redis_manager
 
     # Given: an existing cached connection object.
     client = AsyncMock()

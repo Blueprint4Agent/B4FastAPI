@@ -1,11 +1,12 @@
 import asyncio
 from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.bootstrap.dependencies import get_db
+from app.common.database import get_db
 from app.core.config.settings import SETTINGS
 from app.models.user import User, Users
 from app.modules.inbox.infrastructure.repository import SqlInboxRepository
@@ -84,3 +85,111 @@ def test_revoke_failure_prevents_password_write(integration_client, monkeypatch)
     assert result.status_code == 503
     assert result.json()["detail"]["error"] == "PASSWORD_CHANGE_FAILED"
     assert asyncio.run(Users.get_auth_user_by_id(user_id)).password_hash == before
+
+
+def _last_link_token(client, kind: str) -> str:
+    message = client.published_mail[-1][1]["message"]
+    assert message["kind"] == kind
+    return parse_qs(urlsplit(message["link"]).query)["token"][0]
+
+
+@pytest.mark.email_enabled
+def test_resend_preserves_privacy_and_replaces_link(email_enabled_integration_client):
+    """Scenario: only an active, pending email identity receives a fresh link."""
+    client = email_enabled_integration_client
+    endpoint = "/api/v1/auth/resend-verification"
+    email = {"email": "tester@example.com"}
+    # Given: no account exists for the address.
+    unknown = client.post(endpoint, json=email)
+    assert unknown.status_code == 200
+    assert not client.published_mail
+    assert client.post("/api/v1/auth/signup", json=build_signup_payload()).status_code == 200
+    first = _last_link_token(client, "signup_verification")
+    # When: the pending account requests another link.
+    resent = client.post(endpoint, json=email, headers={"X-App-Language": "ko"})
+    second = _last_link_token(client, "signup_verification")
+    assert client.published_mail[-1][1]["message"]["language"] == "ko"
+    assert resent.status_code == 200 and resent.json() == unknown.json()
+    assert first != second
+    # Then: the old link fails, and verified accounts get the same response without mail.
+    assert client.post("/api/v1/auth/verify-email", json={"token": first}).status_code == 401
+    verified = client.post("/api/v1/auth/verify-email", json={"token": second})
+    assert verified.status_code == 200
+    assert verified.json()["user"]["is_verified"] is True
+    assert client.post(endpoint, json=email).json() == unknown.json()
+    assert len(client.published_mail) == 3
+
+
+@pytest.mark.email_enabled
+def test_recovery_invalidates_session_and_rejects_replay(email_enabled_integration_client):
+    """Scenario: use a real reset link after login and verify session invalidation."""
+    client = email_enabled_integration_client
+    email = {"email": "tester@example.com"}
+    # Given: an active user with a valid refresh session.
+    unknown = client.post("/api/v1/auth/forgot-password", json=email)
+    assert unknown.status_code == 200 and not client.published_mail
+    client.post("/api/v1/auth/signup", json=build_signup_payload())
+    token = _last_link_token(client, "signup_verification")
+    assert client.post("/api/v1/auth/verify-email", json={"token": token}).status_code == 200
+    login = client.post("/api/v1/auth/login", json=build_login_payload())
+    assert login.status_code == 200
+    session = {
+        "session_id": client.cookies["template_refresh_sid"],
+        "refresh_token": login.json()["refresh_token"],
+    }
+    # When: password recovery succeeds once.
+    requested = client.post("/api/v1/auth/forgot-password", json=email)
+    assert requested.status_code == 200 and requested.json() == unknown.json()
+    reset = {"token": _last_link_token(client, "password_reset"), "password": "Replacement1!"}
+    assert client.post("/api/v1/auth/reset-password", json=reset).status_code == 200
+    # Then: the original session, link and password no longer work.
+    assert client.post("/api/v1/auth/refresh", json=session).status_code == 401
+    assert client.post("/api/v1/auth/reset-password", json=reset).status_code == 401
+    assert client.post("/api/v1/auth/login", json=build_login_payload()).status_code == 401
+    assert (
+        client.post(
+            "/api/v1/auth/login", json=build_login_payload(password=reset["password"])
+        ).status_code
+        == 200
+    )
+
+
+@pytest.mark.email_enabled
+def test_inactive_user_cannot_consume_links_or_request_more(email_enabled_integration_client):
+    """Scenario: the account is disabled while activation and reset links are outstanding."""
+    client = email_enabled_integration_client
+    email = {"email": "tester@example.com"}
+    user_id = client.post("/api/v1/auth/signup", json=build_signup_payload()).json()["id"]
+    verification = _last_link_token(client, "signup_verification")
+    client.post("/api/v1/auth/forgot-password", json=email)
+    reset = _last_link_token(client, "password_reset")
+
+    async def disable():
+        async with get_db() as db, db.begin():
+            row = await db.get(User, user_id)
+            row.is_active = False
+
+    asyncio.run(disable())
+    for endpoint in ("resend-verification", "forgot-password"):
+        assert client.post(f"/api/v1/auth/{endpoint}", json=email).status_code == 200
+    assert len(client.published_mail) == 2
+    verify_response = client.post("/api/v1/auth/verify-email", json={"token": verification})
+    reset_response = client.post(
+        "/api/v1/auth/reset-password", json={"token": reset, "password": "Replacement1!"}
+    )
+    for response in (verify_response, reset_response):
+        assert response.json()["detail"]["error"] == "USER_NOT_FOUND"
+
+
+@pytest.mark.email_enabled
+def test_welcome_failure_preserves_activation(email_enabled_integration_client, monkeypatch):
+    """Scenario: a failed greeting cannot roll back an activated account."""
+    client = email_enabled_integration_client
+    client.post("/api/v1/auth/signup", json=build_signup_payload())
+    token = _last_link_token(client, "signup_verification")
+    failed = AsyncMock(side_effect=OSError("offline"))
+    monkeypatch.setattr("app.core.mail.queue.MAIL_QUEUE_SERVICE.enqueue_welcome", failed)
+    result = client.post("/api/v1/auth/verify-email", json={"token": token})
+    assert result.status_code == 200
+    failed.assert_awaited_once()
+    assert client.post("/api/v1/auth/login", json=build_login_payload()).status_code == 200

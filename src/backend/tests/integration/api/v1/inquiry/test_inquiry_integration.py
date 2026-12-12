@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from app.bootstrap.dependencies import get_db
+from app.common.database import get_db
 from app.models.user import User
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 

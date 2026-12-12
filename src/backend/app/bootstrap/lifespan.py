@@ -4,7 +4,8 @@ from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.bootstrap.dependencies import dispose_db, init_db, redis_manager
+from app.common.database import dispose_db, init_db
+from app.common.redis import redis_manager
 from app.core.config.settings import SETTINGS
 from app.core.mail.service import MAIL_SERVICE
 from app.core.object_storage import object_storage_lifespan

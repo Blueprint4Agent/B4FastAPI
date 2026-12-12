@@ -1,6 +1,6 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
-from typing import Generic
+from contextvars import ContextVar
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,31 +10,33 @@ from app.common.transaction import is_transactional
 from app.common.usecase import BaseUseCase, InputT, OutputT
 
 
-class TransactionExecutor(Generic[InputT, OutputT]):
-    """Bind a fresh operation and its repositories to one session per invocation."""
+class TransactionExecutor:
+    def __init__(self, session: Callable[[], AbstractAsyncContextManager[AsyncSession]]):
+        self._session = session
+        self._current: ContextVar[AsyncSession] = ContextVar("transaction_session")
 
-    def __init__(
+    def current_session(self) -> AsyncSession:
+        return self._current.get()
+
+    async def execute(
         self,
-        session: Callable[[], AbstractAsyncContextManager[AsyncSession]],
-        build: Callable[[AsyncSession], Awaitable[BaseUseCase[InputT, OutputT]]],
+        operation: BaseUseCase[InputT, OutputT],
+        data: InputT,
         *,
         integrity_error: type[DomainError] | None = None,
-    ):
-        self._session = session
-        self._build = build
-        self._integrity_error = integrity_error
-
-    async def execute(self, data: InputT) -> OutputT:
+    ) -> OutputT:
+        if not is_transactional(operation.execute):
+            raise TypeError("Missing @transactional declaration")
         async with self._session() as db:
-            operation = await self._build(db)
-            if not is_transactional(operation.execute):
-                raise TypeError("Missing @transactional declaration")
+            token = self._current.set(db)
             try:
                 async with db.begin():
                     result = await operation.execute(data)
             except IntegrityError as error:
-                if self._integrity_error is None:
+                if integrity_error is None:
                     raise
-                raise self._integrity_error() from error
-            await operation.after_commit(data, result)
-            return result
+                raise integrity_error() from error
+            finally:
+                self._current.reset(token)
+        await operation.after_commit(data, result)
+        return result

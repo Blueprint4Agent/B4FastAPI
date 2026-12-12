@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select, update
 
-from app.bootstrap.dependencies import get_db
+from app.common.database import get_db
 from app.core.config.settings import SETTINGS
 from app.manage_notifications import retry_notification
 from app.models.notification import Notification, Notifications
@@ -162,7 +162,10 @@ def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
     headers = login(integration_client)
     user = integration_client.get("/api/v1/auth/me", headers=headers).json()
     monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
-    monkeypatch.setattr("app.services.auth.consume_deletion_code", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        "app.modules.verification.module.VerificationModuleImpl.consume_deletion_code",
+        AsyncMock(return_value=None),
+    )
     monkeypatch.setattr(
         notifications.MAIL_QUEUE_SERVICE,
         "wake_lifecycle",

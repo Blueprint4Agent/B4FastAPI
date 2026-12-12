@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-import app.bootstrap.dependencies as database
+import app.common.database as database
 from app.models.user import User
 from tests.fixtures.payload_data import (
     VALID_PASSWORD,

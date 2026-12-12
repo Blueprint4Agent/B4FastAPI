@@ -270,6 +270,7 @@ Integration primary dataset (`primary_data`):
 
 Integration email-enabled dataset (`email_enabled`):
 1. `tests/integration/api/v1/auth/test_auth_integration.py` email verification required login + forgot-password token issuance flows
+2. `tests/integration/api/v1/auth/test_modular_auth.py` resend eligibility, link replacement, inactive accounts, session revocation on recovery and welcome mail failures
 
 Integration seeded dataset (`mocked_data`):
 1. `tests/integration/api/v1/auth/test_auth_integration.py` seeded-state flows

@@ -3,10 +3,12 @@ from datetime import UTC, datetime, timedelta
 
 from jose import JWTError, jwt
 
-from ..domain.token import AccessTokenVerifier, SessionIdGenerator, TokenProvider
+from app.core.config.settings import SETTINGS
+
+from ..domain.token import TokenProvider
 
 
-class JwtTokenProvider(TokenProvider, AccessTokenVerifier, SessionIdGenerator):
+class JwtTokenProvider(TokenProvider):
     def __init__(self, secret: str, algorithm: str, lifetime: timedelta):
         self._secret = secret
         self._algorithm = algorithm
@@ -28,3 +30,8 @@ class JwtTokenProvider(TokenProvider, AccessTokenVerifier, SessionIdGenerator):
 
     def session_id(self) -> str:
         return secrets.token_urlsafe(24)
+
+
+tokens: TokenProvider = JwtTokenProvider(
+    SETTINGS.SECRET_KEY, SETTINGS.ALGORITHM, timedelta(minutes=SETTINGS.ACCESS_TOKEN_EXPIRE_MINUTES)
+)

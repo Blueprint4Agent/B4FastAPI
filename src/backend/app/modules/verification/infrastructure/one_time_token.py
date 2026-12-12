@@ -1,4 +1,5 @@
 import secrets
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
 from redis.asyncio import Redis
@@ -6,8 +7,8 @@ from redis.exceptions import WatchError
 
 
 class OneTimeTokens:
-    def __init__(self, client: Redis, prefix: str, minutes: int):
-        self._client = client
+    def __init__(self, client: Callable[[], Awaitable[Redis]], prefix: str, minutes: int):
+        self._get_client = client
         self._prefix = prefix
         self._ttl = timedelta(minutes=minutes)
 
@@ -27,8 +28,9 @@ class OneTimeTokens:
 
     async def _replace(self, user_id: int, token: str | None) -> None:
         index = self._index(user_id)
+        redis = await self._get_client()
         for _ in range(8):
-            async with self._client.pipeline(transaction=True) as pipe:
+            async with redis.pipeline(transaction=True) as pipe:
                 try:
                     await pipe.watch(index)
                     previous = await pipe.get(index)
@@ -48,8 +50,9 @@ class OneTimeTokens:
 
     async def consume(self, token: str) -> int | None:
         key = self._key(token)
+        redis = await self._get_client()
         for _ in range(8):
-            async with self._client.pipeline(transaction=True) as pipe:
+            async with redis.pipeline(transaction=True) as pipe:
                 try:
                     await pipe.watch(key)
                     value = await pipe.get(key)

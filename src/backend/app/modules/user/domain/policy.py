@@ -24,3 +24,7 @@ class UserPolicy:
     def require_verified(verified: bool, required: bool) -> None:
         if required and not verified:
             raise EmailNotVerified()
+
+    @staticmethod
+    def can_verify_email(active: bool, verified: bool) -> bool:
+        return active and not verified

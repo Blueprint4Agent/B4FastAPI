@@ -33,10 +33,8 @@ def test_login_disabled_blocks_entry_operations(monkeypatch, operation):
 
     monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
     forbidden = AsyncMock(side_effect=AssertionError("Disabled operation reached I/O"))
-    monkeypatch.setattr(auth.usecases.register_user, "execute", forbidden)
-    monkeypatch.setattr(auth.Users, "get_auth_user_by_email", forbidden)
-    monkeypatch.setattr(auth.usecases.refresh_token, "execute", forbidden)
-    monkeypatch.setattr(auth.modules, "verification", forbidden)
+    monkeypatch.setattr(auth.transactions, "execute", forbidden)
+    monkeypatch.setattr(auth.redis_manager, "get_client", forbidden)
     service = AuthService()
     monkeypatch.setattr(service, "consume_oauth_state", forbidden)
     operations = {
@@ -68,7 +66,7 @@ def test_email_disabled_preserves_verification_token(monkeypatch):
     monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
     monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", False)
     consume = AsyncMock()
-    monkeypatch.setattr(auth.modules, "verification", consume)
+    monkeypatch.setattr(auth.transactions, "execute", consume)
     # When/Then: direct verification cannot consume a token or change a user.
     with pytest.raises(AuthException) as error:
         asyncio.run(AuthService().verify_email("token"))

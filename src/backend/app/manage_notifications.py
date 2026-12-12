@@ -8,7 +8,7 @@ import re
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.bootstrap.dependencies import dispose_db
+from app.common.database import dispose_db
 from app.core.config.settings import SETTINGS
 from app.core.observability.logging import get_logger
 from app.models.notification import Notifications

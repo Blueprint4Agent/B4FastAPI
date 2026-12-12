@@ -1,4 +1,11 @@
-from .exceptions import InvalidEmailLink, InvalidPasswordCode, InvalidResetLink
+from .exceptions import (
+    DeletionCodeThrottled,
+    InvalidDeletionCode,
+    InvalidEmailLink,
+    InvalidPasswordCode,
+    InvalidResetLink,
+    PasswordCodeThrottled,
+)
 from .interface import VerificationModule
 from .repository import VerificationRepository
 
@@ -10,9 +17,33 @@ class VerificationModuleImpl(VerificationModule):
     async def issue(self, user_id: int) -> str:
         return await self._repository.issue(user_id)
 
-    async def consume_password_code(self, user_id: int, code: str) -> None:
-        if not await self._repository.consume_password_code(user_id, code):
+    async def issue_password_code(self, user_id: int) -> str:
+        code, wait = await self._repository.issue_code(user_id, "password_change")
+        if code is None:
+            raise PasswordCodeThrottled(remaining_seconds=wait)
+        return code
+
+    async def issue_deletion_code(self, user_id: int) -> str:
+        code, wait = await self._repository.issue_code(user_id, "account_delete")
+        if code is None:
+            raise DeletionCodeThrottled(remaining_seconds=wait)
+        return code
+
+    async def check_password_code(self, user_id: int, code: str) -> None:
+        if not await self._repository.verify_code(user_id, code, "password_change", consume=False):
             raise InvalidPasswordCode()
+
+    async def check_deletion_code(self, user_id: int, code: str) -> None:
+        if not await self._repository.verify_code(user_id, code, "account_delete", consume=False):
+            raise InvalidDeletionCode()
+
+    async def consume_password_code(self, user_id: int, code: str) -> None:
+        if not await self._repository.verify_code(user_id, code, "password_change", consume=True):
+            raise InvalidPasswordCode()
+
+    async def consume_deletion_code(self, user_id: int, code: str) -> None:
+        if not await self._repository.verify_code(user_id, code, "account_delete", consume=True):
+            raise InvalidDeletionCode()
 
     async def issue_reset(self, user_id: int) -> str:
         return await self._repository.issue_reset(user_id)

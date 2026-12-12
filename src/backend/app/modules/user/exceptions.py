@@ -15,3 +15,7 @@ class DuplicateEmail(DomainError):
 
 class InvalidRegistration(DomainError):
     code = "SIGNUP_FAILED"
+
+
+class UserNotFound(DomainError):
+    code = "USER_NOT_FOUND"

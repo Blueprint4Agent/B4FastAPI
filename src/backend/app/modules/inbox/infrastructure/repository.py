@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.inbox import InboxNotification
@@ -6,8 +8,12 @@ from ..repository import InboxRepository
 
 
 class SqlInboxRepository(InboxRepository):
-    def __init__(self, db: AsyncSession):
-        self._db = db
+    def __init__(self, session: Callable[[], AsyncSession]):
+        self._session = session
+
+    @property
+    def _db(self) -> AsyncSession:
+        return self._session()
 
     async def add_welcome(self, user_id: int, title: str, body: str) -> None:
         self._db.add(

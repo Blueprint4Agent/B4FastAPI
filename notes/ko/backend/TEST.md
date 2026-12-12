@@ -274,6 +274,7 @@ Integration 시드 데이터셋 (`mocked_data`):
 
 Integration 이메일 활성 데이터셋 (`email_enabled`):
 1. `tests/integration/api/v1/auth/test_auth_integration.py`의 이메일 인증 필수 로그인 분기 + 비밀번호 재설정 토큰 소비 플로우
+2. `tests/integration/api/v1/auth/test_modular_auth.py` 재발송 대상, 링크 교체, 비활성 계정, 재설정 후 세션 폐기 및 환영 메일 실패 검증
 
 ## 9) 이름과 검증 의도
 
