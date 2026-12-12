@@ -8,6 +8,7 @@ from urllib.request import Request as URLRequest, urlopen
 
 from fastapi import Depends, Request
 
+from app.bootstrap import auth as auth_workflows
 from app.core.cache.redis import RedisManager
 from app.core.config.settings import SETTINGS
 from app.core.error import AuthErrorCode, AuthException
@@ -34,6 +35,7 @@ from app.models.user import (
     Users,
 )
 from app.services.profile_photo import ProfilePhotoService
+from app.usecases import change_password, login, register_user
 from app.utils.account_verification import (
     consume_deletion_code,
     consume_email_code,
@@ -41,7 +43,7 @@ from app.utils.account_verification import (
     issue_email_code,
 )
 from app.utils.cookies import get_refresh_cookie_value
-from app.utils.security import hash_password, verify_password
+from app.utils.security import hash_password
 from app.utils.token import (
     consume_email_verification_token,
     consume_password_reset_token,
@@ -337,82 +339,62 @@ class AuthService:
     async def signup(self, form: SignupForm, preferred_language: str | None = None) -> UserResponse:
         self._ensure_login_enabled()
         logger.info("Signup attempt (email=%s).", mask_email(form.email))
-        user = await Users.create_signup_user(
+        result = await auth_workflows.signup(
+            register_user.Input(
+                email=form.email,
+                name=form.name,
+                password=form.password,
+                verification_required=SETTINGS.EMAIL_ENABLED,
+                language=self._resolve_email_language(preferred_language),
+            )
+        )
+        logger.info(
+            "Signup completed (user_id=%s, verified=%s).", result.user_id, result.is_verified
+        )
+        return UserResponse(
+            id=result.user_id,
             email=form.email,
             name=form.name,
-            password_hash=hash_password(form.password),
-            is_verified=not SETTINGS.EMAIL_ENABLED,
+            role=result.role,
+            created_at=result.created_at,
+            is_verified=result.is_verified,
         )
-
-        if SETTINGS.EMAIL_ENABLED:
-            language = self._resolve_email_language(preferred_language)
-            await self._send_verification_email(user.id, user.email, user.name, language)
-        logger.info("Signup completed (user_id=%s, verified=%s).", user.id, user.is_verified)
-        return user
 
     async def login(
         self, form: LoginForm, request: Request, refresh_session_id: str
     ) -> LoginResponse:
         self._ensure_login_enabled()
-        user_ip = self._get_client_ip(request)
-        logger.debug("Login attempt received (email=%s, ip=%s).", mask_email(form.email), user_ip)
-        await self._check_login_limit(user_ip)
-
-        user = await Users.get_auth_user_by_email(form.email)
-
-        if user is None or not user.password_hash:
-            remaining_attempts = await self._register_login_failure(user_ip)
-            logger.debug(
-                "Login failed: invalid credentials (email=%s, ip=%s, remaining_attempts=%s).",
-                mask_email(form.email),
-                user_ip,
-                remaining_attempts,
+        result = await auth_workflows.sign_in(
+            login.Input(
+                email=form.email,
+                password=form.password,
+                ip=self._get_client_ip(request),
+                user_agent=request.headers.get("user-agent"),
+                session_id=refresh_session_id,
+                remember_me=form.remember_me,
+                verification_required=SETTINGS.EMAIL_ENABLED,
             )
-            raise AuthException(
-                code=AuthErrorCode.INVALID_CREDENTIALS,
-                details={"remaining_attempts": remaining_attempts},
-            )
-
-        if not verify_password(form.password, user.password_hash):
-            remaining_attempts = await self._register_login_failure(user_ip)
-            logger.debug(
-                "Login failed: invalid password (email=%s, ip=%s, remaining_attempts=%s).",
-                mask_email(form.email),
-                user_ip,
-                remaining_attempts,
-            )
-            raise AuthException(
-                code=AuthErrorCode.INVALID_CREDENTIALS,
-                details={"remaining_attempts": remaining_attempts},
-            )
-
-        if SETTINGS.EMAIL_ENABLED and not user.is_verified:
-            logger.debug("Login blocked: email not verified (user_id=%s).", user.id)
-            raise AuthException(code=AuthErrorCode.EMAIL_NOT_VERIFIED)
-
-        await self._reset_login_fail_count(user_ip)
-        await Users.update_login_metadata(
-            user_id=user.id,
-            provider="email",
-            identifier=user.email,
-            login_ip=user_ip,
-            user_agent=request.headers.get("user-agent"),
-            login_time=datetime.now(UTC),
         )
-        logger.info("Login succeeded (user_id=%s, ip=%s).", user.id, user_ip)
-
-        access_token, refresh_token = await self._issue_session_tokens(
-            user_id=user.id,
-            user_email=user.email,
-            refresh_session_id=refresh_session_id,
-            remember_me=form.remember_me,
+        logger.info("Login succeeded (user_id=%s).", result.user_id)
+        user = UserResponse(
+            id=result.user_id,
+            email=result.email,
+            name=result.name,
+            role=result.role,
+            created_at=result.created_at,
+            is_verified=result.is_verified,
+            profile_image_url=result.profile_image_url,
+            keyboard_shortcuts=result.keyboard_shortcuts,
+            bio=result.bio,
+            location=result.location,
+            has_password=True,
+            oauth_providers=list(result.providers),
         )
-
         return LoginResponse(
-            access_token=access_token,
-            refresh_token=refresh_token,
+            access_token=result.access_token,
+            refresh_token=result.refresh_token,
             token_type="bearer",
-            user=user.as_user_response(),
+            user=user,
         )
 
     async def logout(self, user_id: int) -> None:
@@ -914,19 +896,9 @@ class AuthService:
         if not SETTINGS.EMAIL_ENABLED:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
         try:
-            user = await Users.get_auth_user_by_id(user_id)
-            if user is None or not user.password_hash:
-                raise AuthException(code=AuthErrorCode.INVALID_CREDENTIALS)
-            if not await consume_email_code(
-                user_id, form.code, attempt_limit=5, window=600, purpose="password_change"
-            ):
-                raise AuthException(code=AuthErrorCode.PASSWORD_CHANGE_CODE_INVALID)
-            # Invalidate renewal before committing the new credential; Redis outages fail closed.
-            await delete_refresh_token(user_id)
-            if not await Users.change_password_hash(
-                user_id, user.password_hash, hash_password(form.password)
-            ):
-                raise AuthException(code=AuthErrorCode.PASSWORD_CHANGE_CODE_INVALID)
+            await auth_workflows.change(
+                change_password.Input(user_id=user_id, code=form.code, password=form.password)
+            )
         except AuthException:
             raise
         except Exception as error:
@@ -953,57 +925,6 @@ class AuthService:
 
         await delete_refresh_token(user_id)
         logger.info("Password reset completed (user_id=%s).", user_id)
-
-    async def _check_login_limit(self, user_ip: str) -> None:
-        redis = await RedisManager.get_client()
-        key = f"login_fail:{user_ip}"
-        fails = await redis.get(key)
-
-        if fails and int(fails) >= SETTINGS.LOGIN_FAILED_LIMIT:
-            remaining_seconds = max(0, await redis.ttl(key))
-            logger.debug(
-                "Account locked by login-fail limit (ip=%s, remaining_seconds=%s).",
-                user_ip,
-                remaining_seconds,
-            )
-            raise AuthException(
-                code=AuthErrorCode.ACCOUNT_LOCKED,
-                details={"remaining_seconds": remaining_seconds},
-            )
-
-    async def _register_login_failure(self, user_ip: str) -> int:
-        redis = await RedisManager.get_client()
-        key = f"login_fail:{user_ip}"
-        count = await redis.incr(key)
-
-        if count == 1:
-            await redis.expire(key, timedelta(minutes=SETTINGS.LOGIN_LOCKED_MINUTES))
-
-        remaining_attempts = max(0, SETTINGS.LOGIN_FAILED_LIMIT - count)
-        logger.debug(
-            "Login failure count incremented (ip=%s, count=%s, remaining_attempts=%s).",
-            user_ip,
-            count,
-            remaining_attempts,
-        )
-
-        if remaining_attempts <= 0:
-            remaining_seconds = max(0, await redis.ttl(key))
-            logger.debug(
-                "Account locked after login failures (ip=%s, remaining_seconds=%s).",
-                user_ip,
-                remaining_seconds,
-            )
-            raise AuthException(
-                code=AuthErrorCode.ACCOUNT_LOCKED,
-                details={"remaining_seconds": remaining_seconds},
-            )
-
-        return remaining_attempts
-
-    async def _reset_login_fail_count(self, user_ip: str) -> None:
-        redis = await RedisManager.get_client()
-        await redis.delete(f"login_fail:{user_ip}")
 
     async def _send_welcome_email(self, user: UserResponse, preferred_language: str | None) -> None:
         try:

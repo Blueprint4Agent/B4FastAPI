@@ -253,6 +253,32 @@ sequenceDiagram
   `backend-architecture-check` only checks its documented import boundaries; passing
   it does not establish this policy. No new automated checks/tests enforce it.
 
+### Modular auth workflows
+
+For email signup, password login (both transports) and password change, use the following
+specialization of the repository boundary. Other paths still follow the existing rules.
+
+- AuthService adapts request values and results. `app/bootstrap/auth.py` assembles the
+  operation. Only `app/usecases/` combines public module protocols. Modules must never
+  import a sibling module, its storage, or an adapter implementation into business code.
+- Each module owns its protocols and implementations. SQL adapters reuse only their
+  own existing mapped row. The bootstrap shares one session per operation and injects
+  the existing application Redis client and mail queue. Never register a new pool in a module.
+- The infrastructure transaction executor owns begin, rollback and commit for these
+  adapters. Signup creates user, credential, identity and welcome inbox item atomically.
+  The executor runs verification mail work and login session storage only after commit.
+  These external actions cannot roll back the database.
+- Use cases orchestrate public operations. UserModule.get_by_id checks existence and
+  calls the entity's active-state check before returning UserInfo. Login validates the
+  password before checking email verification and counts missing/inactive accounts as failures.
+  Registration and NewPassword apply their domain policies even outside HTTP.
+- Only password change binds a protected user lookup. It prepares a conditional update,
+  consumes the code, revokes renewal and applies the update in the same transaction.
+  If the database fails later, proof consumption and revocation are not reversed.
+- Module errors are mapped at assembly to existing auth errors. The architecture check
+  restricts imports and prohibits error handling in use cases. Review actual SQL and
+  side-effect ordering manually.
+
 ## Router/service interface review (required)
 
 Review responsibility violations separately from consistency conventions. A utility

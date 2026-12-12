@@ -1,0 +1,6 @@
+from typing import Protocol
+
+
+class SessionRepository(Protocol):
+    async def store(self, user_id: int, session_id: str, token: str, remember: bool) -> None: ...
+    async def revoke_all(self, user_id: int) -> None: ...

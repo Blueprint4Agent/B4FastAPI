@@ -33,7 +33,7 @@ def test_login_disabled_blocks_entry_operations(monkeypatch, operation):
 
     monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
     forbidden = AsyncMock(side_effect=AssertionError("Disabled operation reached I/O"))
-    monkeypatch.setattr(auth.Users, "create_signup_user", forbidden)
+    monkeypatch.setattr(auth.auth_workflows, "signup", forbidden)
     monkeypatch.setattr(auth.Users, "get_auth_user_by_email", forbidden)
     monkeypatch.setattr(auth, "verify_refresh_token", forbidden)
     monkeypatch.setattr(auth, "consume_email_verification_token", forbidden)

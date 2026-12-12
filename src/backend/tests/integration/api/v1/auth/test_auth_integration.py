@@ -1,4 +1,5 @@
 import asyncio
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -254,15 +255,8 @@ def test_admin_stats_success_for_admin(integration_client: TestClient):
 @pytest.mark.email_enabled
 def test_email_enabled_signup_requires_verification_before_login(
     email_enabled_integration_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
 ):
-    """Scenario: when EMAIL_ENABLED=true, login is blocked until email verification is completed."""
-    fixed_verification_token = "integration-email-verify-token"
-    monkeypatch.setattr(
-        "app.services.auth.create_email_verification_token",
-        lambda: fixed_verification_token,
-    )
-
+    """Scenario: use the actual queued verification link to unlock login."""
     # Given: signup succeeds while email verification is required.
     signup_response = email_enabled_integration_client.post(
         "/api/v1/auth/signup",
@@ -278,7 +272,9 @@ def test_email_enabled_signup_requires_verification_before_login(
     assert name == "b4fastapi.mail.send"
     assert payload["message"]["kind"] == "signup_verification"
     assert payload["message"]["language"] == "ko"
-    assert fixed_verification_token in payload["message"]["link"]
+    link = urlsplit(payload["message"]["link"])
+    assert link.path.endswith("/verify-email")
+    (verification_token,) = parse_qs(link.query)["token"]
 
     # When: user attempts login before verification.
     blocked_login_response = email_enabled_integration_client.post(
@@ -297,7 +293,7 @@ def test_email_enabled_signup_requires_verification_before_login(
     # When: verification token is consumed via verify-email endpoint.
     verify_response = email_enabled_integration_client.post(
         "/api/v1/auth/verify-email",
-        json={"token": fixed_verification_token},
+        json={"token": verification_token},
     )
     assert verify_response.status_code == 200
 

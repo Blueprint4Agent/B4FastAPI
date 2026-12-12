@@ -131,7 +131,7 @@ def test_config_renews_bootstrap_token_after_time_passes(integration_client, mon
     from jose import jwt
 
     main = importlib.import_module("app.main")
-    token_module = importlib.import_module("app.utils.token")
+    token_module = importlib.import_module("app.modules.session.infrastructure.token_provider")
     monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
     monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
     monkeypatch.setattr(SETTINGS, "BOOTSTRAP_USER_EMAIL", "renewal@example.com")

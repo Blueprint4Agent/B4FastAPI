@@ -26,8 +26,10 @@ from app.core.db.session import Base, get_db
 from app.core.error import AuthErrorCode, AuthException
 from app.models.pagination import PageResponse
 from app.models.profile_location import LOCATION_CODES
+from app.modules.credential.domain.policy import CredentialPolicy
+from app.modules.user.domain.policy import UserPolicy
 
-EMAIL_PATTERN = r"^[^\s@]+@[^\s@]+\.[^\s@]+$"
+EMAIL_PATTERN = UserPolicy.EMAIL_PATTERN
 
 
 class UserRole(StrEnum):
@@ -139,14 +141,7 @@ class SignupForm(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password_strength(cls, value: str) -> str:
-        if not any(char.isupper() for char in value):
-            raise ValueError("Password must include at least one uppercase letter.")
-        if not any(char.isdigit() for char in value):
-            raise ValueError("Password must include at least one number.")
-        if not any(not char.isalnum() for char in value):
-            raise ValueError("Password must include at least one symbol.")
-        if any(char.isspace() for char in value):
-            raise ValueError("Password cannot contain spaces.")
+        CredentialPolicy.validate_password(value)
         return value
 
 
@@ -335,14 +330,7 @@ class ResetPasswordForm(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password_strength(cls, value: str) -> str:
-        if not any(char.isupper() for char in value):
-            raise ValueError("Password must include at least one uppercase letter.")
-        if not any(char.isdigit() for char in value):
-            raise ValueError("Password must include at least one number.")
-        if not any(not char.isalnum() for char in value):
-            raise ValueError("Password must include at least one symbol.")
-        if any(char.isspace() for char in value):
-            raise ValueError("Password cannot contain spaces.")
+        CredentialPolicy.validate_password(value)
         return value
 
 
@@ -415,44 +403,6 @@ def _extract_connected_oauth_providers(auth_identities: list[AuthIdentity] | Non
 
 
 class UserRepository:
-    async def create_signup_user(
-        self,
-        email: str,
-        name: str,
-        password_hash: str,
-        is_verified: bool = False,
-        role: UserRole = UserRole.USER,
-    ) -> UserResponse:
-        async with get_db() as db:
-            existing = await db.execute(select(User.id).where(User.email == email).limit(1))
-            if existing.first() is not None:
-                raise AuthException(code=AuthErrorCode.EMAIL_ALREADY_EXISTS)
-
-            user = User(email=email, name=name, role=role.value, is_verified=is_verified)
-            user.credential = Credential(password_hash=password_hash)
-            user.auth_identities = [AuthIdentity(provider="email", identifier=email)]
-            db.add(user)
-
-            try:
-                await db.flush()
-                from app.models.inbox import add_inbox_notification
-
-                await add_inbox_notification(
-                    db,
-                    user_id=user.id,
-                    kind="welcome",
-                    title=f"Welcome to {SETTINGS.EMAIL_BRAND_NAME}",
-                    body=f"Your account is ready. Welcome to {SETTINGS.EMAIL_BRAND_NAME}.",
-                    action_path="/home",
-                )
-                await db.commit()
-                await db.refresh(user)
-            except IntegrityError as error:
-                await db.rollback()
-                raise AuthException(code=AuthErrorCode.SIGNUP_FAILED) from error
-
-            return UserResponse.model_validate(user)
-
     async def create_oauth_user(
         self,
         email: str,
@@ -648,22 +598,6 @@ class UserRepository:
             credential.updated_at = datetime.now(UTC)
             await db.commit()
             return True
-
-    async def change_password_hash(
-        self, user_id: int, previous_hash: str, password_hash: str
-    ) -> bool:
-        async with get_db() as db:
-            result = await db.execute(
-                update(Credential)
-                .where(
-                    Credential.user_id == user_id,
-                    Credential.password_hash == previous_hash,
-                    Credential.user_id.in_(select(User.id).where(User.is_active.is_(True))),
-                )
-                .values(password_hash=password_hash, updated_at=datetime.now(UTC))
-            )
-            await db.commit()
-            return result.rowcount == 1
 
     async def update_user_profile(
         self,

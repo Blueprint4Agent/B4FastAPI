@@ -61,3 +61,21 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
                     ),
                     1,
                 )
+
+
+class ModuleBoundaryTests(unittest.TestCase):
+    def test_only_module_contracts_and_owned_adapters(self):
+        for module, target in [
+            ("app.usecases.login", "app.modules.user.repository.UserRepository"),
+            ("app.modules.session.module", "app.modules.user.interface.UserModule"),
+            ("app.modules.user.module", "app.modules.user.infrastructure.repository.SqlUserRepository"),
+            ("app.modules.user.infrastructure.repository", "app.models.user.Credential"),
+            ("app.modules.credential.infrastructure.repository", "app.modules.user.repository.UserRepository"),
+            ("app.modules.session.module", "redis.asyncio.Redis"),
+            ("app.modules.user.module", "sqlite3.connect"),
+        ]:
+            with self.subTest(module=module, target=target):
+                self.assertFalse(checker.modular_import_allowed(module, target))
+        self.assertTrue(checker.modular_import_allowed(
+            "app.usecases.login", "app.modules.user.interface.UserModule"
+        ))

@@ -1,0 +1,9 @@
+from typing import Protocol
+
+from .domain.entity import Registration, User
+
+
+class UserRepository(Protocol):
+    async def exists_by_email(self, email: str) -> bool: ...
+    async def create(self, registration: Registration) -> User: ...
+    async def find_by_id(self, user_id: int) -> User | None: ...
