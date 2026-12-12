@@ -15,6 +15,12 @@ from tests.fixtures.payload_data import build_login_payload, build_signup_payloa
 pytestmark = pytest.mark.primary_data
 
 
+@pytest.fixture(autouse=True)
+def isolated_cache(monkeypatch):
+    """Reset IP and per-user challenge counters with each isolated test database."""
+    monkeypatch.setattr(SETTINGS, "REDIS_IN_MEMORY", True)
+
+
 @pytest.mark.email_enabled
 def test_signup_rolls_back_before_mail(email_enabled_integration_client, monkeypatch):
     """Scenario: failure of the last signup write leaves no account or mail."""

@@ -1,14 +1,14 @@
 """Composition root for the three modular authentication operations."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import timedelta
 
 from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.bootstrap.tokens import session_token_provider
 from app.common.exceptions import DomainError
 from app.core.cache.redis import RedisManager
 from app.core.config.settings import SETTINGS
@@ -28,7 +28,6 @@ from app.modules.login_attempt.module import LoginAttemptModuleImpl
 from app.modules.notification.infrastructure.publisher import QueuedMailPublisher
 from app.modules.notification.module import NotificationModuleImpl
 from app.modules.session.infrastructure.repository import RedisSessionRepository
-from app.modules.session.infrastructure.token_provider import JwtTokenProvider
 from app.modules.session.module import SessionModuleImpl
 from app.modules.user.infrastructure.repository import SqlUserRepository
 from app.modules.user.module import UserModuleImpl
@@ -54,11 +53,7 @@ class AuthScope:
     def session(self) -> SessionModuleImpl:
         return SessionModuleImpl(
             RedisSessionRepository(self.redis, SETTINGS.REFRESH_TOKEN_EXPIRE_DAYS),
-            JwtTokenProvider(
-                SETTINGS.SECRET_KEY,
-                SETTINGS.ALGORITHM,
-                timedelta(minutes=SETTINGS.ACCESS_TOKEN_EXPIRE_MINUTES),
-            ),
+            session_token_provider(),
         )
 
     def verification(self) -> VerificationModuleImpl:
@@ -70,7 +65,7 @@ class AuthScope:
 
 
 @asynccontextmanager
-async def auth_scope() -> AsyncIterator[AuthScope]:
+async def auth_scope() -> AsyncGenerator[AuthScope]:
     try:
         async with get_db() as db:
             yield AuthScope(db, await RedisManager.get_client())

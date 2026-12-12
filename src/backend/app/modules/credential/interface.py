@@ -5,6 +5,8 @@ PasswordChange = Callable[[], Awaitable[None]]
 
 
 class CredentialModule(Protocol):
+    """Verify and update passwords without exposing digests."""
+
     async def create(self, user_id: int, password: str) -> None: ...
     async def authenticate(self, user_id: int | None, password: str) -> int | None: ...
     async def prepare_change(self, user_id: int, password: str) -> PasswordChange:

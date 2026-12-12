@@ -64,6 +64,13 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
 
 
 class ModuleBoundaryTests(unittest.TestCase):
+    def test_public_interface_uses_only_standard_library_types(self):
+        module = "app.modules.user.interface"
+        self.assertTrue(checker.modular_import_allowed(module, "typing.Protocol"))
+        for target in ("app.modules.user.domain.entity.User", "app.models.user.User", "pydantic.BaseModel"):
+            with self.subTest(target=target):
+                self.assertFalse(checker.modular_import_allowed(module, target))
+
     def test_only_module_contracts_and_owned_adapters(self):
         for module, target in [
             ("app.usecases.login", "app.modules.user.repository.UserRepository"),

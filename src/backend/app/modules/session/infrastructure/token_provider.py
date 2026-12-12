@@ -3,10 +3,10 @@ from datetime import UTC, datetime, timedelta
 
 from jose import jwt
 
-from ..domain.token import TokenProvider
+from ..domain.token import AccessTokenIssuer, TokenProvider
 
 
-class JwtTokenProvider(TokenProvider):
+class JwtTokenProvider(TokenProvider, AccessTokenIssuer):
     def __init__(self, secret: str, algorithm: str, lifetime: timedelta):
         self._secret = secret
         self._algorithm = algorithm

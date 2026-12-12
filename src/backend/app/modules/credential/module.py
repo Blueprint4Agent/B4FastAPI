@@ -12,14 +12,14 @@ class CredentialModuleImpl(CredentialModule):
 
     async def create(self, user_id: int, password: str) -> None:
         new = NewPassword(password)
-        digest = self._hasher.hash(new.value)
+        digest = await self._hasher.hash(new.value)
         await self._repository.add(Credential(user_id, digest))
 
     async def authenticate(self, user_id: int | None, password: str) -> int | None:
         if user_id is None:
             return None
         current = await self._repository.find(user_id)
-        if current is None or not current.matches(password, self._hasher):
+        if current is None or not await current.matches(password, self._hasher):
             return None
         return current.user_id
 
@@ -30,7 +30,7 @@ class CredentialModuleImpl(CredentialModule):
         new = NewPassword(password)
 
         async def change() -> None:
-            digest = self._hasher.hash(new.value)
+            digest = await self._hasher.hash(new.value)
             if not await self._repository.replace(current, digest):
                 raise StaleCredential()
 
