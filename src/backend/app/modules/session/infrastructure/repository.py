@@ -1,8 +1,11 @@
 import json
+import secrets
 from datetime import timedelta
 
 from redis.asyncio import Redis
+from redis.exceptions import WatchError
 
+from ..domain.entity import Session
 from ..repository import SessionRepository
 
 
@@ -53,3 +56,59 @@ class RedisSessionRepository(SessionRepository):
             ]
             await redis.delete(*session_keys)
         await redis.delete(refresh_user_sessions_key(user_id))
+
+    @staticmethod
+    def _deserialize(raw: str | None) -> Session | None:
+        if raw is None:
+            return None
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        token = data.get("refresh_token")
+        user_id = data.get("user_id")
+        remember = data.get("remember_me", False)
+        if (
+            type(user_id) is not int
+            or not isinstance(token, str)
+            or not token.isascii()
+            or not isinstance(remember, bool)
+        ):
+            return None
+        return Session(user_id, token, remember)
+
+    async def find(self, session_id: str) -> Session | None:
+        return self._deserialize(await self._client.get(refresh_session_key(session_id)))
+
+    async def renew(self, session_id: str, expected: Session) -> bool:
+        # Extend the original session only. A concurrent logout must win.
+        key = refresh_session_key(session_id)
+        for _ in range(8):
+            async with self._client.pipeline(transaction=True) as pipe:
+                try:
+                    await pipe.watch(key)
+                    if self._deserialize(await pipe.get(key)) != expected:
+                        return False
+                    pipe.multi()
+                    pipe.expire(key, self._ttl)
+                    pipe.expire(refresh_csrf_key(session_id), self._ttl)
+                    pipe.expire(refresh_user_sessions_key(expected.user_id), self._ttl)
+                    results = await pipe.execute()
+                    return bool(results[0])
+                except WatchError:
+                    continue
+        return False
+
+    async def csrf(self, session_id: str) -> str | None:
+        return await self._client.get(refresh_csrf_key(session_id))
+
+    async def get_or_create_csrf(self, session_id: str) -> str | None:
+        ttl = await self._client.ttl(refresh_session_key(session_id))
+        if ttl <= 0:
+            return None
+        await self._client.set(
+            refresh_csrf_key(session_id), secrets.token_urlsafe(32), ex=ttl, nx=True
+        )
+        return await self.csrf(session_id)

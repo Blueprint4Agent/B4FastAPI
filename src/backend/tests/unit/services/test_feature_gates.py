@@ -33,18 +33,19 @@ def test_login_disabled_blocks_entry_operations(monkeypatch, operation):
 
     monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
     forbidden = AsyncMock(side_effect=AssertionError("Disabled operation reached I/O"))
-    monkeypatch.setattr(auth.auth_workflows, "signup", forbidden)
+    monkeypatch.setattr(auth.usecases.register_user, "execute", forbidden)
     monkeypatch.setattr(auth.Users, "get_auth_user_by_email", forbidden)
-    monkeypatch.setattr(auth, "verify_refresh_token", forbidden)
-    monkeypatch.setattr(auth, "consume_email_verification_token", forbidden)
-    monkeypatch.setattr(auth, "consume_password_reset_token", forbidden)
+    monkeypatch.setattr(auth.usecases.refresh_token, "execute", forbidden)
+    monkeypatch.setattr(auth.modules, "verification", forbidden)
     service = AuthService()
     monkeypatch.setattr(service, "consume_oauth_state", forbidden)
     operations = {
         "signup": lambda: service.signup(
             SignupForm(email="fixture@example.com", name="Fixture", password="Password123!")
         ),
-        "refresh": lambda: service.refresh_access_token(1, "sid", "token"),
+        "refresh": lambda: service.refresh_with_request_context(
+            request=Mock(), user_id=1, session_id="sid", refresh_token="token"
+        ),
         "verify": lambda: service.verify_email("token"),
         "reset": lambda: service.reset_password("token", "Password123!"),
         "forgot": lambda: service.request_password_reset("fixture@example.com"),
@@ -67,7 +68,7 @@ def test_email_disabled_preserves_verification_token(monkeypatch):
     monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
     monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", False)
     consume = AsyncMock()
-    monkeypatch.setattr(auth, "consume_email_verification_token", consume)
+    monkeypatch.setattr(auth.modules, "verification", consume)
     # When/Then: direct verification cannot consume a token or change a user.
     with pytest.raises(AuthException) as error:
         asyncio.run(AuthService().verify_email("token"))

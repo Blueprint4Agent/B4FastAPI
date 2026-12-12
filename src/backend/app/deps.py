@@ -5,7 +5,6 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
-from jose import JWTError, jwt
 
 from app.core.config.settings import SETTINGS
 from app.core.error import (
@@ -15,6 +14,7 @@ from app.core.error import (
     AuthException,
 )
 from app.core.object_storage import ObjectStorage
+from app.dependencies.modules import access_token_verifier
 from app.models.api_key import APIKey, APIKeys
 from app.models.user import UserResponse, UserRole, Users
 
@@ -28,14 +28,8 @@ async def get_current_token_user(
     if token_auth is None:
         return None
 
-    try:
-        payload = jwt.decode(
-            token_auth,
-            SETTINGS.SECRET_KEY,
-            algorithms=[SETTINGS.ALGORITHM],
-        )
-        user_id = int(payload.get("sub"))
-    except (JWTError, ValueError, TypeError):
+    user_id = access_token_verifier().subject(token_auth)
+    if user_id is None:
         raise AuthException(
             code=AuthErrorCode.INVALID_TOKEN,
             message="Invalid bearer token.",

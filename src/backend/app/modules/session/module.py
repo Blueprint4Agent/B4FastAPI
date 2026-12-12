@@ -1,5 +1,8 @@
+from .domain.entity import Session
+from .domain.policy import SessionPolicy
 from .domain.token import TokenProvider
-from .interface import SessionModule
+from .exceptions import InvalidSession, MissingRefreshCredentials
+from .interface import Renewal, SessionModule
 from .repository import SessionRepository
 
 
@@ -16,3 +19,49 @@ class SessionModuleImpl(SessionModule):
 
     async def revoke_all(self, user_id: int) -> None:
         await self._repository.revoke_all(user_id)
+
+    async def create(
+        self, user_id: int, email: str, session_id: str, remember: bool
+    ) -> tuple[str, str]:
+        access, refresh = self.issue(user_id, email)
+        await self.store(user_id, session_id, refresh, remember)
+        return access, refresh
+
+    async def _verified(self, session_id: str, token: str | None, user_id: int | None) -> Session:
+        if not session_id or not token:
+            raise InvalidSession()
+        session = await self._repository.find(session_id)
+        if session is None:
+            raise InvalidSession()
+        session.ensure_refreshable(token, user_id)
+        return session
+
+    async def authenticate_refresh(
+        self,
+        session_id: str,
+        token: str | None,
+        user_id: int | None,
+        *,
+        uses_cookies: bool,
+        csrf: str | None,
+    ) -> Renewal:
+        if uses_cookies:
+            SessionPolicy.require_csrf(await self._repository.csrf(session_id), csrf)
+        if not session_id or not token:
+            raise MissingRefreshCredentials()
+        session = await self._verified(session_id, token, user_id)
+        return Renewal(session.user_id, session_id, session.refresh_token, session.remember_me)
+
+    async def refresh(self, renewal: Renewal, email: str) -> str:
+        access = self._tokens.access_token(str(renewal.user_id), email)
+        expected = Session(renewal.user_id, renewal.refresh_token, renewal.remember_me)
+        if not await self._repository.renew(renewal.session_id, expected):
+            raise InvalidSession()
+        return access
+
+    async def bootstrap_csrf(self, session_id: str, token: str | None) -> str:
+        await self._verified(session_id, token, None)
+        proof = await self._repository.get_or_create_csrf(session_id)
+        if proof is None:
+            raise InvalidSession()
+        return proof

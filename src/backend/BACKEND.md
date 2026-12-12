@@ -31,6 +31,9 @@ src/backend/
     bootstrap/
       dependencies.py
       lifespan.py
+    dependencies/
+      modules.py
+      usecases.py
     infrastructure/
       database/
         base.py
@@ -74,6 +77,7 @@ src/backend/
       api_key.py
       oauth.py
     routers/
+      exception_handlers.py
       v1/
         auth.py
         api_key.py
@@ -238,7 +242,7 @@ sequenceDiagram
     else Domain failure
         S-->>R: Domain exception (ServiceException)
         R-->>C: Exception propagation
-        M-->>C: HTTP error via app/main.py ServiceException handler
+        M-->>C: HTTP error via registered exception handler
     end
 ```
 
@@ -270,22 +274,31 @@ sequenceDiagram
 
 ### Modular auth workflows
 
-For email signup, password login (both transports) and password change, use the following
+For email signup, password login (both transports), password change, session refresh, logout and account token cleanup, use the following
 specialization of the repository boundary. Other paths still follow the existing rules.
 
 - Module interfaces expose standard-library contracts only. User returns UserInfo.
   Credential binds a conditional update to the original digest inside the operation;
   its adapter offloads hashing and verification. Only invoke the bound change after
   proof consumption and renewal revocation, within the same transaction.
-- Bootstrap binds AccessTokenIssuer for access-only callers and TokenProvider for session pairs.
+- `app/dependencies/modules.py` binds access signing, bearer verification and session ID
+  generation to Session ports. JWT code stays in the Session adapter.
+- RefreshToken authenticates the session, looks up an active user and renews the
+  existing token and remember-me flag. Session checks cookie CSRF and ownership.
+  Redis compares the saved session before extending expiry so logout wins a race.
+  Logout revokes all sessions for the user. Redis-only operations skip SQL setup.
+- Verification owns email and password reset links. Both preserve separate key
+  prefixes and lifetimes and atomically consume the current link once.
+  ClearAccountTokens coordinates both modules after account deletion.
 - login_attempt limits password failures per IP, independently of account and session
   state. Redis stores the first-failure window and count. Domain policy computes
   remaining attempts. Successful login clears the counter.
-- AuthService adapts request values and results. `app/bootstrap/auth.py` assembles the
-  operation. Only `app/usecases/` combines public module protocols. Modules must never
+- AuthService adapts requests and invokes the bound operation. `app/dependencies/usecases.py`
+  assembles use cases without executing them. Bootstrap only manages shared resources
+  and lifecycle. Only `app/usecases/` combines public module protocols. Modules must never
   import a sibling module, its storage, or an adapter implementation into business code.
 - Each module owns its protocols and implementations. SQL adapters reuse only their
-  own existing mapped row. The bootstrap shares one session per operation and injects
+  own existing mapped row. The executor shares one session per operation. Module providers inject
   the existing application Redis client and mail queue. Never register a new pool in a module.
 - The infrastructure transaction executor owns begin, rollback and commit for these
   adapters. Signup creates user, credential, identity and welcome inbox item atomically.
@@ -298,7 +311,7 @@ specialization of the repository boundary. Other paths still follow the existing
 - Only password change binds a protected user lookup. It prepares a conditional update,
   consumes the code, revokes renewal and applies the update in the same transaction.
   If the database fails later, proof consumption and revocation are not reversed.
-- Module errors are mapped at assembly to existing auth errors. The architecture check
+- Router exception handlers map module errors to existing auth responses. The architecture check
   restricts imports and prohibits error handling in use cases. Review actual SQL and
   side-effect ordering manually.
 
@@ -467,7 +480,7 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 1. Handle request/response schema mapping, cookies/headers, and response declarations only
 2. No business logic, no complex domain branching, no direct DB access
-3. Call service methods and let domain exceptions propagate to `app/main.py`
+3. Call service methods and let domain exceptions propagate to the registered exception handlers
 
 - Service rules:
 
@@ -511,14 +524,14 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 1. Repositories catch SQLAlchemy/driver failures and translate database details into existing domain exceptions or an explicit repository error contract
 2. Services may handle repository errors for workflow/compensation and translate other provider failures into domain exceptions; never catch SQLAlchemy errors or inspect constraint names/error.orig here
-3. `app/main.py` converts `ServiceException` instances to HTTP JSON responses through the global exception handler
+3. `app/routers/exception_handlers.py` converts `ServiceException` instances to HTTP JSON responses through the global exception handler
 
 ## 5) Exception Handling and Logging Pattern
 
 - Responsibility split:
 
 1. Repositories normalize database failure causes; services own business recovery and other provider failure mapping
-2. `app/main.py` performs shared domain-exception HTTP conversion and error logging
+2. `app/routers/exception_handlers.py` performs shared domain-exception HTTP conversion and error logging
 3. Routers handle only endpoint-specific transport behavior
 
 - Current project logging behavior:

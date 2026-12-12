@@ -1,5 +1,6 @@
 import asyncio
 import json
+import secrets
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from urllib.error import HTTPError, URLError
@@ -8,13 +9,14 @@ from urllib.request import Request as URLRequest, urlopen
 
 from fastapi import Depends, Request
 
-from app.bootstrap import auth as auth_workflows
 from app.bootstrap.dependencies import redis_manager
+from app.common.exceptions import DomainError
 from app.core.config.settings import SETTINGS
 from app.core.error import AuthErrorCode, AuthException
 from app.core.mail.queue import MAIL_QUEUE_SERVICE
 from app.core.observability.logging import get_logger, mask_email
 from app.core.observability.service import observe_service
+from app.dependencies import modules, usecases
 from app.models.oauth import (
     OAuthIdentityProfile,
     OAuthProvider,
@@ -35,7 +37,14 @@ from app.models.user import (
     Users,
 )
 from app.services.profile_photo import ProfilePhotoService
-from app.usecases import change_password, login, register_user
+from app.usecases import (
+    change_password,
+    clear_account_tokens,
+    login,
+    logout,
+    refresh_token as refresh_workflow,
+    register_user,
+)
 from app.utils.account_verification import (
     consume_deletion_code,
     consume_email_code,
@@ -44,23 +53,6 @@ from app.utils.account_verification import (
 )
 from app.utils.cookies import get_refresh_cookie_value
 from app.utils.security import hash_password
-from app.utils.token import (
-    consume_email_verification_token,
-    consume_password_reset_token,
-    create_access_token,
-    create_email_verification_token,
-    create_password_reset_token,
-    create_refresh_token,
-    delete_account_tokens,
-    delete_refresh_token,
-    get_or_create_refresh_csrf,
-    get_refresh_session,
-    store_email_verification_token,
-    store_password_reset_token,
-    store_refresh_token,
-    verify_refresh_csrf,
-    verify_refresh_token,
-)
 
 ACCOUNT_CODE_TTL_SECONDS = 600
 ACCOUNT_CODE_COOLDOWN_SECONDS = 30
@@ -138,7 +130,7 @@ class AuthService:
         )
 
     async def create_oauth_state(self, provider: OAuthProvider) -> str:
-        state = create_refresh_token()
+        state = secrets.token_urlsafe(32)
         redis = await redis_manager.get_client()
         await redis.setex(
             f"oauth_state:{state}",
@@ -235,11 +227,12 @@ class AuthService:
             mask_email(user.email),
         )
 
-        issued_access_token, refresh_token = await self._issue_session_tokens(
-            user_id=user.id,
-            user_email=user.email,
-            refresh_session_id=refresh_session_id,
-            remember_me=True,
+        session = await modules.session()
+        issued_access_token, refresh_token = await session.create(
+            user.id,
+            user.email,
+            refresh_session_id,
+            remember=True,
         )
         return LoginResponse(
             access_token=issued_access_token,
@@ -326,7 +319,8 @@ class AuthService:
         if deleted_photo:
             await self.photos.cleanup(deleted_photo)
         try:
-            await delete_account_tokens(user_id)
+            operation = await usecases.clear_account_tokens()
+            await operation.execute(clear_account_tokens.Input(user_id))
         except Exception:
             # The deleted DB principal rejects access/refresh/one-time tokens even
             # while Redis is unavailable; orphaned entries retain their normal TTL.
@@ -339,7 +333,7 @@ class AuthService:
     async def signup(self, form: SignupForm, preferred_language: str | None = None) -> UserResponse:
         self._ensure_login_enabled()
         logger.info("Signup attempt (email=%s).", mask_email(form.email))
-        result = await auth_workflows.signup(
+        result = await usecases.register_user.execute(
             register_user.Input(
                 email=form.email,
                 name=form.name,
@@ -364,7 +358,7 @@ class AuthService:
         self, form: LoginForm, request: Request, refresh_session_id: str
     ) -> LoginResponse:
         self._ensure_login_enabled()
-        result = await auth_workflows.sign_in(
+        result = await usecases.login.execute(
             login.Input(
                 email=form.email,
                 password=form.password,
@@ -398,45 +392,9 @@ class AuthService:
         )
 
     async def logout(self, user_id: int) -> None:
-        await delete_refresh_token(user_id)
+        operation = await usecases.logout()
+        await operation.execute(logout.Input(user_id))
         logger.info("Logout completed (user_id=%s).", user_id)
-
-    async def refresh_access_token(
-        self,
-        user_id: int,
-        refresh_session_id: str,
-        refresh_token: str,
-        remember_me: bool = False,
-    ) -> RefreshResponse:
-        self._ensure_login_enabled()
-        is_valid = await verify_refresh_token(user_id, refresh_session_id, refresh_token)
-        if not is_valid:
-            logger.debug("Refresh rejected: invalid token (user_id=%s).", user_id)
-            raise AuthException(code=AuthErrorCode.INVALID_TOKEN)
-
-        user = await Users.get_auth_user_by_id(user_id)
-        if user is None:
-            logger.debug("Refresh rejected: user not found (user_id=%s).", user_id)
-            raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
-
-        access_token = create_access_token(
-            subject=str(user.id),
-            email=user.email,
-            expires_delta=timedelta(minutes=SETTINGS.ACCESS_TOKEN_EXPIRE_MINUTES),
-        )
-        await store_refresh_token(
-            user.id,
-            refresh_session_id,
-            refresh_token,
-            remember_me=remember_me,
-        )
-        logger.debug("Refresh token rotated (user_id=%s, remember_me=%s).", user_id, remember_me)
-
-        return RefreshResponse(
-            access_token=access_token,
-            refresh_token=refresh_token,
-            token_type="bearer",
-        )
 
     async def bootstrap_refresh_csrf(self, request: Request) -> str:
         self._ensure_login_enabled()
@@ -444,17 +402,8 @@ class AuthService:
         if request.headers.get("x-csrf-bootstrap") != "1":
             raise AuthException(code=AuthErrorCode.CSRF_INVALID)
         token, session_id = get_refresh_cookie_value(request)
-        session = await get_refresh_session(session_id) if session_id else None
-        if (
-            not token
-            or not session
-            or not await verify_refresh_token(session[0], session_id, token)
-        ):
-            raise AuthException(code=AuthErrorCode.INVALID_TOKEN)
-        csrf_token = await get_or_create_refresh_csrf(session_id)
-        if csrf_token is None:
-            raise AuthException(code=AuthErrorCode.INVALID_TOKEN)
-        return csrf_token
+        session = await modules.session()
+        return await session.bootstrap_csrf(session_id or "", token)
 
     async def refresh_with_request_context(
         self,
@@ -471,65 +420,20 @@ class AuthService:
         uses_cookies = (not refresh_token and bool(cookie_token)) or (
             not session_id and bool(cookie_session_id)
         )
-        refresh_token_value = refresh_token or cookie_token
-        session_id_value = session_id or cookie_session_id
-        user_id_value = user_id
-        remember_me = False
-
-        if uses_cookies and not await verify_refresh_csrf(
-            session_id_value or "", request.headers.get("x-csrf-token")
-        ):
-            raise AuthException(code=AuthErrorCode.CSRF_INVALID)
-
-        if session_id_value:
-            session = await get_refresh_session(session_id_value)
-            if session is not None:
-                session_user_id, session_remember_me = session
-                remember_me = session_remember_me
-                if user_id_value is None:
-                    user_id_value = session_user_id
-
-        if not refresh_token_value or not session_id_value or user_id_value is None:
-            raise AuthException(
-                code=AuthErrorCode.INVALID_TOKEN,
-                message="Refresh token, session_id, and user_id are required.",
-            )
-
-        try:
-            token_payload = await self.refresh_access_token(
-                user_id=int(user_id_value),
-                refresh_session_id=session_id_value,
-                refresh_token=refresh_token_value,
-                remember_me=remember_me,
-            )
-        except ValueError as error:
-            raise AuthException(
-                code=AuthErrorCode.INVALID_TOKEN,
-                message="Invalid refresh token payload.",
-            ) from error
-
-        return token_payload, session_id_value, remember_me
-
-    async def _issue_session_tokens(
-        self,
-        user_id: int,
-        user_email: str,
-        refresh_session_id: str,
-        remember_me: bool = False,
-    ) -> tuple[str, str]:
-        access_token = create_access_token(
-            subject=str(user_id),
-            email=user_email,
-            expires_delta=timedelta(minutes=SETTINGS.ACCESS_TOKEN_EXPIRE_MINUTES),
+        data = refresh_workflow.Input(
+            session_id=session_id or cookie_session_id or "",
+            refresh_token=refresh_token or cookie_token,
+            user_id=user_id,
+            uses_cookies=uses_cookies,
+            csrf=request.headers.get("x-csrf-token"),
         )
-        refresh_token = create_refresh_token()
-        await store_refresh_token(
-            user_id,
-            refresh_session_id,
-            refresh_token,
-            remember_me=remember_me,
+        result = await usecases.refresh_token.execute(data)
+        response = RefreshResponse(
+            access_token=result.access_token,
+            refresh_token=result.refresh_token,
+            token_type="bearer",
         )
-        return access_token, refresh_token
+        return response, data.session_id, result.remember_me
 
     def _get_oauth_provider_config(self, provider: OAuthProvider) -> OAuthProviderConfig:
         provider_configs = {config.provider: config for config in self.get_oauth_provider_configs()}
@@ -753,13 +657,8 @@ class AuthService:
         self._ensure_login_enabled()
         if not SETTINGS.EMAIL_ENABLED:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
-        user_id = await consume_email_verification_token(token)
-        if user_id is None:
-            logger.debug("Email verification failed: token invalid or expired.")
-            raise AuthException(
-                code=AuthErrorCode.INVALID_TOKEN,
-                message="Invalid or expired email verification token.",
-            )
+        verification = await modules.verification()
+        user_id = await verification.consume_email(token)
 
         user = await Users.mark_email_verified(user_id)
         if user is None:
@@ -896,10 +795,10 @@ class AuthService:
         if not SETTINGS.EMAIL_ENABLED:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
         try:
-            await auth_workflows.change(
+            await usecases.change_password.execute(
                 change_password.Input(user_id=user_id, code=form.code, password=form.password)
             )
-        except AuthException:
+        except (AuthException, DomainError):
             raise
         except Exception as error:
             raise AuthException(code=AuthErrorCode.PASSWORD_CHANGE_FAILED) from error
@@ -911,19 +810,15 @@ class AuthService:
             logger.debug("Password reset rejected because email integration is disabled.")
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
 
-        user_id = await consume_password_reset_token(token)
-        if user_id is None:
-            logger.debug("Password reset failed: token invalid or expired.")
-            raise AuthException(
-                code=AuthErrorCode.INVALID_TOKEN,
-                message="Invalid or expired password reset token.",
-            )
+        verification = await modules.verification()
+        user_id = await verification.consume_reset(token)
 
         is_updated = await Users.update_password_hash(user_id, hash_password(password))
         if not is_updated:
             raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
 
-        await delete_refresh_token(user_id)
+        operation = await usecases.logout()
+        await operation.execute(logout.Input(user_id))
         logger.info("Password reset completed (user_id=%s).", user_id)
 
     async def _send_welcome_email(self, user: UserResponse, preferred_language: str | None) -> None:
@@ -944,8 +839,8 @@ class AuthService:
         name: str,
         language: str,
     ) -> None:
-        verification_token = create_email_verification_token()
-        await store_email_verification_token(user_id, verification_token)
+        verification = await modules.verification()
+        verification_token = await verification.issue(user_id)
 
         verify_path = "/verify-email"
         verify_query = urlencode({"token": verification_token})
@@ -966,8 +861,8 @@ class AuthService:
         name: str,
         language: str,
     ) -> None:
-        reset_token = create_password_reset_token()
-        await store_password_reset_token(user_id, reset_token)
+        verification = await modules.verification()
+        reset_token = await verification.issue_reset(user_id)
 
         reset_path = "/reset-password"
         reset_query = urlencode({"token": reset_token})

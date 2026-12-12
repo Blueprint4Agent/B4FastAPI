@@ -6,10 +6,10 @@ from sqlalchemy import select
 
 from app.bootstrap.dependencies import get_db
 from app.core.config.settings import SETTINGS, Settings
+from app.dependencies.modules import access_token_issuer
 from app.manage_user_role import change_role
 from app.models.user import RoleChangeAudit, UserRole, Users
 from app.services.bootstrap import BootstrapService
-from app.utils.token import create_access_token
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 
@@ -53,7 +53,7 @@ def test_bootstrap_is_dedicated_and_blocked_in_production(integration_client, mo
     assert asyncio.run(BootstrapService().initialize()).id == user.id
     identity = asyncio.run(Users.get_auth_user_by_identity("bootstrap", user.email))
     assert identity.password_hash is None
-    token = create_access_token(subject=str(user.id), email=user.email)
+    token = access_token_issuer().access_token(subject=str(user.id), email=user.email)
     headers = {"Authorization": f"Bearer {token}"}
     assert integration_client.get("/api/v1/auth/me", headers=headers).status_code == 200
     issued = integration_client.post(
