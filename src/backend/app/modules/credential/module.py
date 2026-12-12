@@ -23,10 +23,17 @@ class CredentialModuleImpl(CredentialModule):
             return None
         return current.user_id
 
-    async def prepare_change(self, user_id: int, password: str) -> PasswordChange:
+    async def _current(self, user_id: int) -> Credential:
         current = await self._repository.find(user_id)
         if current is None:
             raise InvalidCredentials()
+        return current
+
+    async def password_owner(self, user_id: int) -> int:
+        return (await self._current(user_id)).user_id
+
+    async def prepare_change(self, user_id: int, password: str) -> PasswordChange:
+        current = await self._current(user_id)
         new = NewPassword(password)
 
         async def change() -> None:

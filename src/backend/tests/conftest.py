@@ -209,3 +209,9 @@ def seeded_primary_client(integration_client: TestClient):
         _seed_default_users(seed_profile=replace(DEFAULT_SEED_PROFILE, existing_user_count=0))
     )
     yield integration_client
+
+
+@pytest.fixture
+def isolated_account_codes(monkeypatch):
+    """Match Redis challenge lifetime to each disposable account database."""
+    monkeypatch.setattr(SETTINGS, "REDIS_IN_MEMORY", True)

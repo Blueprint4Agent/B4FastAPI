@@ -54,11 +54,12 @@ def qualified(node: ast.expr, bindings: dict[str, str]) -> str:
 
 # The phased migration reuses only the exact legacy row belonging to each adapter.
 ADAPTER_IMPORTS = {
+    "billing": {"app.models.billing.BillingCheckout"},
     "user": {"app.models.user.User"},
     "credential": {"app.models.user.Credential"},
     "identity": {"app.models.user.AuthIdentity"},
     "inbox": {"app.models.inbox.InboxNotification"},
-    "notification": {"app.core.mail.queue.MailQueueService", "app.core.mail.queue.MAIL_QUEUE_SERVICE"},
+    "notification": {"app.models.notification.Notification", "app.core.mail.queue.MailQueueService", "app.core.mail.queue.MAIL_QUEUE_SERVICE"},
     "session": {"app.core.config.settings.SETTINGS"},
 }
 

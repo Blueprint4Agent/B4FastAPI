@@ -19,3 +19,11 @@ class InvalidRegistration(DomainError):
 
 class UserNotFound(DomainError):
     code = "USER_NOT_FOUND"
+
+
+class ConfirmationRequired(DomainError):
+    code = "ACCOUNT_DELETE_CONFIRMATION_REQUIRED"
+
+
+class LastAdminRequired(DomainError):
+    code = "LAST_ADMIN_REQUIRED"

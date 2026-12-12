@@ -617,44 +617,6 @@ class UserRepository:
         await self.set_operator_role(user.email, role, operator="internal")
         return await self.get_user_response_by_id(user_id)
 
-    async def delete_account(self, user_id: int, email: str, notification=None) -> dict | None:
-        """Delete credentials and owned keys atomically; serialize with role changes."""
-        from app.models.billing import BillingCheckout
-
-        async with get_db() as db:
-            if db.bind.dialect.name == "sqlite":
-                await db.execute(text("BEGIN IMMEDIATE"))
-            elif db.bind.dialect.name == "postgresql":
-                await db.execute(text("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE"))
-            user = await db.scalar(select(User).where(User.id == user_id).with_for_update())
-            if user is None or not user.is_active:
-                raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
-            if user.email.casefold() != email.strip().casefold():
-                raise AuthException(code=AuthErrorCode.ACCOUNT_DELETE_CONFIRMATION_REQUIRED)
-            if user.role == UserRole.ADMIN.value:
-                admins = await db.scalar(
-                    select(func.count(User.id)).where(
-                        User.role == UserRole.ADMIN.value, User.is_active.is_(True)
-                    )
-                )
-                if admins <= 1:
-                    raise AuthException(code=AuthErrorCode.LAST_ADMIN_REQUIRED)
-            if (
-                await db.scalar(
-                    select(BillingCheckout.user_id)
-                    .where(BillingCheckout.user_id == user_id)
-                    .limit(1)
-                )
-                is not None
-            ):
-                raise AuthException(code=AuthErrorCode.ACCOUNT_BILLING_REVIEW_REQUIRED)
-            if notification is not None:
-                db.add(notification)
-            photo = user.profile_photo
-            await db.delete(user)
-            await db.commit()
-            return photo
-
     async def set_operator_role(
         self, email: str, role: UserRole, *, operator: str = "operator"
     ) -> tuple[int, str, str]:

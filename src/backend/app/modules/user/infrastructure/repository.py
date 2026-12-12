@@ -66,3 +66,25 @@ class SqlUserRepository(UserRepository):
             .returning(Row)
         )
         return snapshot(row) if row else None
+
+    async def find_for_deletion(self, user_id: int) -> User | None:
+        # Serialize with role changes before checking the remaining administrators.
+        dialect = self._db.get_bind().dialect.name
+        if dialect == "sqlite":
+            await self._db.execute(text("BEGIN IMMEDIATE"))
+        elif dialect == "postgresql":
+            await self._db.execute(text("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE"))
+        row = await self._db.scalar(select(Row).where(Row.id == user_id).with_for_update())
+        return snapshot(row) if row else None
+
+    async def has_other_admin(self, user_id: int) -> bool:
+        query = select(Row.id).where(
+            Row.id != user_id, Row.role == "admin", Row.is_active.is_(True)
+        )
+        return await self._db.scalar(query.limit(1)) is not None
+
+    async def delete(self, user_id: int) -> dict | None:
+        row = await self._db.get_one(Row, user_id)
+        photo = row.profile_photo
+        await self._db.delete(row)
+        return photo

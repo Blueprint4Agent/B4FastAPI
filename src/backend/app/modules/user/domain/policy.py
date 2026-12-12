@@ -1,6 +1,13 @@
 import re
 
-from ..exceptions import EmailNotVerified, InvalidCredentials, InvalidRegistration
+from ..exceptions import (
+    ConfirmationRequired,
+    EmailNotVerified,
+    InvalidCredentials,
+    InvalidRegistration,
+    LastAdminRequired,
+    UserNotFound,
+)
 
 
 class UserPolicy:
@@ -28,3 +35,15 @@ class UserPolicy:
     @staticmethod
     def can_verify_email(active: bool, verified: bool) -> bool:
         return active and not verified
+
+    @staticmethod
+    def require_confirmation(active: bool, email: str, confirmation: str | None) -> None:
+        if not active:
+            raise UserNotFound()
+        if confirmation is not None and email.casefold() != confirmation.strip().casefold():
+            raise ConfirmationRequired()
+
+    @staticmethod
+    def require_admin_successor(role: str, other_admin: bool) -> None:
+        if role == "admin" and not other_admin:
+            raise LastAdminRequired()

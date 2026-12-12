@@ -21,6 +21,12 @@ class User:
     def can_verify_email(self) -> bool:
         return UserPolicy.can_verify_email(self.is_active, self.is_verified)
 
+    def confirm_deletion(self, email: str | None) -> None:
+        UserPolicy.require_confirmation(self.is_active, self.email, email)
+
+    def ensure_successor(self, other_admin: bool) -> None:
+        UserPolicy.require_admin_successor(self.role, other_admin)
+
     def ensure_active(self) -> None:
         UserPolicy.require_active(self.is_active)
 
