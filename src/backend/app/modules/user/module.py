@@ -14,8 +14,8 @@ class UserModuleImpl(UserModule):
     async def active(self, user_id: int) -> User | None:
         return await self._repository.active(user_id)
 
-    async def lock_active(self, user_id: int) -> None:
-        if not await self._repository.lock_active(user_id):
+    async def ensure_active(self, user_id: int) -> None:
+        if not await self._repository.is_active_for_change(user_id):
             raise InvalidCredentials()
 
     def ensure_login(self, user: User, verification_required: bool) -> None:

@@ -268,7 +268,9 @@ specialization of the repository boundary. Other paths still follow the existing
   adapters. Signup creates user, credential, identity and welcome inbox item atomically.
   The executor runs verification mail work and login session storage only after commit.
   These external actions cannot roll back the database.
-- Password change locks the active account, consumes proof, revokes renewal and
+- Password change calls `UserModule.ensure_active`. The repository keeps the account
+  active for the transaction with a write reservation or row lock. Ordinary login
+  uses the separate `active` read without locking. The change consumes proof, revokes renewal and
   conditionally replaces the old password digest. Redis failure prevents the update.
   If the database fails later, proof consumption and revocation are not reversed.
 - Module errors are mapped at assembly to existing auth errors. The architecture check

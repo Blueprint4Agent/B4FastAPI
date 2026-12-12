@@ -40,7 +40,7 @@ class SqlUserRepository(UserRepository):
         row = await self._db.scalar(select(Row).where(Row.id == user_id, Row.is_active.is_(True)))
         return snapshot(row) if row else None
 
-    async def lock_active(self, user_id: int) -> bool:
+    async def is_active_for_change(self, user_id: int) -> bool:
         # SQLite ignores FOR UPDATE. Acquire the write reservation before reading.
         if self._db.get_bind().dialect.name == "sqlite":
             await self._db.execute(text("BEGIN IMMEDIATE"))
