@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
-import app.core.db.session as database
-from app.core.cache.redis import RedisManager
+import app.bootstrap.dependencies as database
+from app.bootstrap.dependencies import redis_manager
 from app.core.config.settings import SETTINGS
 from app.core.mail.service import MAIL_SERVICE, NullMailProvider
 from app.models.user import AuthIdentity, Credential, User, UserResponse, UserRole
@@ -97,9 +97,8 @@ def integration_client(tmp_path: Path):
     object.__setattr__(SETTINGS, "EMAIL_ENABLED", False)
     object.__setattr__(MAIL_SERVICE, "_provider", NullMailProvider())
 
-    database._ENGINE = None
-    database._SESSION_FACTORY = None
-    asyncio.run(RedisManager.close())
+    asyncio.run(database.dispose_db())
+    asyncio.run(redis_manager.close())
 
     from app.main import create_app
 
@@ -108,13 +107,12 @@ def integration_client(tmp_path: Path):
         with TestClient(app) as client:
             yield client
     finally:
-        asyncio.run(RedisManager.close())
+        asyncio.run(redis_manager.close())
         object.__setattr__(SETTINGS, "DATABASE_URL", original_database_url)
         object.__setattr__(SETTINGS, "EMAIL_ENABLED", original_email_enabled)
         object.__setattr__(SETTINGS, "LOGIN_ENABLED", original_login_enabled)
         object.__setattr__(MAIL_SERVICE, "_provider", original_provider)
-        database._ENGINE = None
-        database._SESSION_FACTORY = None
+        asyncio.run(database.dispose_db())
 
 
 @pytest.fixture
@@ -139,9 +137,8 @@ def email_enabled_integration_client(tmp_path: Path, monkeypatch):
     object.__setattr__(SETTINGS, "EMAIL_ENABLED", True)
     object.__setattr__(MAIL_SERVICE, "_provider", NullMailProvider())
 
-    database._ENGINE = None
-    database._SESSION_FACTORY = None
-    asyncio.run(RedisManager.close())
+    asyncio.run(database.dispose_db())
+    asyncio.run(redis_manager.close())
 
     from app.main import create_app
 
@@ -151,13 +148,12 @@ def email_enabled_integration_client(tmp_path: Path, monkeypatch):
             client.published_mail = published_mail
             yield client
     finally:
-        asyncio.run(RedisManager.close())
+        asyncio.run(redis_manager.close())
         object.__setattr__(SETTINGS, "DATABASE_URL", original_database_url)
         object.__setattr__(SETTINGS, "EMAIL_ENABLED", original_email_enabled)
         object.__setattr__(SETTINGS, "LOGIN_ENABLED", original_login_enabled)
         object.__setattr__(MAIL_SERVICE, "_provider", original_provider)
-        database._ENGINE = None
-        database._SESSION_FACTORY = None
+        asyncio.run(database.dispose_db())
 
 
 async def _seed_default_users(

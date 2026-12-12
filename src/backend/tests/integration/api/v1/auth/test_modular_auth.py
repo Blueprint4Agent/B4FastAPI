@@ -5,8 +5,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.bootstrap.dependencies import get_db
 from app.core.config.settings import SETTINGS
-from app.core.db.session import get_db
 from app.models.user import User, Users
 from app.modules.inbox.infrastructure.repository import SqlInboxRepository
 from app.modules.session.infrastructure.repository import RedisSessionRepository

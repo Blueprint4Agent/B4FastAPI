@@ -11,8 +11,8 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
+from app.bootstrap.dependencies import get_db
 from app.core.config.settings import SETTINGS
-from app.core.db.session import get_db
 from app.core.error.billing_exception import BillingException
 from app.models.notification import Notification, Notifications
 from app.services import notifications

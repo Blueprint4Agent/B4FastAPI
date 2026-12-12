@@ -7,8 +7,8 @@ from time import monotonic
 from typing import TypeVar, cast
 from urllib.parse import urlsplit
 
+from app.bootstrap.dependencies import get_engine
 from app.core.config import SETTINGS
-from app.core.db.session import get_engine
 from app.core.error.admin_exception import AdminErrorCode, AdminException
 from app.core.mail.service import MAIL_SERVICE
 from app.core.object_storage import ObjectStorage

@@ -234,11 +234,11 @@ def test_storage_stack_follows_selected_provider(settings, provider, expected):
 
 def test_lifespan_failure_closes_storage_and_does_not_migrate(settings, monkeypatch, console_logs):
     """Scenario: SMTP failure aborts startup, closes storage and never initializes DB."""
-    import app.main as main
+    import app.bootstrap.lifespan as lifecycle
 
     # Given: real lifespan orchestration with isolated service boundaries.
-    monkeypatch.setattr(main, "SETTINGS", settings)
-    monkeypatch.setattr(main.RedisManager, "verify_startup", AsyncMock())
+    monkeypatch.setattr(lifecycle, "SETTINGS", settings)
+    monkeypatch.setattr(lifecycle.redis_manager, "verify_startup", AsyncMock())
     monkeypatch.setattr(Settings, "validate_runtime_mode", lambda _: None)
     monkeypatch.setattr(Settings, "get_oauth_validation_errors", lambda _: [])
     storage = AsyncMock()
@@ -246,16 +246,16 @@ def test_lifespan_failure_closes_storage_and_does_not_migrate(settings, monkeypa
         "app.core.object_storage.create_object_storage", AsyncMock(return_value=storage)
     )
     monkeypatch.setattr(
-        main.MAIL_SERVICE, "initialize", AsyncMock(side_effect=RuntimeError("SMTP failed"))
+        lifecycle.MAIL_SERVICE, "initialize", AsyncMock(side_effect=RuntimeError("SMTP failed"))
     )
     migrate = AsyncMock()
-    monkeypatch.setattr(main, "run_startup_schema_migrations", migrate)
+    monkeypatch.setattr(lifecycle, "run_startup_schema_migrations", migrate)
     app = FastAPI()
 
     # When: entering the application lifespan fails.
     async def run():
         with pytest.raises(RuntimeError, match="SMTP failed"):
-            async with main.lifespan(app):
+            async with lifecycle.lifespan(app):
                 pytest.fail("Requests must not be served after failed startup")
 
     asyncio.run(run())
@@ -274,11 +274,11 @@ def test_shutdown_closes_resources_before_farewell(
     settings, monkeypatch, console_logs, cleanup_fails
 ):
     """Scenario: cleanup reports each resource and says goodbye only after complete success."""
-    import app.main as main
+    import app.bootstrap.lifespan as lifecycle
 
     # Given: successful startup with tracked cleanup order and a lazily unused Redis client.
-    monkeypatch.setattr(main, "SETTINGS", settings)
-    monkeypatch.setattr(main.RedisManager, "verify_startup", AsyncMock())
+    monkeypatch.setattr(lifecycle, "SETTINGS", settings)
+    monkeypatch.setattr(lifecycle.redis_manager, "verify_startup", AsyncMock())
     monkeypatch.setattr(Settings, "validate_runtime_mode", lambda _: None)
     monkeypatch.setattr(Settings, "get_oauth_validation_errors", lambda _: [])
     settings.LOGIN_ENABLED = True
@@ -300,18 +300,18 @@ def test_shutdown_closes_resources_before_farewell(
     monkeypatch.setattr(
         "app.core.object_storage.create_object_storage", AsyncMock(return_value=storage)
     )
-    monkeypatch.setattr(main.MAIL_SERVICE, "initialize", AsyncMock())
-    monkeypatch.setattr(main.BillingService, "initialize", AsyncMock())
-    monkeypatch.setattr(main, "run_startup_schema_migrations", AsyncMock())
-    monkeypatch.setattr(main, "init_db", AsyncMock())
-    monkeypatch.setattr(main, "dispose_db", close_database)
-    monkeypatch.setattr(main.RedisManager, "close", close_redis)
-    monkeypatch.setattr(main.RedisManager, "_client", None)
+    monkeypatch.setattr(lifecycle.MAIL_SERVICE, "initialize", AsyncMock())
+    monkeypatch.setattr(lifecycle.BillingService, "initialize", AsyncMock())
+    monkeypatch.setattr(lifecycle, "run_startup_schema_migrations", AsyncMock())
+    monkeypatch.setattr(lifecycle, "init_db", AsyncMock())
+    monkeypatch.setattr(lifecycle, "dispose_db", close_database)
+    monkeypatch.setattr(lifecycle.redis_manager, "close", close_redis)
+    monkeypatch.setattr(lifecycle.redis_manager, "_client", None)
     app = FastAPI()
 
     # When: the server finishes serving and exits its lifespan.
     async def run():
-        async with main.lifespan(app):
+        async with lifecycle.lifespan(app):
             assert "Bye!!" not in console_logs[0].getvalue()
 
     if cleanup_fails:
@@ -364,27 +364,27 @@ def test_cache_failure_aborts_before_integrations_and_closes_storage(
     settings, monkeypatch, console_logs
 ):
     """Scenario: failed Redis startup cannot become a green check or reach SMTP/DB."""
-    import app.main as main
+    import app.bootstrap.lifespan as lifecycle
 
     # Given: a failing cache probe and safe cleanup boundaries.
-    monkeypatch.setattr(main, "SETTINGS", settings)
+    monkeypatch.setattr(lifecycle, "SETTINGS", settings)
     monkeypatch.setattr(Settings, "validate_runtime_mode", lambda _: None)
     probe = AsyncMock(side_effect=TimeoutError())
-    monkeypatch.setattr(main.RedisManager, "verify_startup", probe)
+    monkeypatch.setattr(lifecycle.redis_manager, "verify_startup", probe)
     redis_close = AsyncMock()
-    monkeypatch.setattr(main.RedisManager, "close", redis_close)
+    monkeypatch.setattr(lifecycle.redis_manager, "close", redis_close)
     storage = AsyncMock()
     monkeypatch.setattr(
         "app.core.object_storage.create_object_storage", AsyncMock(return_value=storage)
     )
     mail = AsyncMock()
-    monkeypatch.setattr(main.MAIL_SERVICE, "initialize", mail)
-    monkeypatch.setattr(main, "dispose_db", AsyncMock())
+    monkeypatch.setattr(lifecycle.MAIL_SERVICE, "initialize", mail)
+    monkeypatch.setattr(lifecycle, "dispose_db", AsyncMock())
 
     # When: startup tries to connect to Redis.
     async def run():
         with pytest.raises(TimeoutError):
-            async with main.lifespan(FastAPI()):
+            async with lifecycle.lifespan(FastAPI()):
                 pytest.fail("Failed cache must abort startup")
 
     asyncio.run(run())
@@ -403,32 +403,34 @@ def test_cache_failure_aborts_before_integrations_and_closes_storage(
 @pytest.mark.parametrize("error", [RuntimeError("failed"), asyncio.CancelledError()])
 def test_failed_cache_creation_closes_unpublished_client(monkeypatch, error):
     """Scenario: a failed/cancelled Redis PING closes its pool before propagating."""
-    from app.core.cache.redis import RedisManager
+    from app.bootstrap.dependencies import redis_manager
     from app.core.config.settings import SETTINGS
 
     # Given: a newly constructed Redis client that cannot finish its first PING.
     client = AsyncMock()
     client.ping.side_effect = error
     monkeypatch.setattr(SETTINGS, "REDIS_IN_MEMORY", False)
-    monkeypatch.setattr("app.core.cache.redis.redis.from_url", lambda *args, **kwargs: client)
-    monkeypatch.setattr(RedisManager, "_client", None)
+    monkeypatch.setattr(
+        "app.infrastructure.redis.client.redis.from_url", lambda *args, **kwargs: client
+    )
+    monkeypatch.setattr(redis_manager, "_client", None)
     # When: creating the client fails.
     with pytest.raises(type(error)):
-        asyncio.run(RedisManager.verify_startup())
+        asyncio.run(redis_manager.verify_startup())
     # Then: the unpublished client is closed and cannot be reused as verified.
     client.aclose.assert_awaited_once()
-    assert RedisManager._client is None
+    assert redis_manager._client is None
 
 
 def test_existing_cache_client_is_pinged_again(monkeypatch):
     """Scenario: an existing client still needs fresh startup connection evidence."""
-    from app.core.cache.redis import RedisManager
+    from app.bootstrap.dependencies import redis_manager
 
     # Given: an existing cached connection object.
     client = AsyncMock()
-    monkeypatch.setattr(RedisManager, "_client", client)
+    monkeypatch.setattr(redis_manager, "_client", client)
     # When: a new lifespan verifies cache availability.
-    asyncio.run(RedisManager.verify_startup())
+    asyncio.run(redis_manager.verify_startup())
     # Then: reuse is not mistaken for a successful health check.
     client.ping.assert_awaited_once()
 

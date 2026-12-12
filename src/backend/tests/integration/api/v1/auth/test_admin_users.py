@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
-from app.core.db.session import get_db
+from app.bootstrap.dependencies import get_db
 from app.manage_user_role import change_role
 from app.models.user import AuthIdentity, User, UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload

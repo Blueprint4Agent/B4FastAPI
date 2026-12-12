@@ -8,11 +8,10 @@ from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.bootstrap.dependencies import get_db, redis_manager
 from app.bootstrap.tokens import session_token_provider
 from app.common.exceptions import DomainError
-from app.core.cache.redis import RedisManager
 from app.core.config.settings import SETTINGS
-from app.core.db.session import get_db
 from app.core.error import AuthErrorCode, AuthException
 from app.core.mail.queue import MAIL_QUEUE_SERVICE
 from app.infrastructure.transaction import TransactionExecutor
@@ -68,7 +67,7 @@ class AuthScope:
 async def auth_scope() -> AsyncGenerator[AuthScope]:
     try:
         async with get_db() as db:
-            yield AuthScope(db, await RedisManager.get_client())
+            yield AuthScope(db, await redis_manager.get_client())
     except DomainError as error:
         raise AuthException(AuthErrorCode[error.code], details=error.details) from error
 

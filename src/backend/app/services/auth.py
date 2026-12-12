@@ -9,7 +9,7 @@ from urllib.request import Request as URLRequest, urlopen
 from fastapi import Depends, Request
 
 from app.bootstrap import auth as auth_workflows
-from app.core.cache.redis import RedisManager
+from app.bootstrap.dependencies import redis_manager
 from app.core.config.settings import SETTINGS
 from app.core.error import AuthErrorCode, AuthException
 from app.core.mail.queue import MAIL_QUEUE_SERVICE
@@ -139,7 +139,7 @@ class AuthService:
 
     async def create_oauth_state(self, provider: OAuthProvider) -> str:
         state = create_refresh_token()
-        redis = await RedisManager.get_client()
+        redis = await redis_manager.get_client()
         await redis.setex(
             f"oauth_state:{state}",
             timedelta(minutes=SETTINGS.OAUTH_STATE_EXPIRE_MINUTES),
@@ -149,7 +149,7 @@ class AuthService:
         return state
 
     async def consume_oauth_state(self, state: str) -> OAuthProvider | None:
-        redis = await RedisManager.get_client()
+        redis = await redis_manager.get_client()
         key = f"oauth_state:{state}"
         provider_value = await redis.get(key)
         if provider_value is None:

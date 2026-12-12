@@ -28,14 +28,22 @@ src/backend/
       0002_*.py
       ...
   app/
+    bootstrap/
+      dependencies.py
+      lifespan.py
+    infrastructure/
+      database/
+        base.py
+        config.py
+        session.py
+        migrations.py
+      redis/
+        config.py
+        client.py
+      transaction.py
     core/
       config/
         settings.py
-      db/
-        session.py
-        migrations.py
-      cache/
-        redis.py
       observability/
         logging.py
         request_context.py
@@ -90,14 +98,20 @@ src/backend/
 1. 애플리케이션 전역 인프라와 횡단 관심사
 2. 엔드포인트별 비즈니스 규칙 금지
 3. `app/core/config/`는 `SETTINGS` 기반 환경 설정을 담당
-4. `app/core/db/`는 DB 엔진/세션 생명주기와 시작 시 스키마 마이그레이션 오케스트레이션을 담당
-5. `app/core/cache/`는 Redis 같은 공용 cache/broker client를 담당
-6. `app/core/observability/`는 logging, request correlation, metrics, tracing, health check를 담당
-7. `app/core/mail/`은 mail provider/service와 email template을 담당
-8. `app/core/error/`는 공통 도메인 에러 기반과 에러 응답 빌더를 담당
-9. `app/core/realtime/`은 SSE 전송 프리미티브, broker fan-out, realtime event schema를 담당
-10. `app/core/celery/`는 별도 worker 실행, `app/core/mail/queue.py`는 메일 발행을 담당
-11. router/service/utils 전역에 `os.getenv(...)` 직접 사용 분산 금지
+4. `app/core/observability/`는 logging, request correlation, metrics, tracing, health check를 담당
+5. `app/core/mail/`은 mail provider/service와 email template을 담당
+6. `app/core/error/`는 공통 도메인 에러 기반과 에러 응답 빌더를 담당
+7. `app/core/realtime/`은 SSE 전송 프리미티브, broker fan-out, realtime event schema를 담당
+8. `app/core/celery/`는 별도 worker 실행, `app/core/mail/queue.py`는 메일 발행을 담당
+9. router/service/utils 전역에 `os.getenv(...)` 직접 사용 분산 금지
+
+- 공통 자원과 초기화
+1. `app/infrastructure/database/`는 ORM 기반 클래스, 엔진, 세션 팩토리와 마이그레이션 실행을 담당한다.
+2. `app/infrastructure/redis/`는 첫 요청에 연결을 검증하고 클라이언트 하나를 공유하며 실패한 연결을 닫는다.
+3. `app/bootstrap/dependencies.py`에서 설정과 추적 기능을 연결한다. 어댑터, 워커, 명령은 공통 공급자를
+   재사용하고 세션은 작업별로 분리한다. 공통 인프라는 모듈, 서비스, 모델, bootstrap을 참조하지 않는다.
+4. `app/bootstrap/lifespan.py`는 앱 시작과 종료를 담당한다. DB 종료가 실패해도 Redis를 닫는다.
+   개발용 초기 계정은 각 FastAPI 앱의 상태로 관리한다.
 
 - `app/models/`
 1. 데이터 형태 정의: SQLAlchemy 엔티티 및 API/Pydantic 스키마
@@ -140,7 +154,7 @@ src/backend/
 
 - 런타임 애플리케이션 경로:
 
-1. `app/core/db/session.py`에서 DB 엔진/세션 팩토리 초기화
+1. `app/infrastructure/database/session.py`에서 DB 엔진/세션 팩토리 초기화
 2. `app/models/*`에서 SQLAlchemy 모델/스키마 메타데이터 정의
 3. `app/services/*`에서 모델/리포지토리 함수를 사용해 도메인 연산 수행
 
@@ -160,7 +174,7 @@ flowchart TD
     A[Model Changes app/models/*] --> B[Alembic Revision alembic/versions/*.py]
     B --> C[Alembic Upgrade]
     C --> D[Database Schema]
-    E[App Runtime app/core/db/session.py] --> D
+    E[App Runtime app/infrastructure/database/session.py] --> D
     F[Services app/services/*] --> G[Models/Repositories app/models/*]
     G --> E
 ```

@@ -9,7 +9,7 @@ from typing import Literal
 from redis.asyncio import Redis
 from redis.exceptions import WatchError
 
-from app.core.cache.redis import RedisManager
+from app.bootstrap.dependencies import redis_manager
 from app.core.config.settings import SETTINGS
 
 ChallengePurpose = Literal["account_delete", "password_change"]
@@ -36,7 +36,7 @@ async def issue_email_code(
     attempt_limit: int = 5,
     purpose: ChallengePurpose = "account_delete",
 ) -> tuple[str | None, int]:
-    redis = await RedisManager.get_client()
+    redis = await redis_manager.get_client()
     prefix = f"{purpose}:{user_id}"
     challenge, throttle, budget = (
         f"{prefix}:{part}" for part in ("challenge", "cooldown", "budget")
@@ -81,7 +81,7 @@ async def consume_email_code(
     purpose: ChallengePurpose = "account_delete",
     client: Redis | None = None,
 ) -> bool:
-    redis = client if client is not None else await RedisManager.get_client()
+    redis = client if client is not None else await redis_manager.get_client()
     prefix = f"{purpose}:{user_id}"
     challenge, failures = f"{prefix}:challenge", f"{prefix}:failures"
     for _ in range(8):

@@ -10,7 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.db.session import Base, get_db
+from app.bootstrap.dependencies import get_db
+from app.infrastructure.database.base import Base
 from app.models.pagination import PageResponse
 
 

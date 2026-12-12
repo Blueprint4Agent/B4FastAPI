@@ -7,7 +7,8 @@ from sqlalchemy import DateTime, Integer, String, Text, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.db.session import Base, get_db
+from app.bootstrap.dependencies import get_db
+from app.infrastructure.database.base import Base
 
 MAX_DELIVERY_ATTEMPTS = 5
 

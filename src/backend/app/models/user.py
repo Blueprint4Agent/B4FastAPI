@@ -21,9 +21,10 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
 
+from app.bootstrap.dependencies import get_db
 from app.core.config.settings import SETTINGS
-from app.core.db.session import Base, get_db
 from app.core.error import AuthErrorCode, AuthException
+from app.infrastructure.database.base import Base
 from app.models.pagination import PageResponse
 from app.models.profile_location import LOCATION_CODES
 from app.modules.credential.domain.policy import CredentialPolicy
