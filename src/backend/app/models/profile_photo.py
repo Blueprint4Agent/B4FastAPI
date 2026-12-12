@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.db.session import get_db
+from app.bootstrap.dependencies import get_db
 from app.core.error import AuthErrorCode, AuthException
 from app.models.user import User
 

@@ -15,7 +15,7 @@ def test_codes_are_user_bound_expiring_single_use_and_attempt_limited(monkeypatc
         # Given: isolated Redis and a user-bound challenge.
         redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
         monkeypatch.setattr(
-            "app.utils.account_verification.RedisManager.get_client", AsyncMock(return_value=redis)
+            "app.utils.account_verification.redis_manager.get_client", AsyncMock(return_value=redis)
         )
 
         def issue(user):
@@ -61,7 +61,7 @@ def test_resends_invalidate_previous_code_and_request_budget_is_bounded(monkeypa
         # Given: deterministic distinct codes and isolated storage.
         redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
         monkeypatch.setattr(
-            "app.utils.account_verification.RedisManager.get_client", AsyncMock(return_value=redis)
+            "app.utils.account_verification.redis_manager.get_client", AsyncMock(return_value=redis)
         )
         values = iter(range(123450, 123460))
         monkeypatch.setattr(
@@ -97,7 +97,7 @@ def test_check_preserves_expiry_and_consumption_and_resend_resets_ttl(monkeypatc
     async def scenario():
         redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
         monkeypatch.setattr(
-            "app.utils.account_verification.RedisManager.get_client", AsyncMock(return_value=redis)
+            "app.utils.account_verification.redis_manager.get_client", AsyncMock(return_value=redis)
         )
         values = iter([123450, 123451])
         monkeypatch.setattr(

@@ -6,8 +6,7 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from app.core.cache.redis import RedisManager
-from app.core.db.session import get_session_factory
+from app.bootstrap.dependencies import get_session_factory, redis_manager
 
 
 class HealthCheckResult(BaseModel):
@@ -31,7 +30,7 @@ async def check_database() -> str:
 
 async def check_redis() -> str:
     try:
-        redis = await RedisManager.get_client()
+        redis = await redis_manager.get_client()
         await redis.ping()
     except Exception:
         return "failed"

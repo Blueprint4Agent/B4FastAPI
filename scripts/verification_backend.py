@@ -7,6 +7,8 @@ from collections import defaultdict
 from pathlib import PurePosixPath
 
 PREFIX = "src/backend/"
+# Preserve old-base detection during migration. Shared providers may expose SQL sessions.
+PERSISTENCE_PREFIXES = ("app.core.db", "app.infrastructure.database", "app.bootstrap.dependencies")
 PROTECTED = {"auth", "api_key", "user", "oauth", "admin", "billing", "billing_webhook"}
 COMMON = {"tests/test_smoke.py", "tests/test_openapi_contract.py"}
 
@@ -304,7 +306,7 @@ def backend_impact(root, base, head, paths, read):
                 isinstance(node, ast.ImportFrom)
                 and (
                     (node.module or "").startswith("sqlalchemy")
-                    or (node.module or "").startswith("app.core.db")
+                    or (node.module or "").startswith(PERSISTENCE_PREFIXES)
                 )
                 or isinstance(node, ast.Import)
                 and any(alias.name.startswith("sqlalchemy") for alias in node.names)
@@ -360,7 +362,7 @@ def backend_impact(root, base, head, paths, read):
                 return False
             seen.add(name)
             return orm(trees[name]) or any(
-                target.startswith("app.core.db")
+                target.startswith(PERSISTENCE_PREFIXES)
                 or target.startswith("app.models.")
                 and persistent_model(target, seen)
                 for target in dependencies[name]
@@ -404,7 +406,7 @@ def backend_impact(root, base, head, paths, read):
                 router_domains.add(domain)
             if name not in transport_only and (
                 any(
-                    target.startswith("app.core.db")
+                    target.startswith(PERSISTENCE_PREFIXES)
                     or target.startswith("app.models.")
                     and persistent_model(target)
                     for target in dependencies[name]

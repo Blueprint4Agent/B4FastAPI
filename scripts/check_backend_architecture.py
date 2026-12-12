@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "src/backend/app"
 DB_MODULES = (
     "app.core.db",
+    "app.infrastructure.database",
+    "app.bootstrap.dependencies",
     "sqlalchemy",
     "sqlite3",
     "aiosqlite",
@@ -147,6 +149,10 @@ def main() -> int:
         )
         for node, target, _, direct in refs:
             reason = None
+            if within(module, "app.infrastructure") and target.startswith("app.") and not (
+                within(target, "app.infrastructure") or within(target, "app.common")
+            ):
+                reason = "shared infrastructure must be independent of domains and application wiring"
             if not modular_import_allowed(module, target):
                 reason = "use public module contracts and keep adapters isolated"
 

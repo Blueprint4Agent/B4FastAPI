@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import fakeredis.aioredis
 
-from app.core.cache.redis import RedisManager
+from app.bootstrap.dependencies import redis_manager
 from app.utils.token import (
     delete_refresh_token,
     get_or_create_refresh_csrf,
@@ -15,7 +15,7 @@ from app.utils.token import (
 def test_csrf_concurrent_bootstrap_expiry_renewal_and_revocation(monkeypatch):
     async def scenario():
         redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
-        monkeypatch.setattr(RedisManager, "get_client", AsyncMock(return_value=redis))
+        monkeypatch.setattr(redis_manager, "get_client", AsyncMock(return_value=redis))
         assert await get_or_create_refresh_csrf("missing") is None
         await store_refresh_token(1, "session", "refresh")
         await redis.expire("refresh_session:session", 30)

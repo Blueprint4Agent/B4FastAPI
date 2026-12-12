@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import fakeredis.aioredis
 
-from app.core.cache.redis import RedisManager
+from app.bootstrap.dependencies import redis_manager
 from app.utils.token import consume_email_verification_token, store_email_verification_token
 
 
@@ -11,7 +11,7 @@ def test_verification_token_has_one_winner_and_rejects_replaced_tokens(monkeypat
     async def scenario():
         # Given: a live challenge and overlapping reads, as concurrent HTTP requests allow.
         client = fakeredis.aioredis.FakeRedis(decode_responses=True)
-        monkeypatch.setattr(RedisManager, "get_client", AsyncMock(return_value=client))
+        monkeypatch.setattr(redis_manager, "get_client", AsyncMock(return_value=client))
         await store_email_verification_token(123, "first-token")
         original_get = client.get
 

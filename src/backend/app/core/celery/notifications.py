@@ -2,8 +2,8 @@
 
 import asyncio
 
+from app.bootstrap.dependencies import dispose_db
 from app.core.celery.app import celery_app
-from app.core.db.session import dispose_db
 
 
 @celery_app.task(name="b4fastapi.notifications.drain")

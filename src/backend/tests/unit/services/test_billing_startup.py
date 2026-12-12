@@ -169,18 +169,19 @@ def test_live_configuration_requires_https(configured, transport, monkeypatch):
 @pytest.mark.parametrize("reject", [False, True, "authentication"])
 def test_lifespan_waits_for_stripe_before_migrations(configured, transport, monkeypatch, reject):
     """Scenario: FastAPI startup only proceeds after the actual Stripe initializer succeeds."""
-    import app.main as main
+    import app.bootstrap.lifespan as lifecycle
+    from app.main import create_app
 
     # Given: isolated application dependencies and the actual Stripe SDK probe.
     monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
     monkeypatch.setattr(SETTINGS, "OAUTH_ENABLED", False)
-    monkeypatch.setattr(main.MAIL_SERVICE, "initialize", AsyncMock())
+    monkeypatch.setattr(lifecycle.MAIL_SERVICE, "initialize", AsyncMock())
     migrations = AsyncMock()
-    monkeypatch.setattr(main, "run_startup_schema_migrations", migrations)
-    monkeypatch.setattr(main, "init_db", AsyncMock())
-    monkeypatch.setattr(main, "dispose_db", AsyncMock())
-    monkeypatch.setattr(main.RedisManager, "close", AsyncMock())
-    monkeypatch.setattr(main.RedisManager, "verify_startup", AsyncMock())
+    monkeypatch.setattr(lifecycle, "run_startup_schema_migrations", migrations)
+    monkeypatch.setattr(lifecycle, "init_db", AsyncMock())
+    monkeypatch.setattr(lifecycle, "dispose_db", AsyncMock())
+    monkeypatch.setattr(lifecycle.redis_manager, "close", AsyncMock())
+    monkeypatch.setattr(lifecycle.redis_manager, "verify_startup", AsyncMock())
     if reject == "authentication":
         transport.return_value = (
             json.dumps(
@@ -194,11 +195,11 @@ def test_lifespan_waits_for_stripe_before_migrations(configured, transport, monk
     # When/Then: a failure prevents both serving requests and migrations.
     if reject:
         with pytest.raises(RuntimeError, match="Stripe startup verification failed"):
-            with TestClient(main.create_app()):
+            with TestClient(create_app()):
                 pytest.fail("Startup must not complete")
         migrations.assert_not_awaited()
     else:
-        with TestClient(main.create_app()) as client:
+        with TestClient(create_app()) as client:
             assert client.get("/ping").status_code == 200
         migrations.assert_awaited_once()
         transport.assert_awaited_once()

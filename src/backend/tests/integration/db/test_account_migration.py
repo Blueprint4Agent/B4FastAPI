@@ -4,7 +4,7 @@ import pytest
 
 from alembic import command
 from app.core.config.settings import SETTINGS
-from app.core.db.migrations import _build_alembic_config
+from app.infrastructure.database.migrations import _build_alembic_config
 
 
 @pytest.mark.primary_data

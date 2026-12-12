@@ -5,8 +5,8 @@ from datetime import timedelta
 
 from redis.exceptions import WatchError
 
+from app.bootstrap.dependencies import redis_manager
 from app.bootstrap.tokens import access_token_issuer
-from app.core.cache.redis import RedisManager
 from app.core.config.settings import SETTINGS
 from app.modules.session.infrastructure.repository import (
     RedisSessionRepository,
@@ -40,14 +40,14 @@ async def store_refresh_token(
     user_id: int, session_id: str, refresh_token: str, remember_me: bool = False
 ) -> None:
     repository = RedisSessionRepository(
-        await RedisManager.get_client(), SETTINGS.REFRESH_TOKEN_EXPIRE_DAYS
+        await redis_manager.get_client(), SETTINGS.REFRESH_TOKEN_EXPIRE_DAYS
     )
     await repository.store(user_id, session_id, refresh_token, remember_me)
 
 
 async def get_or_create_refresh_csrf(session_id: str) -> str | None:
     """Lazily bootstrap existing sessions without extending their lifetime."""
-    redis = await RedisManager.get_client()
+    redis = await redis_manager.get_client()
     ttl = await redis.ttl(refresh_session_key(session_id))
     if ttl <= 0:
         return None
@@ -59,13 +59,13 @@ async def get_or_create_refresh_csrf(session_id: str) -> str | None:
 async def verify_refresh_csrf(session_id: str, token: str | None) -> bool:
     if not token or not token.isascii() or len(token) > 128:
         return False
-    redis = await RedisManager.get_client()
+    redis = await redis_manager.get_client()
     expected = await redis.get(refresh_csrf_key(session_id))
     return bool(expected and hmac.compare_digest(expected, token))
 
 
 async def get_refresh_session(session_id: str) -> tuple[int, bool] | None:
-    redis = await RedisManager.get_client()
+    redis = await redis_manager.get_client()
     raw_session = await redis.get(refresh_session_key(session_id))
     if raw_session is None:
         return None
@@ -82,7 +82,7 @@ async def get_refresh_session(session_id: str) -> tuple[int, bool] | None:
 
 async def store_email_verification_token(user_id: int, token: str) -> None:
     await store_token(
-        await RedisManager.get_client(),
+        await redis_manager.get_client(),
         user_id,
         token,
         SETTINGS.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES,
@@ -90,7 +90,7 @@ async def store_email_verification_token(user_id: int, token: str) -> None:
 
 
 async def store_password_reset_token(user_id: int, token: str) -> None:
-    redis = await RedisManager.get_client()
+    redis = await redis_manager.get_client()
     ttl = timedelta(minutes=SETTINGS.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES)
     user_token_key = f"password_reset_user_token:{user_id}"
 
@@ -103,7 +103,7 @@ async def store_password_reset_token(user_id: int, token: str) -> None:
 
 
 async def verify_refresh_token(user_id: int, session_id: str, refresh_token: str) -> bool:
-    redis = await RedisManager.get_client()
+    redis = await redis_manager.get_client()
     raw_session = await redis.get(refresh_session_key(session_id))
     if raw_session is None:
         return False
@@ -127,7 +127,7 @@ async def get_refresh_session_user_id(session_id: str) -> int | None:
 
 
 async def consume_email_verification_token(token: str) -> int | None:
-    redis = await RedisManager.get_client()
+    redis = await redis_manager.get_client()
     key = f"email_verify_token:{token}"
     for _ in range(8):
         async with redis.pipeline(transaction=True) as pipe:
@@ -154,7 +154,7 @@ async def consume_email_verification_token(token: str) -> int | None:
 
 
 async def consume_password_reset_token(token: str) -> int | None:
-    redis = await RedisManager.get_client()
+    redis = await redis_manager.get_client()
     key = f"password_reset_token:{token}"
     stored_user_id = await redis.get(key)
     if stored_user_id is None:
@@ -176,7 +176,7 @@ async def consume_password_reset_token(token: str) -> int | None:
 
 async def delete_refresh_token(user_id: int) -> None:
     repository = RedisSessionRepository(
-        await RedisManager.get_client(), SETTINGS.REFRESH_TOKEN_EXPIRE_DAYS
+        await redis_manager.get_client(), SETTINGS.REFRESH_TOKEN_EXPIRE_DAYS
     )
     await repository.revoke_all(user_id)
 
@@ -184,7 +184,7 @@ async def delete_refresh_token(user_id: int) -> None:
 async def delete_account_tokens(user_id: int) -> None:
     """Remove all refresh and one-time token indexes for a deleted account."""
     await delete_refresh_token(user_id)
-    redis = await RedisManager.get_client()
+    redis = await redis_manager.get_client()
     await redis.delete(
         *(
             f"account_delete:{user_id}:{part}"

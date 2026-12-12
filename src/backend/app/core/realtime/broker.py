@@ -2,7 +2,7 @@ import inspect
 
 from redis.asyncio.client import PubSub
 
-from app.core.cache.redis import RedisManager
+from app.bootstrap.dependencies import redis_manager
 from app.core.observability.logging import get_logger
 from app.core.realtime.events import RealtimeEvent
 
@@ -18,13 +18,13 @@ class RealtimeBroker:
 
     @classmethod
     async def publish_user_event(cls, *, user_id: int, event: RealtimeEvent) -> None:
-        redis_client = await RedisManager.get_client()
+        redis_client = await redis_manager.get_client()
         channel = cls.build_user_channel(user_id)
         await redis_client.publish(channel, event.model_dump_json())
 
     @classmethod
     async def subscribe_user_events(cls, *, user_id: int) -> PubSub:
-        redis_client = await RedisManager.get_client()
+        redis_client = await redis_manager.get_client()
         channel = cls.build_user_channel(user_id)
         pubsub = redis_client.pubsub()
         await pubsub.subscribe(channel)

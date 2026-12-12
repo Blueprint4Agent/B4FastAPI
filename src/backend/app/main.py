@@ -1,7 +1,4 @@
-import asyncio
 import logging
-from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -11,18 +8,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette._utils import get_route_path
 
-from app.core.cache.redis import RedisManager
+from app.bootstrap.lifespan import lifespan
 from app.core.config.base_path import PrefixPathMiddleware, validate_frontend_path
 from app.core.config.frontend import RuntimeStaticFiles
 from app.core.config.settings import SETTINGS
-from app.core.db.migrations import run_startup_schema_migrations
-from app.core.db.session import dispose_db, init_db
 from app.core.error import ServiceException, service_exception_to_http
-from app.core.mail.service import MAIL_SERVICE
-from app.core.object_storage import object_storage_lifespan
 from app.core.observability.error_logging import exception_log_level
 from app.core.observability.health import HealthCheckResult, ReadinessResponse, get_readiness
-from app.core.observability.integration_health import INTEGRATION_HEALTH
 from app.core.observability.log_export import setup_log_export
 from app.core.observability.logging import configure_request_context_logging, get_logger
 from app.core.observability.metrics import setup_metrics
@@ -33,26 +25,16 @@ from app.core.observability.request_context import (
     resolve_trace_id,
     set_request_context,
 )
-from app.core.observability.startup_checks import STARTUP_CHECKS, record_startup_check
 from app.core.observability.startup_display import (
-    ShutdownDisplay,
-    StartupDisplay,
     configure_startup_console,
-    show_shutdown_farewell,
-    shutdown_step,
-    startup_phase,
-    startup_step,
 )
 from app.core.observability.tracing import setup_tracing
 from app.core.openapi import register_openapi_contracts
 from app.models.user import UserResponse
 from app.routers.v1 import admin, api_key, auth, billing, billing_webhook, events, inbox, inquiry
-from app.services.admin import DEMO_SNAPSHOTS
-from app.services.billing import BillingService
 from app.services.bootstrap import BootstrapService
 
 logger = get_logger("app.main")
-BOOTSTRAP_USER: UserResponse | None = None
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -101,87 +83,6 @@ class AppConfigResponse(BaseModel):
     bootstrap_access_token: str | None = None
 
 
-@asynccontextmanager
-async def application_lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    global BOOTSTRAP_USER
-    await DEMO_SNAPSHOTS.reset()
-    await INTEGRATION_HEALTH.reset()
-    STARTUP_CHECKS.clear()
-    try:
-        SETTINGS.validate_runtime_mode()
-        with startup_step("redis"):
-            await asyncio.wait_for(RedisManager.verify_startup(), timeout=5)
-        with startup_step("oauth", success="Configured"):
-            if not SETTINGS.OAUTH_ENABLED:
-                logger.info("OAuth integration is disabled.")
-            else:
-                logger.info(
-                    "OAuth integration enabled (providers=%s).",
-                    ",".join(SETTINGS.oauth_provider_list),
-                )
-
-            oauth_errors = SETTINGS.get_oauth_validation_errors()
-            if oauth_errors:
-                raise RuntimeError("Invalid OAuth configuration: " + " ".join(oauth_errors))
-            if SETTINGS.OAUTH_ENABLED:
-                logger.info("OAuth configuration validation succeeded.")
-
-            record_startup_check("oauth", "configured" if SETTINGS.OAUTH_ENABLED else "disabled")
-        with startup_step(
-            "email",
-            success="Verified" if SETTINGS.SMTP_VALIDATE_ON_STARTUP else "Configured",
-            detail="" if SETTINGS.SMTP_VALIDATE_ON_STARTUP else "Connection check skipped",
-        ):
-            await MAIL_SERVICE.initialize()
-        record_startup_check(
-            "email",
-            "disabled"
-            if not SETTINGS.EMAIL_ENABLED
-            else "ok"
-            if SETTINGS.SMTP_VALIDATE_ON_STARTUP
-            else "configured",
-        )
-        with startup_step("billing"):
-            await BillingService().initialize()
-        record_startup_check("billing", "ok" if SETTINGS.STRIPE_ENABLED else "disabled")
-        with startup_step("database", success="Ready"):
-            startup_phase("database", "Migrating…")
-            await run_startup_schema_migrations(SETTINGS.DATABASE_URL)
-            logger.info("Database schema migration check complete (target=head).")
-            startup_phase("database", "Initializing…")
-            await init_db()
-            logger.info("Database initialization complete.")
-            BOOTSTRAP_USER = None
-            if not SETTINGS.LOGIN_ENABLED:
-                BOOTSTRAP_USER = await BootstrapService().initialize()
-        logger.info("Application startup sequence complete.")
-        yield
-    finally:
-        await DEMO_SNAPSHOTS.reset()
-        await INTEGRATION_HEALTH.reset()
-        try:
-            with shutdown_step("database"):
-                await dispose_db()
-        finally:
-            with shutdown_step("redis"):
-                await RedisManager.close()
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    # The storage client is also closed if subsequent application startup fails.
-    async with AsyncExitStack() as stack:
-        with StartupDisplay(SETTINGS).activate():
-            await stack.enter_async_context(object_storage_lifespan(app, SETTINGS))
-            await stack.enter_async_context(application_lifespan(app))
-        try:
-            yield
-        finally:
-            with ShutdownDisplay(SETTINGS, redis_open=RedisManager._client is not None).activate():
-                await stack.aclose()
-    show_shutdown_farewell(SETTINGS)
-
-
 def create_app() -> FastAPI:
     static_dist_dir = (Path(__file__).resolve().parent / "static" / "dist").resolve()
     log_level_name = SETTINGS.LOG_LEVEL.upper()
@@ -210,6 +111,7 @@ def create_app() -> FastAPI:
 
     logger.info("App log level set to %s.", log_level_name)
 
+    app.state.bootstrap_user = None
     app.add_middleware(PrefixPathMiddleware, base_path=SETTINGS.APP_BASE_PATH)
     app.add_middleware(
         CORSMiddleware,
@@ -267,7 +169,9 @@ def create_app() -> FastAPI:
     @app.get("/config", response_model=AppConfigResponse)
     async def config(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return await BootstrapService().client_config(BOOTSTRAP_USER.id if BOOTSTRAP_USER else None)
+        return await BootstrapService().client_config(
+            app.state.bootstrap_user.id if app.state.bootstrap_user else None
+        )
 
     setup_metrics(app)
     setup_tracing(app)

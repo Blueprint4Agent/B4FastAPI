@@ -14,8 +14,9 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.db.session import Base, get_db
+from app.bootstrap.dependencies import get_db
 from app.core.error import APIKeyErrorCode, APIKeyException
+from app.infrastructure.database.base import Base
 
 
 class APIKey(Base):

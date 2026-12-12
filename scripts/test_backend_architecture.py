@@ -64,6 +64,21 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
 
 
 class ModuleBoundaryTests(unittest.TestCase):
+    def test_resource_boundaries(self):
+        for path, source in [
+            ("infrastructure/database/session.py", "from app.models.user import User"),
+            ("infrastructure/redis/client.py", "from app.bootstrap.dependencies import get_db"),
+            ("routers/v1/example.py", "from app.bootstrap.dependencies import get_db"),
+            ("routers/v1/example.py", "from app.infrastructure.database.session import Database"),
+        ]:
+            with self.subTest(path=path, source=source), TemporaryDirectory() as directory:
+                root = Path(directory)
+                app = root / "src/backend/app"
+                (app / path).parent.mkdir(parents=True)
+                (app / path).write_text(source)
+                with patch.object(checker, "ROOT", root), patch.object(checker, "APP", app), redirect_stderr(StringIO()):
+                    self.assertEqual(checker.main(), 1)
+
     def test_public_interface_uses_only_standard_library_types(self):
         module = "app.modules.user.interface"
         self.assertTrue(checker.modular_import_allowed(module, "typing.Protocol"))

@@ -28,14 +28,22 @@ src/backend/
       0002_*.py
       ...
   app/
+    bootstrap/
+      dependencies.py
+      lifespan.py
+    infrastructure/
+      database/
+        base.py
+        config.py
+        session.py
+        migrations.py
+      redis/
+        config.py
+        client.py
+      transaction.py
     core/
       config/
         settings.py
-      db/
-        session.py
-        migrations.py
-      cache/
-        redis.py
       observability/
         logging.py
         request_context.py
@@ -90,14 +98,21 @@ src/backend/
 1. Application-wide infrastructure and cross-cutting concerns
 2. No endpoint-specific business rules
 3. `app/core/config/` owns environment-backed application settings via `SETTINGS`
-4. `app/core/db/` owns DB engine/session lifecycle and startup schema migration orchestration
-5. `app/core/cache/` owns shared cache/broker clients such as Redis
-6. `app/core/observability/` owns logging, request correlation, metrics, tracing, and health checks
-7. `app/core/mail/` owns mail provider/service and email templates
-8. `app/core/error/` owns the shared domain error foundation and error response builders
-9. `app/core/realtime/` owns SSE transport primitives, broker fan-out, and realtime event schemas
-10. `app/core/celery/` owns standalone task execution; `app/core/mail/queue.py` owns mail publication
-11. Do not scatter direct `os.getenv(...)` usage across routers/services/utils
+4. `app/core/observability/` owns logging, request correlation, metrics, tracing, and health checks
+5. `app/core/mail/` owns mail provider/service and email templates
+6. `app/core/error/` owns the shared domain error foundation and error response builders
+7. `app/core/realtime/` owns SSE transport primitives, broker fan-out, and realtime event schemas
+8. `app/core/celery/` owns standalone task execution; `app/core/mail/queue.py` owns mail publication
+9. Do not scatter direct `os.getenv(...)` usage across routers/services/utils
+
+- Shared resources and bootstrap
+1. `app/infrastructure/database/` owns the ORM base, engine, session factory and migration runner.
+2. `app/infrastructure/redis/` opens one verified client lazily and releases failed connections.
+3. `app/bootstrap/dependencies.py` binds settings and tracing. Reuse its providers in adapters,
+   workers and commands. Sessions are separate per operation. Shared infrastructure cannot
+   import modules, services, models or bootstrap.
+4. `app/bootstrap/lifespan.py` orchestrates startup and cleanup. Close Redis even when database
+   disposal fails. Keep the bootstrap account on the individual FastAPI application's state.
 
 - `app/models/`
 1. Data shape definitions: SQLAlchemy entities and API/Pydantic schemas
@@ -140,7 +155,7 @@ src/backend/
 
 - Runtime application path:
 
-1. `app/core/db/session.py` initializes DB engine/session factory
+1. `app/infrastructure/database/session.py` initializes DB engine/session factory
 2. `app/models/*` defines SQLAlchemy models and schema metadata
 3. `app/services/*` executes domain operations using model/repository functions
 
@@ -160,7 +175,7 @@ flowchart TD
     A[Model Changes app/models/*] --> B[Alembic Revision alembic/versions/*.py]
     B --> C[Alembic Upgrade]
     C --> D[Database Schema]
-    E[App Runtime app/core/db/session.py] --> D
+    E[App Runtime app/infrastructure/database/session.py] --> D
     F[Services app/services/*] --> G[Models/Repositories app/models/*]
     G --> E
 ```
@@ -679,7 +694,7 @@ loggers. Existing error ownership, masking and LOG_LEVEL policies still apply.
 runtime settings or connecting to services. Root `make check` and change-scoped
 backend verification run it; GitHub Actions are manual-only, not required status gates.
 
-- Routers cannot import app.core.db, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
+- Routers cannot import app.infrastructure.database, app.bootstrap.dependencies, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
 - From app.models, routers may import only statically identified Pydantic schemas
   and Enum classes (including subclasses). ORM entities/repositories and model
   module/star imports are rejected; import a schema from its defining module.

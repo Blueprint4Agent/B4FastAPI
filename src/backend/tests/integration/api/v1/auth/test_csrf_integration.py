@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.cache.redis import RedisManager
+from app.bootstrap.dependencies import redis_manager
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 
@@ -66,7 +66,7 @@ def test_cookie_refresh_requires_session_bound_proof(integration_client: TestCli
     )
 
     async def assert_revoked():
-        redis = await RedisManager.get_client()
+        redis = await redis_manager.get_client()
         assert await redis.get(f"refresh_csrf:{sid}") is None
 
     client.portal.call(assert_revoked)

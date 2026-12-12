@@ -4,8 +4,8 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from app.bootstrap.dependencies import get_db
 from app.core.config.settings import SETTINGS, Settings
-from app.core.db.session import get_db
 from app.manage_user_role import change_role
 from app.models.user import RoleChangeAudit, UserRole, Users
 from app.services.bootstrap import BootstrapService
@@ -130,13 +130,12 @@ def test_config_renews_bootstrap_token_after_time_passes(integration_client, mon
 
     from jose import jwt
 
-    main = importlib.import_module("app.main")
     token_module = importlib.import_module("app.modules.session.infrastructure.token_provider")
     monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
     monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
     monkeypatch.setattr(SETTINGS, "BOOTSTRAP_USER_EMAIL", "renewal@example.com")
     user = asyncio.run(BootstrapService().initialize())
-    monkeypatch.setattr(main, "BOOTSTRAP_USER", user)
+    monkeypatch.setattr(integration_client.app.state, "bootstrap_user", user)
     now = datetime.now(UTC)
 
     class EarlierClock:
@@ -163,15 +162,13 @@ def test_config_renews_bootstrap_token_after_time_passes(integration_client, mon
 @pytest.mark.primary_data
 def test_config_reads_updated_bootstrap_shortcuts(integration_client, monkeypatch):
     """Scenario: login-free reload reads current DB shortcuts rather than the startup snapshot."""
-    import importlib
 
     # Given: the dedicated development bootstrap account.
-    main = importlib.import_module("app.main")
     monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
     monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
     monkeypatch.setattr(SETTINGS, "BOOTSTRAP_USER_EMAIL", "shortcuts@example.com")
     user = asyncio.run(BootstrapService().initialize())
-    monkeypatch.setattr(main, "BOOTSTRAP_USER", user)
+    monkeypatch.setattr(integration_client.app.state, "bootstrap_user", user)
     config = integration_client.get("/config").json()
     keys = {
         "toggleSidebar": ["b"],
