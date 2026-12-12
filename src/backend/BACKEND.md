@@ -258,6 +258,14 @@ sequenceDiagram
 For email signup, password login (both transports) and password change, use the following
 specialization of the repository boundary. Other paths still follow the existing rules.
 
+- Module interfaces expose standard-library contracts only. User returns UserInfo.
+  Credential binds a conditional update to the original digest inside the operation;
+  its adapter offloads hashing and verification. Only invoke the bound change after
+  proof consumption and renewal revocation, within the same transaction.
+- Bootstrap binds AccessTokenIssuer for access-only callers and TokenProvider for session pairs.
+- login_attempt limits password failures per IP, independently of account and session
+  state. Redis stores the first-failure window and count. Domain policy computes
+  remaining attempts. Successful login clears the counter.
 - AuthService adapts request values and results. `app/bootstrap/auth.py` assembles the
   operation. Only `app/usecases/` combines public module protocols. Modules must never
   import a sibling module, its storage, or an adapter implementation into business code.

@@ -90,7 +90,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return False
     return dependency[3] in {
         "module": {"interface", "repository", "domain", "exceptions"},
-        "interface": {"domain"},
+        "interface": set(),
         "repository": {"domain", "exceptions"},
         "domain": {"domain", "exceptions"},
         "infrastructure": {"repository", "domain", "exceptions", "infrastructure"},

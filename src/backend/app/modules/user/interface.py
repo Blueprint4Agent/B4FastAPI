@@ -18,6 +18,8 @@ class UserInfo:
 
 
 class UserModule(Protocol):
+    """Expose account information without exporting domain entities."""
+
     async def create(self, email: str, name: str, *, verification_required: bool) -> UserInfo: ...
 
     async def get_by_id(self, user_id: int) -> UserInfo: ...

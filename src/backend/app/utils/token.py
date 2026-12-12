@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from redis.exceptions import WatchError
 
+from app.bootstrap.tokens import access_token_issuer
 from app.core.cache.redis import RedisManager
 from app.core.config.settings import SETTINGS
 from app.modules.session.infrastructure.repository import (
@@ -12,17 +13,11 @@ from app.modules.session.infrastructure.repository import (
     refresh_csrf_key,
     refresh_session_key,
 )
-from app.modules.session.infrastructure.token_provider import JwtTokenProvider
 from app.modules.verification.infrastructure.email_token import store_token
 
 
 def create_access_token(subject: str, email: str, expires_delta: timedelta | None = None) -> str:
-    provider = JwtTokenProvider(
-        SETTINGS.SECRET_KEY,
-        SETTINGS.ALGORITHM,
-        expires_delta or timedelta(minutes=SETTINGS.ACCESS_TOKEN_EXPIRE_MINUTES),
-    )
-    return provider.access_token(subject, email)
+    return access_token_issuer(expires_delta).access_token(subject, email)
 
 
 def create_refresh_token() -> str:
