@@ -253,6 +253,28 @@ sequenceDiagram
   `backend-architecture-check` only checks its documented import boundaries; passing
   it does not establish this policy. No new automated checks/tests enforce it.
 
+### Modular auth workflows
+
+For email signup, password login (both transports) and password change, use the following
+specialization of the repository boundary. Other paths still follow the existing rules.
+
+- AuthService adapts request values and results. `app/bootstrap/auth.py` assembles the
+  operation. Only `app/usecases/` combines public module protocols. Modules must never
+  import a sibling module, its storage, or an adapter implementation into business code.
+- Each module owns its protocols and implementations. SQL adapters reuse only their
+  own existing mapped row. The bootstrap shares one session per operation and injects
+  the existing application Redis client and mail queue. Never register a new pool in a module.
+- The infrastructure transaction executor owns begin, rollback and commit for these
+  adapters. Signup creates user, credential, identity and welcome inbox item atomically.
+  The executor runs verification mail work and login session storage only after commit.
+  These external actions cannot roll back the database.
+- Password change locks the active account, consumes proof, revokes renewal and
+  conditionally replaces the old password digest. Redis failure prevents the update.
+  If the database fails later, proof consumption and revocation are not reversed.
+- Module errors are mapped at assembly to existing auth errors. The architecture check
+  restricts imports and prohibits error handling in use cases. Review actual SQL and
+  side-effect ordering manually.
+
 ## Router/service interface review (required)
 
 Review responsibility violations separately from consistency conventions. A utility

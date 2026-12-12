@@ -6,6 +6,7 @@ import json
 import secrets
 from typing import Literal
 
+from redis.asyncio import Redis
 from redis.exceptions import WatchError
 
 from app.core.cache.redis import RedisManager
@@ -78,8 +79,9 @@ async def consume_email_code(
     window: int,
     consume: bool = True,
     purpose: ChallengePurpose = "account_delete",
+    client: Redis | None = None,
 ) -> bool:
-    redis = await RedisManager.get_client()
+    redis = client if client is not None else await RedisManager.get_client()
     prefix = f"{purpose}:{user_id}"
     challenge, failures = f"{prefix}:challenge", f"{prefix}:failures"
     for _ in range(8):

@@ -1,0 +1,9 @@
+from typing import Protocol
+
+from .domain.entity import Credential
+
+
+class CredentialRepository(Protocol):
+    async def add(self, credential: Credential) -> None: ...
+    async def find(self, user_id: int) -> Credential | None: ...
+    async def replace(self, current: Credential, digest: str) -> bool: ...

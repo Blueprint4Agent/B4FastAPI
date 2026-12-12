@@ -415,44 +415,6 @@ def _extract_connected_oauth_providers(auth_identities: list[AuthIdentity] | Non
 
 
 class UserRepository:
-    async def create_signup_user(
-        self,
-        email: str,
-        name: str,
-        password_hash: str,
-        is_verified: bool = False,
-        role: UserRole = UserRole.USER,
-    ) -> UserResponse:
-        async with get_db() as db:
-            existing = await db.execute(select(User.id).where(User.email == email).limit(1))
-            if existing.first() is not None:
-                raise AuthException(code=AuthErrorCode.EMAIL_ALREADY_EXISTS)
-
-            user = User(email=email, name=name, role=role.value, is_verified=is_verified)
-            user.credential = Credential(password_hash=password_hash)
-            user.auth_identities = [AuthIdentity(provider="email", identifier=email)]
-            db.add(user)
-
-            try:
-                await db.flush()
-                from app.models.inbox import add_inbox_notification
-
-                await add_inbox_notification(
-                    db,
-                    user_id=user.id,
-                    kind="welcome",
-                    title=f"Welcome to {SETTINGS.EMAIL_BRAND_NAME}",
-                    body=f"Your account is ready. Welcome to {SETTINGS.EMAIL_BRAND_NAME}.",
-                    action_path="/home",
-                )
-                await db.commit()
-                await db.refresh(user)
-            except IntegrityError as error:
-                await db.rollback()
-                raise AuthException(code=AuthErrorCode.SIGNUP_FAILED) from error
-
-            return UserResponse.model_validate(user)
-
     async def create_oauth_user(
         self,
         email: str,
@@ -648,22 +610,6 @@ class UserRepository:
             credential.updated_at = datetime.now(UTC)
             await db.commit()
             return True
-
-    async def change_password_hash(
-        self, user_id: int, previous_hash: str, password_hash: str
-    ) -> bool:
-        async with get_db() as db:
-            result = await db.execute(
-                update(Credential)
-                .where(
-                    Credential.user_id == user_id,
-                    Credential.password_hash == previous_hash,
-                    Credential.user_id.in_(select(User.id).where(User.is_active.is_(True))),
-                )
-                .values(password_hash=password_hash, updated_at=datetime.now(UTC))
-            )
-            await db.commit()
-            return result.rowcount == 1
 
     async def update_user_profile(
         self,

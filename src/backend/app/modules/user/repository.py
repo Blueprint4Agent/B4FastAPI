@@ -1,0 +1,9 @@
+from typing import Protocol
+
+from .domain.entity import User
+
+
+class UserRepository(Protocol):
+    async def create(self, email: str, name: str, *, verified: bool) -> User: ...
+    async def active(self, user_id: int) -> User | None: ...
+    async def lock_active(self, user_id: int) -> bool: ...

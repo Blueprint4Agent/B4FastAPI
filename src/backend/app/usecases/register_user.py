@@ -1,0 +1,63 @@
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from app.common.transaction import transactional
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.modules.credential.interface import CredentialModule
+from app.modules.identity.interface import IdentityModule
+from app.modules.inbox.interface import InboxModule
+from app.modules.notification.interface import NotificationModule
+from app.modules.user.interface import UserModule
+from app.modules.verification.interface import VerificationModule
+
+
+@dataclass(frozen=True, slots=True)
+class Input(BaseInput):
+    email: str
+    name: str
+    password: str = field(repr=False)
+    verification_required: bool
+    language: str
+
+
+@dataclass(frozen=True, slots=True)
+class Output(BaseOutput):
+    user_id: int
+    role: str
+    created_at: datetime
+    is_verified: bool
+
+
+class RegisterUser(BaseUseCase[Input, Output]):
+    def __init__(
+        self,
+        user: UserModule,
+        credential: CredentialModule,
+        identity: IdentityModule,
+        inbox: InboxModule,
+        verification: VerificationModule,
+        notification: NotificationModule,
+    ):
+        self._user = user
+        self._credential = credential
+        self._identity = identity
+        self._inbox = inbox
+        self._verification = verification
+        self._notification = notification
+
+    @transactional
+    async def execute(self, data: Input) -> Output:
+        user = await self._user.create(
+            data.email, data.name, verified=not data.verification_required
+        )
+        await self._credential.create(user.id, data.password)
+        await self._identity.register_email(user.id, user.email)
+        await self._inbox.welcome(user.id)
+        return Output(user.id, user.role, user.created_at, user.is_verified)
+
+    async def after_commit(self, data: Input, result: Output) -> None:
+        if data.verification_required:
+            token = await self._verification.issue(result.user_id)
+            await self._notification.request_verification(
+                data.email, data.name, token, data.language
+            )

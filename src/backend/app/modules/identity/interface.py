@@ -1,0 +1,9 @@
+from typing import Protocol
+
+
+class IdentityModule(Protocol):
+    async def register_email(self, user_id: int, email: str) -> None: ...
+    async def resolve_email(self, email: str) -> int | None: ...
+    async def record_login(
+        self, user_id: int, email: str, ip: str, agent: str | None
+    ) -> tuple[str, ...]: ...

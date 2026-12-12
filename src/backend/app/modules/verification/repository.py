@@ -1,0 +1,6 @@
+from typing import Protocol
+
+
+class VerificationRepository(Protocol):
+    async def issue(self, user_id: int) -> str: ...
+    async def consume_password_code(self, user_id: int, code: str) -> bool: ...

@@ -50,6 +50,53 @@ def qualified(node: ast.expr, bindings: dict[str, str]) -> str:
     return ""
 
 
+# The phased migration reuses only the exact legacy row belonging to each adapter.
+ADAPTER_IMPORTS = {
+    "user": {"app.models.user.User"},
+    "credential": {"app.models.user.Credential", "app.utils.security.hash_password", "app.utils.security.verify_password"},
+    "identity": {"app.models.user.AuthIdentity"},
+    "inbox": {"app.models.inbox.InboxNotification"},
+    "notification": {"app.core.mail.queue.MailQueueService"},
+    "verification": {"app.utils.account_verification.consume_email_code"},
+}
+
+
+def modular_import_allowed(module: str, target: str) -> bool:
+    parts = module.split(".")
+    dependency = target.split(".")
+    standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
+    if within(module, "app.usecases"):
+        return standard or target in {
+            "app.common.usecase.BaseInput", "app.common.usecase.BaseOutput",
+            "app.common.usecase.BaseUseCase", "app.common.transaction.transactional",
+        } or (
+            len(dependency) == 5 and dependency[:2] == ["app", "modules"]
+            and dependency[3] == "interface" and dependency[4].endswith("Module")
+        )
+    if not within(module, "app.modules"):
+        return True
+    if len(parts) < 4:
+        return False
+    owner, layer = parts[2:4]
+    if standard:
+        return True
+    if layer == "exceptions":
+        return target == "app.common.exceptions.DomainError"
+    if layer == "infrastructure" and dependency[0] != "app":
+        return True
+    if layer == "infrastructure" and target in ADAPTER_IMPORTS.get(owner, set()):
+        return True
+    if len(dependency) < 5 or dependency[:3] != parts[:3]:
+        return False
+    return dependency[3] in {
+        "module": {"interface", "repository", "domain", "exceptions"},
+        "interface": {"domain"},
+        "repository": {"domain", "exceptions"},
+        "domain": {"domain", "exceptions"},
+        "infrastructure": {"repository", "domain", "exceptions", "infrastructure"},
+    }.get(layer, set())
+
+
 def main() -> int:
     files = {}
     for path in sorted(APP.rglob("*.py")):
@@ -96,10 +143,13 @@ def main() -> int:
         router = within(module, "app.routers")
         lower = any(
             within(module, f"app.{layer}")
-            for layer in ("core", "models", "services", "utils")
+            for layer in ("core", "models", "services", "utils", "modules", "usecases")
         )
         for node, target, _, direct in refs:
             reason = None
+            if not modular_import_allowed(module, target):
+                reason = "use public module contracts and keep adapters isolated"
+
             if lower and any(
                 within(target, prefix) for prefix in ("app.routers", "app.main")
             ):
@@ -123,6 +173,8 @@ def main() -> int:
                 for _, target, local, direct in refs
             }
             for node in ast.walk(tree):
+                if within(module, "app.usecases") and isinstance(node, (ast.Try, ast.TryStar, ast.Raise)):
+                    errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: modules own domain errors")
                 if isinstance(node, ast.Call) and qualified(node.func, bindings) in {
                     "__import__",
                     "builtins.__import__",
