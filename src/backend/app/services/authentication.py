@@ -1,0 +1,33 @@
+"""Resolve a bearer principal without constructing unrelated login or photo services."""
+
+from app.common.database import transactions
+from app.common.redis import redis_manager
+from app.core.config.settings import SETTINGS
+from app.models.user import UserResponse
+from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
+from app.modules.credential.infrastructure.repository import SqlCredentialRepository
+from app.modules.credential.module import CredentialModuleImpl
+from app.modules.identity.infrastructure.repository import SqlIdentityRepository
+from app.modules.identity.module import IdentityModuleImpl
+from app.modules.session.infrastructure.repository import RedisSessionRepository
+from app.modules.session.infrastructure.token_provider import tokens
+from app.modules.session.module import SessionModuleImpl
+from app.modules.user.infrastructure.repository import SqlUserRepository
+from app.modules.user.module import UserModuleImpl
+from app.usecases.authenticate_user import AuthenticateUser, Input
+
+
+async def authenticate_user(access_token: str) -> UserResponse:
+    operation = AuthenticateUser(
+        session=SessionModuleImpl(
+            RedisSessionRepository(redis_manager.get_client, SETTINGS.REFRESH_TOKEN_EXPIRE_DAYS),
+            tokens,
+        ),
+        user=UserModuleImpl(SqlUserRepository(transactions.current_session)),
+        credential=CredentialModuleImpl(
+            SqlCredentialRepository(transactions.current_session), StoredPasswordHasher()
+        ),
+        identity=IdentityModuleImpl(SqlIdentityRepository(transactions.current_session)),
+    )
+    result = await transactions.execute(operation, Input(access_token))
+    return UserResponse.model_validate(result)

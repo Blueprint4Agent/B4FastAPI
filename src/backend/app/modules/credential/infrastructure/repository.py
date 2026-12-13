@@ -31,3 +31,7 @@ class SqlCredentialRepository(CredentialRepository):
             .values(password_hash=digest)
         )
         return result.rowcount == 1
+
+    async def has_password(self, user_id: int) -> bool:
+        query = select(Row.user_id).where(Row.user_id == user_id, Row.password_hash != "")
+        return await self._db.scalar(query) is not None

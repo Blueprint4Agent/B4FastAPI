@@ -35,7 +35,7 @@ class ResetPassword(BaseUseCase[Input, Output]):
     @transactional
     async def execute(self, data: Input) -> Output:
         user_id = await self._verification.consume_reset(data.token)
-        user = await self._user.recovery_account(user_id)
+        user = await self._user.active_account(user_id)
         await self._credential.reset(user.id, data.password)
         return Output(user.id)
 

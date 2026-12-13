@@ -312,6 +312,13 @@ specialization of the repository boundary. Other paths still follow the existing
   A new identity, login metadata and optional welcome inbox item commit together.
   Only new accounts receive a welcome email. Session stores the renewal after commit.
   Callback failures preserve the redirect contract. A failed login needs a fresh state.
+- For a supplied bearer token, get_current_token_user delegates to the authentication
+  service and AuthenticateUser. Session verifies the JWT before the first SQL query.
+  User resolves the active account, Credential reads password presence without loading
+  a digest and Identity lists connected providers. These reads share one transaction.
+  Invalid tokens retain the bearer 401 response. Missing or inactive users return 404.
+  The dependency still handles absent credentials and the existing production bootstrap
+  guard. API key, mixed-credential and role policies remain separate.
 - The Session token provider implements signing, bearer verification and session ID
   generation. JWT code stays in the Session adapter.
 - RefreshToken authenticates the session, looks up an active user and renews the

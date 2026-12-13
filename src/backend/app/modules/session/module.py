@@ -1,7 +1,7 @@
 from .domain.entity import Session
 from .domain.policy import SessionPolicy
 from .domain.token import TokenProvider
-from .exceptions import InvalidSession, MissingRefreshCredentials
+from .exceptions import InvalidAccessToken, InvalidSession, MissingRefreshCredentials
 from .interface import Renewal, SessionModule
 from .repository import SessionRepository
 
@@ -10,6 +10,12 @@ class SessionModuleImpl(SessionModule):
     def __init__(self, repository: SessionRepository, tokens: TokenProvider):
         self._repository = repository
         self._tokens = tokens
+
+    def authenticate(self, access_token: str) -> int:
+        user_id = self._tokens.subject(access_token)
+        if user_id is None:
+            raise InvalidAccessToken()
+        return user_id
 
     def issue(self, user_id: int, email: str) -> tuple[str, str]:
         return self._tokens.issue(user_id, email)

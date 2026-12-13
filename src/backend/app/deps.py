@@ -16,7 +16,7 @@ from app.core.error import (
 from app.core.object_storage import ObjectStorage
 from app.models.api_key import APIKey, APIKeys
 from app.models.user import UserResponse, UserRole, Users
-from app.modules.session.infrastructure.token_provider import tokens
+from app.services.authentication import authenticate_user
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", auto_error=False)
 api_key_security = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -28,16 +28,7 @@ async def get_current_token_user(
     if token_auth is None:
         return None
 
-    user_id = tokens.subject(token_auth)
-    if user_id is None:
-        raise AuthException(
-            code=AuthErrorCode.INVALID_TOKEN,
-            message="Invalid bearer token.",
-        ) from None
-
-    token_user = await Users.get_user_response_by_id(user_id)
-    if token_user is None:
-        raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
+    token_user = await authenticate_user(token_auth)
     await reject_production_bootstrap(token_user)
     return token_user
 

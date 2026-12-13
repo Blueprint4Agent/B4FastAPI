@@ -75,11 +75,11 @@ class UserModuleImpl(UserModule):
         except InvalidCredentials:
             return None
 
-    async def recovery_account(self, user_id: int) -> UserInfo:
-        user = await self.reset_recipient(user_id)
-        if user is None:
-            raise UserNotFound()
-        return user
+    async def active_account(self, user_id: int) -> UserInfo:
+        try:
+            return await self.get_by_id(user_id)
+        except InvalidCredentials as error:
+            raise UserNotFound() from error
 
     async def deletion_recipient(self, user_id: int, email: str | None = None) -> UserInfo:
         user = await self._repository.find_by_id(user_id)
