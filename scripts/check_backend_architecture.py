@@ -67,7 +67,15 @@ ADAPTER_IMPORTS = {
     "credential": {"app.models.user.Credential"},
     "identity": {"app.models.user.AuthIdentity"},
     "inbox": {"app.models.inbox.InboxNotification"},
-    "notification": {"app.models.notification.Notification", "app.core.mail.queue.MailQueueService", "app.core.mail.queue.MAIL_QUEUE_SERVICE"},
+    "notification": {
+        "app.models.notification.Notification",
+        "app.infrastructure.redis.interface.HashWriter",
+        "app.infrastructure.mail.interface.MailMessage",
+        "app.infrastructure.mail.interface.MailTransport",
+        "app.infrastructure.celery.interface.TaskPublisher",
+        "app.core.observability.logging.get_logger",
+        "app.core.observability.logging.mask_email",
+    },
 }
 
 
@@ -158,6 +166,8 @@ def modular_import_allowed(module: str, target: str) -> bool:
     if len(parts) < 4:
         return False
     owner, layer = parts[2:4]
+    if owner == "notification" and dependency[0] in {"smtplib", "celery", "redis"}:
+        return False
     if standard:
         return True
     if layer == "exceptions":

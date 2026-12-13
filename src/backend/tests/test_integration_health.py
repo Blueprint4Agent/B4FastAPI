@@ -86,7 +86,7 @@ def test_smtp_probe_authenticates_without_sending(monkeypatch):
     """Scenario: a periodic mail probe authenticates and closes without delivering a message."""
     from unittest.mock import MagicMock
 
-    from app.core.mail.service import MailService
+    from app.infrastructure.mail.smtp import SMTPMailTransport
 
     # Given: an enabled SMTP provider with bounded probe settings.
     settings = MailConfig(
@@ -105,9 +105,9 @@ def test_smtp_probe_authenticates_without_sending(monkeypatch):
     )
     client = MagicMock()
     factory = MagicMock(return_value=client)
-    monkeypatch.setattr("app.core.mail.service.smtplib.SMTP", factory)
+    monkeypatch.setattr("app.infrastructure.mail.smtp.smtplib.SMTP", factory)
     # When: probing the connection.
-    asyncio.run(MailService(settings).check_connection())
+    asyncio.run(SMTPMailTransport(settings).check_connection())
     # Then: the probe authenticates, applies a short socket timeout, and never sends email.
     assert factory.call_args.kwargs["timeout"] == 2
     client.login.assert_called_once_with("operator", "private-password")

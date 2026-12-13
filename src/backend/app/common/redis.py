@@ -1,8 +1,13 @@
 from urllib.parse import urlsplit
 
-from app.common.config.runtime import redis_config
+from app.common.config.runtime import celery_config, redis_config
 from app.infrastructure.redis.client import RedisClient
 from app.infrastructure.redis.config import RedisConfig
+from app.infrastructure.redis.hash_writer import RedisHashWriter
+from app.infrastructure.redis.interface import HashWriter
+
+# Worker archives must use the broker database even when the API cache is in memory.
+broker_hash_writer: HashWriter = RedisHashWriter(celery_config.celery_broker_url)
 
 redis_manager = RedisClient(
     lambda: RedisConfig(redis_config.REDIS_URL, redis_config.REDIS_IN_MEMORY)

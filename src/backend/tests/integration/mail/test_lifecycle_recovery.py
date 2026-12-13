@@ -66,7 +66,7 @@ def test_smtp_budget_manual_retry_and_success_erasure(integration_client, monkey
     """Scenario: five SMTP failures persist, explicit operator retry keeps expiry and can recover."""
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     send = AsyncMock(side_effect=RuntimeError("SMTP includes private@example.com"))
-    monkeypatch.setattr(notifications.MAIL_SERVICE, "send_lifecycle_email", send)
+    monkeypatch.setattr(notifications.mail_delivery, "send_lifecycle_email", send)
 
     async def scenario():
         # Given: a provider which fails repeatedly.
@@ -134,7 +134,7 @@ def test_disabled_delivery_erases_without_smtp(integration_client, monkeypatch):
     """Scenario: disabling email after reservation preserves domain success and erases recipients."""
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     send = AsyncMock()
-    monkeypatch.setattr(notifications.MAIL_SERVICE, "send_lifecycle_email", send)
+    monkeypatch.setattr(notifications.mail_delivery, "send_lifecycle_email", send)
 
     async def scenario():
         # Given: a notification created before email was disabled.
@@ -167,7 +167,7 @@ def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
         AsyncMock(return_value=None),
     )
     monkeypatch.setattr(
-        notifications.MAIL_QUEUE_SERVICE,
+        notifications.mail_queue,
         "wake_lifecycle",
         AsyncMock(side_effect=RuntimeError("offline")),
     )

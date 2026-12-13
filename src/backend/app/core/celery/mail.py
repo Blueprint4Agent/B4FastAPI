@@ -1,26 +1,25 @@
 """Bounded SMTP retries and idempotent failed-mail archival."""
 
 import asyncio
-import json
 from datetime import UTC, datetime
 
 from celery import Task
 from celery.signals import worker_init
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError, model_validator
-from redis import Redis
-from redis.exceptions import RedisError
 
-from app.common.config.runtime import celery_config, mail_config
+from app.common.config.runtime import celery_config
+from app.common.mail import mail_transport
+from app.common.notifications import mail_delivery, mail_failure_archive, mail_options
 from app.core.celery.app import celery_app
-from app.core.mail.queue import MAIL_TASK_NAME, MailKind
-from app.core.mail.service import MAIL_SERVICE
 from app.core.observability.logging import get_logger
 from app.core.observability.task_context import get_task_context
+from app.modules.notification.domain.mail import MailJob, MailKind
+from app.modules.notification.infrastructure.queue import MAIL_TASK_NAME
 
 logger = get_logger("app.core.celery.mail")
 
 
-class MailJob(BaseModel):
+class MailPayload(BaseModel):
     kind: MailKind
     to_email: str = Field(min_length=1)
     user_name: str
@@ -31,25 +30,13 @@ class MailJob(BaseModel):
     expires_at: FiniteFloat
 
     @model_validator(mode="after")
-    def validate_content(self) -> "MailJob":
+    def validate_content(self) -> "MailPayload":
         if self.kind in ("account_deletion", "password_change"):
             if self.code is None:
                 raise ValueError("Missing verification code")
-        elif not self.link:
+        elif not self.link.strip():
             raise ValueError("Missing mail link")
         return self
-
-
-def archive_failure(*, task_id: str, record: dict[str, object]) -> None:
-    """Repeated archival overwrites one record instead of appending duplicates."""
-    with Redis.from_url(
-        celery_config.celery_broker_url, socket_connect_timeout=5, socket_timeout=5
-    ) as client:
-        client.hset(
-            f"{celery_config.CELERY_KEY_PREFIX}mail:failures",
-            task_id,
-            json.dumps(record, separators=(",", ":")),
-        )
 
 
 def _archive_or_retry(
@@ -61,18 +48,14 @@ def _archive_or_retry(
 ) -> None:
     task_id, trace_id = get_task_context()
     try:
-        archive_failure(
+        mail_failure_archive.save(
             task_id=task_id,
-            record={
-                "task_id": task_id,
-                "trace_id": trace_id,
-                "message": message,
-                "delivery_attempt": delivery_attempt,
-                "reason": reason,
-                "failed_at": datetime.now(UTC).isoformat(),
-            },
+            trace_id=trace_id,
+            message=message,
+            delivery_attempt=delivery_attempt,
+            reason=reason,
         )
-    except (RedisError, OSError):
+    except OSError:
         logger.warning("Mail failure archive unavailable; retrying archival only.")
         # This phase never invokes SMTP again. A broker publish failure causes
         # Celery Retry to reject/requeue the original unacknowledged delivery.
@@ -102,11 +85,11 @@ def send_mail(
             self, message=message, delivery_attempt=delivery_attempt, reason=failure_reason
         )
         return
-    if not mail_config.EMAIL_ENABLED:
+    if not mail_options().enabled:
         logger.info("Email job skipped because email integration is disabled.")
         return
     try:
-        job = MailJob.model_validate(message)
+        job = MailPayload.model_validate(message)
     except ValidationError:
         _archive_or_retry(
             self, message=message, delivery_attempt=delivery_attempt, reason="invalid_payload"
@@ -117,25 +100,17 @@ def send_mail(
             self, message=message, delivery_attempt=delivery_attempt, reason="expired"
         )
         return
-    sender = {
-        "signup_verification": MAIL_SERVICE.send_signup_verification_email,
-        "password_reset": MAIL_SERVICE.send_password_reset_email,
-        "welcome": MAIL_SERVICE.send_welcome_email,
-        "account_deletion": MAIL_SERVICE.send_account_deletion_email,
-        "password_change": MAIL_SERVICE.send_password_change_email,
-    }[job.kind]
     try:
         asyncio.run(
-            sender(
-                to_email=job.to_email,
-                user_name=job.user_name,
-                **(
-                    {"code": job.code}
-                    if job.kind in ("account_deletion", "password_change")
-                    else {"link": job.link}
-                ),
-                language=job.language,
-                raise_on_failure=True,
+            mail_delivery.deliver(
+                MailJob(
+                    kind=job.kind,
+                    to_email=job.to_email,
+                    user_name=job.user_name,
+                    language=job.language,
+                    link=job.link,
+                    code=job.code,
+                )
             )
         )
     except Exception as error:
@@ -158,6 +133,6 @@ def send_mail(
 def initialize_mail_worker(**kwargs: object) -> None:
     """Validate SMTP once before worker pool creation, not inside each task."""
     try:
-        asyncio.run(MAIL_SERVICE.initialize())
+        asyncio.run(mail_transport.initialize())
     except Exception as error:
         raise SystemExit("Celery mail worker SMTP initialization failed.") from error

@@ -4,9 +4,7 @@ import hashlib
 import json
 
 from app.common.access import access_policy
-from app.common.notifications import cipher, notification_row
-from app.core.mail.queue import MAIL_QUEUE_SERVICE
-from app.core.mail.service import MAIL_SERVICE
+from app.common.notifications import cipher, mail_delivery, mail_queue, notification_row
 from app.core.observability.logging import get_logger
 from app.models.notification import MAX_DELIVERY_ATTEMPTS, Notifications
 from app.modules.notification.infrastructure.repository import (
@@ -18,7 +16,7 @@ logger = get_logger("app.service.notifications")
 
 async def wake_notifications() -> None:
     try:
-        await MAIL_QUEUE_SERVICE.wake_lifecycle()
+        await mail_queue.wake_lifecycle()
     except Exception:
         # Beat will recover; do not undo the committed domain result.
         logger.warning("Notification wake-up unavailable; durable outbox retained.")
@@ -51,7 +49,7 @@ async def deliver_notifications() -> None:
             payload = json.loads(cipher().decrypt(row.payload.encode()))
             payload.setdefault("name", "")
             payload.setdefault("plan", "")
-            await MAIL_SERVICE.send_lifecycle_email(kind=row.kind, **payload)
+            await mail_delivery.send_lifecycle_email(kind=row.kind, **payload)
         except Exception:
             await Notifications.finish(
                 row,

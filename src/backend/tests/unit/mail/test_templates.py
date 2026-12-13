@@ -3,7 +3,7 @@ from html.parser import HTMLParser
 
 import pytest
 
-from app.core.mail.templates import (
+from app.modules.notification.infrastructure.templates import (
     EmailContent,
     build_password_reset_email,
     build_verification_email,
@@ -54,7 +54,7 @@ def test_mail_preserves_links_plaintext_and_escapes_dynamic_html(
 @pytest.mark.parametrize("language", ["en", "ko"])
 def test_deletion_email_explains_consequences_without_action_links(language):
     """Scenario: reading a deletion email cannot trigger deletion or expose an action URL."""
-    from app.core.mail.templates import build_account_deletion_email
+    from app.modules.notification.infrastructure.templates import build_account_deletion_email
 
     # Given: an email with a six-digit code and untrusted display name.
     content = build_account_deletion_email(
@@ -80,7 +80,7 @@ def test_deletion_email_explains_consequences_without_action_links(language):
 @pytest.mark.parametrize("kind", ["subscription_started", "plan_changed", "account_deleted"])
 def test_lifecycle_templates_are_localized_escaped_and_linked(language, kind):
     """Scenario: lifecycle completion mail has localized copy, safe HTML and working text/HTML links."""
-    from app.core.mail.templates import build_lifecycle_email
+    from app.modules.notification.infrastructure.templates import build_lifecycle_email
 
     # Given: untrusted display data and a server-owned destination.
     link = (

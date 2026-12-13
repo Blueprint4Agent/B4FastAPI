@@ -37,6 +37,9 @@ src/backend/
         base_path.py
       database.py
       redis.py
+      mail.py
+      celery.py
+      notifications.py
       transaction.py
       usecase.py
     modules/
@@ -68,6 +71,16 @@ src/backend/
       redis/
         config.py
         client.py
+        interface.py
+        hash_writer.py
+      mail/
+        config.py
+        interface.py
+        smtp.py
+      celery/
+        config.py
+        interface.py
+        client.py
       transaction.py
     core/
       observability/
@@ -76,13 +89,9 @@ src/backend/
         metrics.py
         health.py
         tracing.py
-      mail/
-        service.py
-        templates.py
-        queue.py
       celery/
         app.py
-        publisher.py
+        context.py
         tasks.py
         mail.py
       realtime/
@@ -140,10 +149,12 @@ src/backend/
 1. Application-wide infrastructure and cross-cutting concerns
 2. No endpoint-specific business rules
 3. `app/core/observability/` owns logging, request correlation, metrics, tracing, and health checks
-4. `app/core/mail/` owns mail provider/service and email templates
+4. `app/common/mail.py` and `app/common/celery.py` bind shared transports to infrastructure settings.
+   `app/common/notifications.py` injects `MailTransport` and `TaskPublisher` into notification adapters.
+   The module receives only the enabled flag, base URL, brand and lifetimes. SMTP and broker settings stay private.
 5. `app/core/error/` owns the shared domain error foundation and error response builders
 6. `app/core/realtime/` owns SSE transport primitives, broker fan-out, and realtime event schemas
-7. `app/core/celery/` owns standalone task execution; `app/core/mail/queue.py` owns mail publication
+7. `app/core/celery/` runs workers. `app/modules/notification/infrastructure/` builds jobs and renders mail.
 8. Do not scatter direct `os.getenv(...)` usage across routers/services/utils
 
 - Shared resources and bootstrap

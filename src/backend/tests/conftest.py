@@ -17,7 +17,6 @@ from app.common.config.runtime import (
     storage_config,
 )
 from app.common.redis import redis_manager
-from app.core.mail.service import MAIL_SERVICE, NullMailProvider
 from app.models.user import AuthIdentity, Credential, User
 from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
 from app.usecases.contracts.account import UserResponse, UserRole
@@ -37,7 +36,7 @@ def isolate_object_storage(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def isolate_lifecycle_notification_publication(monkeypatch):
     """Lifecycle tests must not wake a developer's external worker/database."""
-    monkeypatch.setattr("app.core.mail.queue.MAIL_QUEUE_SERVICE.wake_lifecycle", AsyncMock())
+    monkeypatch.setattr("app.common.notifications.mail_queue.wake_lifecycle", AsyncMock())
 
 
 @pytest.fixture(autouse=True)
@@ -96,18 +95,18 @@ def sample_admin_user() -> UserResponse:
 
 
 @pytest.fixture
-def integration_client(tmp_path: Path):
+def integration_client(tmp_path: Path, monkeypatch):
     """Integration harness with deterministic auth defaults (email disabled)."""
     original_database_url = database_config.DATABASE_URL
     original_email_enabled = mail_config.EMAIL_ENABLED
     original_login_enabled = application_config.LOGIN_ENABLED
-    original_provider = MAIL_SERVICE._provider
     test_db_url = f"sqlite+aiosqlite:///{(tmp_path / 'integration.db').as_posix()}"
 
     object.__setattr__(database_config, "DATABASE_URL", test_db_url)
     object.__setattr__(application_config, "LOGIN_ENABLED", True)
     object.__setattr__(mail_config, "EMAIL_ENABLED", False)
-    object.__setattr__(MAIL_SERVICE, "_provider", NullMailProvider())
+    monkeypatch.setattr("app.common.mail.mail_transport.send", AsyncMock())
+    monkeypatch.setattr("app.common.mail.mail_transport.initialize", AsyncMock())
 
     asyncio.run(database.dispose_db())
     asyncio.run(redis_manager.close())
@@ -123,7 +122,6 @@ def integration_client(tmp_path: Path):
         object.__setattr__(database_config, "DATABASE_URL", original_database_url)
         object.__setattr__(mail_config, "EMAIL_ENABLED", original_email_enabled)
         object.__setattr__(application_config, "LOGIN_ENABLED", original_login_enabled)
-        object.__setattr__(MAIL_SERVICE, "_provider", original_provider)
         asyncio.run(database.dispose_db())
 
 
@@ -137,17 +135,17 @@ def email_enabled_integration_client(tmp_path: Path, monkeypatch):
         published_mail.append((name, payload))
         return "test-mail-task"
 
-    monkeypatch.setattr("app.core.mail.queue.publish_task", capture_publish)
+    monkeypatch.setattr("app.common.celery.task_publisher.publish", capture_publish)
     original_database_url = database_config.DATABASE_URL
     original_email_enabled = mail_config.EMAIL_ENABLED
     original_login_enabled = application_config.LOGIN_ENABLED
-    original_provider = MAIL_SERVICE._provider
     test_db_url = f"sqlite+aiosqlite:///{(tmp_path / 'integration-email-enabled.db').as_posix()}"
 
     object.__setattr__(database_config, "DATABASE_URL", test_db_url)
     object.__setattr__(application_config, "LOGIN_ENABLED", True)
     object.__setattr__(mail_config, "EMAIL_ENABLED", True)
-    object.__setattr__(MAIL_SERVICE, "_provider", NullMailProvider())
+    monkeypatch.setattr("app.common.mail.mail_transport.send", AsyncMock())
+    monkeypatch.setattr("app.common.mail.mail_transport.initialize", AsyncMock())
 
     asyncio.run(database.dispose_db())
     asyncio.run(redis_manager.close())
@@ -164,7 +162,6 @@ def email_enabled_integration_client(tmp_path: Path, monkeypatch):
         object.__setattr__(database_config, "DATABASE_URL", original_database_url)
         object.__setattr__(mail_config, "EMAIL_ENABLED", original_email_enabled)
         object.__setattr__(application_config, "LOGIN_ENABLED", original_login_enabled)
-        object.__setattr__(MAIL_SERVICE, "_provider", original_provider)
         asyncio.run(database.dispose_db())
 
 

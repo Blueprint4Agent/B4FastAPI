@@ -85,7 +85,7 @@ app.core.celery.app:celery_app ...` (replace `...` with `inspect ping` or
 
 ## Authentication mail
 
-The notification adapter calls `core/mail/queue.py` asynchronously. `b4fastapi.mail.send` runs
+The notification queue in `modules/notification/infrastructure/queue.py` publishes via the shared `TaskPublisher`. `b4fastapi.mail.send` runs
 `MailService` in a standalone worker; the API no longer starts a BRPOP consumer.
 EMAIL_ENABLED=false skips both publication and consumption. Existing
 EMAIL_QUEUE_MAX_RETRIES (default 3) and EMAIL_QUEUE_RETRY_DELAY_SECONDS (default 2)
@@ -97,6 +97,10 @@ Every job carries creation/expiry timestamps based on the corresponding token TT
 Expired or malformed messages are archived without SMTP delivery. Tokens remain
 validated by the API; this expiry check is an additional stale-mail guard. Reissuing
 or consuming a token may invalidate a queued link earlier than its TTL.
+
+The worker delegates terminal records to `MailFailureArchive`. The notification
+adapter builds the key and JSON. The synchronous `HashWriter` supplied by
+`common/redis.py` targets the broker database even when the API cache runs in memory.
 
 Terminal failures go to the Redis hash `<CELERY_KEY_PREFIX>mail:failures` in the
 Celery broker, keyed by task ID. Records include original message, trace ID, reason,

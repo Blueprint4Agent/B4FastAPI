@@ -15,8 +15,8 @@ from app.common.config.runtime import (
 )
 from app.common.database import dispose_db, init_db
 from app.common.display import display_options
+from app.common.mail import mail_transport
 from app.common.redis import redis_manager
-from app.core.mail.service import MAIL_SERVICE
 from app.core.object_storage import object_storage_lifespan
 from app.core.observability.integration_health import INTEGRATION_HEALTH
 from app.core.observability.logging import get_logger
@@ -71,7 +71,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             success="Verified" if mail_config.SMTP_VALIDATE_ON_STARTUP else "Configured",
             detail="" if mail_config.SMTP_VALIDATE_ON_STARTUP else "Connection check skipped",
         ):
-            await MAIL_SERVICE.initialize()
+            await mail_transport.initialize()
         record_startup_check(
             "email",
             "disabled"

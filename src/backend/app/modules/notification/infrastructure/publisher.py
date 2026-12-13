@@ -1,13 +1,12 @@
 import logging
 from urllib.parse import urlencode, urljoin
 
-from app.core.mail.queue import MAIL_QUEUE_SERVICE, MailQueueService
-
+from ..domain.mail import MailQueue
 from ..domain.publisher import MailJobPublisher
 
 
 class QueuedMailPublisher(MailJobPublisher):
-    def __init__(self, base_url: str, queue: MailQueueService = MAIL_QUEUE_SERVICE):
+    def __init__(self, base_url: str, queue: MailQueue):
         self._queue = queue
         self._base_url = base_url
 

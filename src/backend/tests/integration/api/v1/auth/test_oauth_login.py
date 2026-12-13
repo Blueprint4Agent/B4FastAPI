@@ -30,7 +30,7 @@ def oauth(monkeypatch):
         monkeypatch.setattr(oauth_config, f"OAUTH_{provider}_CLIENT_SECRET", "secret")
     http, welcome = Mock(), AsyncMock()
     monkeypatch.setattr("app.modules.oauth.infrastructure.provider.urlopen", http)
-    monkeypatch.setattr("app.core.mail.queue.MAIL_QUEUE_SERVICE.enqueue_welcome", welcome)
+    monkeypatch.setattr("app.common.notifications.mail_queue.enqueue_welcome", welcome)
     return http, welcome
 
 

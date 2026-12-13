@@ -6,11 +6,11 @@ from typing import TypeVar, cast
 
 from app.common.access import access_policy, demo_user_token
 from app.common.database import get_engine
+from app.common.mail import mail_transport
 from app.common.oauth import provider_names
 from app.common.redis import cache_connection
 from app.common.storage import storage_connection
 from app.core.error.admin_exception import AdminErrorCode, AdminException
-from app.core.mail.service import MAIL_SERVICE
 from app.core.object_storage import ObjectStorage
 from app.core.observability.health import check_dependencies
 from app.core.observability.integration_health import INTEGRATION_HEALTH
@@ -118,7 +118,7 @@ class AdminService:
             checks, email_check, billing_check, storage_check = await asyncio.gather(
                 check_dependencies(),
                 INTEGRATION_HEALTH.check(
-                    "email", access_policy().email, MAIL_SERVICE.check_connection
+                    "email", access_policy().email, mail_transport.check_connection
                 ),
                 INTEGRATION_HEALTH.check(
                     "billing", billing.enabled, billing_service.check_connection
