@@ -283,7 +283,7 @@ sequenceDiagram
 
 ### Modular auth workflows
 
-For OAuth login, signup, email verification and resend, password login (both transports),
+For API keys, OAuth login, signup, email verification and resend, password login (both transports),
 password change and recovery, account code requests and checks, account deletion, session refresh, logout and account token cleanup, use this
 specialization of the repository boundary. Other paths still follow the existing rules.
 
@@ -319,6 +319,16 @@ specialization of the repository boundary. Other paths still follow the existing
   Invalid tokens retain the bearer 401 response. Missing or inactive users return 404.
   The dependency still handles absent credentials and the existing production bootstrap
   guard. API key, mixed-credential and role policies remain separate.
+- API key creation, listing, status changes, deletion and authentication each use
+  a transactional use case. NewAPIKey.issue applies the prefix and visible length.
+  SecureAPIKeyGenerator supplies the random suffix through APIKeyGenerator.
+  HMACAPIKeyHasher implements APIKeyHasher for issuance and authentication with
+  the existing secret and HMAC-SHA256. Only creation returns the raw value.
+- AuthenticateAPIKey checks expiry and revocation on the atomic usage update.
+  Active owner lookup, password presence and provider reads share that transaction.
+  An unavailable owner rolls back usage. Mixed-credential and role checks still
+  run afterwards. Changes and deletes filter by both key ID and owner ID.
+  Only public UserInfo and APIKeyInfo snapshots cross the use case boundary.
 - The Session token provider implements signing, bearer verification and session ID
   generation. JWT code stays in the Session adapter.
 - RefreshToken authenticates the session, looks up an active user and renews the
@@ -772,7 +782,7 @@ through app.deps and DTO/Enum imports remain valid. No business logic is moved.
 
 ## API Key Notification Failure Policy
 
-After a successful repository commit, API Key create/delete/status operations use
+After a successful transaction commit, API Key create/delete/status operations use
 RealtimeService.publish_user_notification. Redis/OS/timeout delivery failures are
 logged once at WARNING with user/event/error type only and do not change the
 successful HTTP result. Publication is bounded to two seconds. Cancellation and

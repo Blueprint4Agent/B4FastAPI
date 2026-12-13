@@ -11,6 +11,7 @@ from typing import Any, ParamSpec, TypeVar
 from opentelemetry import trace
 from opentelemetry.trace import StatusCode
 
+from app.common.exceptions import DomainError
 from app.core.config.settings import SETTINGS
 from app.core.error.error import ServiceException
 from app.core.observability.logging import get_logger
@@ -57,11 +58,12 @@ def observe_service(
                     raise
                 except Exception as error:
                     outcome = "error"
-                    error_code = (
-                        error.code.error
-                        if isinstance(error, ServiceException)
-                        else "INTERNAL_ERROR"
-                    )
+                    if isinstance(error, ServiceException):
+                        error_code = error.code.error
+                    elif isinstance(error, DomainError):
+                        error_code = error.code
+                    else:
+                        error_code = "INTERNAL_ERROR"
                     span.set_attribute("app.error_code", error_code)
                     span.set_status(StatusCode.ERROR)
                     raise
