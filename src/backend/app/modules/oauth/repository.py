@@ -1,0 +1,6 @@
+from typing import Protocol
+
+
+class OAuthStateRepository(Protocol):
+    async def issue(self, provider: str) -> str: ...
+    async def consume(self, state: str) -> str | None: ...

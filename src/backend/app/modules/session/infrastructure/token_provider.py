@@ -19,7 +19,10 @@ class JwtTokenProvider(TokenProvider):
         return jwt.encode(payload, self._secret, algorithm=self._algorithm)
 
     def issue(self, user_id: int, email: str) -> tuple[str, str]:
-        return self.access_token(str(user_id), email), secrets.token_urlsafe(32)
+        return self.access_token(str(user_id), email), self.refresh_token()
+
+    def refresh_token(self) -> str:
+        return secrets.token_urlsafe(32)
 
     def subject(self, token: str) -> int | None:
         try:

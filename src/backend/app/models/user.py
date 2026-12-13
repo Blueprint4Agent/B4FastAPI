@@ -530,47 +530,6 @@ class UserRepository:
             return None
         return auth_user.as_user_response()
 
-    async def link_auth_identity(self, user_id: int, provider: str, identifier: str) -> bool:
-        async with get_db() as db:
-            auth_identity = AuthIdentity(
-                user_id=user_id,
-                provider=provider,
-                identifier=identifier,
-            )
-            db.add(auth_identity)
-            try:
-                await db.commit()
-            except IntegrityError:
-                await db.rollback()
-                return False
-        return True
-
-    async def update_login_metadata(
-        self,
-        user_id: int,
-        provider: str,
-        identifier: str,
-        login_ip: str | None,
-        user_agent: str | None,
-        login_time: datetime,
-    ) -> None:
-        async with get_db() as db:
-            result = await db.execute(
-                select(AuthIdentity).where(
-                    AuthIdentity.user_id == user_id,
-                    AuthIdentity.provider == provider,
-                    AuthIdentity.identifier == identifier,
-                )
-            )
-            auth_identity = result.scalar_one_or_none()
-            if auth_identity is None:
-                return
-
-            auth_identity.last_login_at = login_time
-            auth_identity.last_login_ip = login_ip
-            auth_identity.last_login_user_agent = user_agent
-            await db.commit()
-
     async def update_user_profile(
         self,
         user_id: int,

@@ -6,6 +6,7 @@ from ..exceptions import (
     InvalidCredentials,
     InvalidRegistration,
     LastAdminRequired,
+    OAuthSignupFailed,
     UserNotFound,
 )
 
@@ -47,3 +48,12 @@ class UserPolicy:
     def require_admin_successor(role: str, other_admin: bool) -> None:
         if role == "admin" and not other_admin:
             raise LastAdminRequired()
+
+    @classmethod
+    def validate_oauth_registration(cls, email: str, name: str) -> None:
+        if (
+            not 1 <= len(name) <= 50
+            or len(email) > 255
+            or not re.fullmatch(cls.EMAIL_PATTERN, email)
+        ):
+            raise OAuthSignupFailed()

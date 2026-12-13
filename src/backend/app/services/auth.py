@@ -1,12 +1,3 @@
-import asyncio
-import json
-import secrets
-from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request as URLRequest, urlopen
-
 from fastapi import Depends, Request
 
 from app.common.database import transactions
@@ -17,9 +8,7 @@ from app.core.error import AuthErrorCode, AuthException
 from app.core.observability.logging import get_logger, mask_email
 from app.core.observability.service import observe_service
 from app.models.oauth import (
-    OAuthIdentityProfile,
     OAuthProvider,
-    OAuthProviderConfig,
     OAuthProviderPublicConfig,
 )
 from app.models.user import (
@@ -55,12 +44,22 @@ from app.modules.notification.infrastructure.publisher import QueuedMailPublishe
 from app.modules.notification.infrastructure.repository import SqlNotificationRepository
 from app.modules.notification.interface import NotificationModule
 from app.modules.notification.module import NotificationModuleImpl
+from app.modules.oauth.exceptions import (
+    IncompleteProfile,
+    InvalidState,
+    TokenExchangeFailed,
+    UnverifiedEmail,
+)
+from app.modules.oauth.infrastructure.provider import HttpOAuthProvider
+from app.modules.oauth.infrastructure.repository import RedisOAuthStateRepository
+from app.modules.oauth.interface import OAuthModule
+from app.modules.oauth.module import OAuthModuleImpl
 from app.modules.profile_photo.interface import ProfilePhotoModule
 from app.modules.session.infrastructure.repository import RedisSessionRepository
 from app.modules.session.infrastructure.token_provider import tokens
 from app.modules.session.interface import SessionModule
 from app.modules.session.module import SessionModuleImpl
-from app.modules.user.exceptions import InvalidRegistration
+from app.modules.user.exceptions import InvalidRegistration, OAuthSignupFailed
 from app.modules.user.infrastructure.repository import SqlUserRepository
 from app.modules.user.interface import UserModule
 from app.modules.user.module import UserModuleImpl
@@ -71,6 +70,7 @@ from app.services.profile_photo import ProfilePhotoService
 from app.usecases import (
     change_password,
     clear_account_tokens,
+    complete_oauth_login,
     delete_account,
     login,
     logout,
@@ -81,6 +81,7 @@ from app.usecases import (
     request_password_reset,
     resend_verification_email,
     reset_password,
+    start_oauth_login,
     verify_account_deletion_code,
     verify_email,
     verify_password_change_code,
@@ -88,6 +89,12 @@ from app.usecases import (
 from app.utils.cookies import get_refresh_cookie_value
 
 logger = get_logger("app.service.auth")
+OAUTH_MESSAGES = {
+    InvalidState: "Invalid OAuth state.",
+    TokenExchangeFailed: "OAuth token exchange failed.",
+    IncompleteProfile: "OAuth profile payload is incomplete.",
+    UnverifiedEmail: "OAuth email is not verified.",
+}
 EMAIL_LANGUAGE_BY_PREFIX = {
     "en": "en",
     "ko": "ko",
@@ -97,6 +104,12 @@ EMAIL_LANGUAGE_BY_PREFIX = {
 class AuthService:
     def __init__(self, photos: ProfilePhotoService = Depends(ProfilePhotoService)):
         self._photos: ProfilePhotoModule = photos
+        self._oauth: OAuthModule = OAuthModuleImpl(
+            RedisOAuthStateRepository(
+                redis_manager.get_client, SETTINGS.OAUTH_STATE_EXPIRE_MINUTES
+            ),
+            HttpOAuthProvider(SETTINGS.get_oauth_provider_configs),
+        )
         self._billing: BillingModule = BillingModuleImpl(
             SqlBillingRepository(transactions.current_session)
         )
@@ -139,38 +152,29 @@ class AuthService:
             logger.debug("Blocked request because login is disabled.")
             raise AuthException(code=AuthErrorCode.LOGIN_DISABLED)
 
-    def get_oauth_provider_configs(self) -> list[OAuthProviderConfig]:
+    def _enabled_oauth_providers(self) -> list[OAuthProvider]:
         self._ensure_login_enabled()
         if not SETTINGS.OAUTH_ENABLED:
             return []
-
-        validation_errors = SETTINGS.get_oauth_validation_errors()
-        if validation_errors:
+        errors = SETTINGS.get_oauth_validation_errors()
+        if errors:
             raise AuthException(
-                code=AuthErrorCode.OAUTH_PROVIDER_CONFIG_INVALID,
-                details={"errors": validation_errors},
+                code=AuthErrorCode.OAUTH_PROVIDER_CONFIG_INVALID, details={"errors": errors}
             )
+        return [OAuthProvider(provider) for provider in SETTINGS.get_oauth_provider_configs()]
 
-        provider_configs = SETTINGS.get_oauth_provider_configs()
-        return [
-            OAuthProviderConfig(
-                provider=OAuthProvider(provider),
-                client_id=config["client_id"],
-                client_secret=config["client_secret"],
-                authorize_url=config["authorize_url"],
-                token_url=config["token_url"],
-                userinfo_url=config["userinfo_url"],
+    def _require_oauth_provider(self, provider: OAuthProvider) -> None:
+        if provider not in self._enabled_oauth_providers():
+            raise AuthException(
+                code=AuthErrorCode.OAUTH_PROVIDER_NOT_ENABLED, details={"provider": provider.value}
             )
-            for provider, config in provider_configs.items()
-        ]
 
     def get_oauth_provider_public_configs(self) -> list[OAuthProviderPublicConfig]:
         return [
             OAuthProviderPublicConfig(
-                provider=config.provider,
-                start_path=f"/api/v1/auth/oauth/{config.provider}/start",
+                provider=provider, start_path=f"/api/v1/auth/oauth/{provider}/start"
             )
-            for config in self.get_oauth_provider_configs()
+            for provider in self._enabled_oauth_providers()
         ]
 
     async def get_admin_user_role_stats(self) -> UserRoleStatsResponse:
@@ -195,58 +199,13 @@ class AuthService:
             is_active=is_active,
         )
 
-    async def create_oauth_state(self, provider: OAuthProvider) -> str:
-        state = secrets.token_urlsafe(32)
-        redis = await redis_manager.get_client()
-        await redis.setex(
-            f"oauth_state:{state}",
-            timedelta(minutes=SETTINGS.OAUTH_STATE_EXPIRE_MINUTES),
-            provider.value,
-        )
-        logger.debug("OAuth state created (provider=%s).", provider.value)
-        return state
-
-    async def consume_oauth_state(self, state: str) -> OAuthProvider | None:
-        redis = await redis_manager.get_client()
-        key = f"oauth_state:{state}"
-        provider_value = await redis.get(key)
-        if provider_value is None:
-            return None
-        await redis.delete(key)
-        try:
-            logger.debug("OAuth state consumed (provider=%s).", provider_value)
-            return OAuthProvider(provider_value)
-        except ValueError:
-            logger.debug("OAuth state consumed with unsupported provider value.")
-            return None
-
     async def build_oauth_authorization_url(
-        self,
-        provider: OAuthProvider,
-        redirect_uri: str,
+        self, provider: OAuthProvider, redirect_uri: str
     ) -> str:
-        provider_config = self._get_oauth_provider_config(provider)
-        state = await self.create_oauth_state(provider)
-
-        if provider == OAuthProvider.GOOGLE:
-            query = {
-                "response_type": "code",
-                "client_id": provider_config.client_id,
-                "redirect_uri": redirect_uri,
-                "scope": "openid email profile",
-                "state": state,
-                "access_type": "online",
-                "prompt": "select_account",
-            }
-        else:
-            query = {
-                "client_id": provider_config.client_id,
-                "redirect_uri": redirect_uri,
-                "scope": "read:user user:email",
-                "state": state,
-            }
-
-        return f"{provider_config.authorize_url}?{urlencode(query)}"
+        self._require_oauth_provider(provider)
+        operation = start_oauth_login.StartOAuthLogin(self._oauth)
+        result = await operation.execute(start_oauth_login.Input(provider.value, redirect_uri))
+        return result.authorization_url
 
     async def oauth_callback_login(
         self,
@@ -256,55 +215,36 @@ class AuthService:
         redirect_uri: str,
         request: Request,
         refresh_session_id: str,
-    ) -> LoginResponse:
-        provider_config = self._get_oauth_provider_config(provider)
-        consumed_provider = await self.consume_oauth_state(state)
-        if consumed_provider is None or consumed_provider != provider:
-            logger.debug(
-                "OAuth callback rejected due to invalid state (provider=%s).", provider.value
+    ) -> str:
+        self._require_oauth_provider(provider)
+        operation = complete_oauth_login.CompleteOAuthLogin(
+            self._oauth, self._identity, self._user, self._inbox, self._session, self._notification
+        )
+        try:
+            result = await transactions.execute(
+                operation,
+                complete_oauth_login.Input(
+                    provider=provider.value,
+                    code=code,
+                    state=state,
+                    redirect_uri=redirect_uri,
+                    session_id=refresh_session_id,
+                    ip=self._get_client_ip(request),
+                    agent=request.headers.get("user-agent"),
+                    language=self._resolve_email_language(request.headers.get("accept-language")),
+                ),
+                integrity_error=OAuthSignupFailed,
             )
+        except DomainError as error:
             raise AuthException(
-                code=AuthErrorCode.INVALID_TOKEN,
-                message="Invalid OAuth state.",
-            )
-
-        access_token = await self._exchange_oauth_code(
-            provider=provider,
-            provider_config=provider_config,
-            code=code,
-            redirect_uri=redirect_uri,
-        )
-        profile = await self._fetch_oauth_profile(provider, provider_config, access_token)
-
-        user = await self._resolve_oauth_user(profile, request.headers.get("accept-language"))
-        user_ip = self._get_client_ip(request)
-        await Users.update_login_metadata(
-            user_id=user.id,
-            provider=provider.value,
-            identifier=profile.provider_user_id,
-            login_ip=user_ip,
-            user_agent=request.headers.get("user-agent"),
-            login_time=datetime.now(UTC),
-        )
+                AuthErrorCode[error.code],
+                message=OAUTH_MESSAGES.get(type(error)),
+                details=error.details,
+            ) from error
         logger.info(
-            "OAuth login succeeded (provider=%s, user_id=%s, email=%s).",
-            provider.value,
-            user.id,
-            mask_email(user.email),
+            "OAuth login succeeded (provider=%s, user_id=%s).", provider.value, result.user_id
         )
-
-        issued_access_token, refresh_token = await self._session.create(
-            user.id,
-            user.email,
-            refresh_session_id,
-            remember=True,
-        )
-        return LoginResponse(
-            access_token=issued_access_token,
-            refresh_token=refresh_token,
-            token_type="bearer",
-            user=user.as_user_response(),
-        )
+        return result.refresh_token
 
     def require_oauth_callback_params(
         self,
@@ -538,207 +478,6 @@ class AuthService:
             token_type="bearer",
         )
         return response, data.session_id, result.remember_me
-
-    def _get_oauth_provider_config(self, provider: OAuthProvider) -> OAuthProviderConfig:
-        provider_configs = {config.provider: config for config in self.get_oauth_provider_configs()}
-        if provider not in provider_configs:
-            raise AuthException(
-                code=AuthErrorCode.OAUTH_PROVIDER_NOT_ENABLED,
-                details={"provider": provider.value},
-            )
-        return provider_configs[provider]
-
-    async def _exchange_oauth_code(
-        self,
-        provider: OAuthProvider,
-        provider_config: OAuthProviderConfig,
-        code: str,
-        redirect_uri: str,
-    ) -> str:
-        data = {
-            "code": code,
-            "client_id": provider_config.client_id,
-            "client_secret": provider_config.client_secret,
-            "redirect_uri": redirect_uri,
-        }
-        if provider == OAuthProvider.GOOGLE:
-            data["grant_type"] = "authorization_code"
-
-        body = urlencode(data).encode("utf-8")
-        headers = {
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Accept": "application/json",
-        }
-        payload = await self._http_request_json(
-            method="POST",
-            url=provider_config.token_url,
-            headers=headers,
-            body=body,
-        )
-        token = payload.get("access_token")
-        if not isinstance(token, str) or not token:
-            raise AuthException(
-                code=AuthErrorCode.INVALID_TOKEN,
-                message="OAuth token exchange failed.",
-            )
-        return token
-
-    async def _fetch_oauth_profile(
-        self,
-        provider: OAuthProvider,
-        provider_config: OAuthProviderConfig,
-        access_token: str,
-    ) -> OAuthIdentityProfile:
-        headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
-        payload = await self._http_request_json(
-            method="GET",
-            url=provider_config.userinfo_url,
-            headers=headers,
-        )
-
-        if provider == OAuthProvider.GOOGLE:
-            provider_user_id = str(payload.get("sub", "")).strip()
-            email = str(payload.get("email", "")).strip().lower()
-            name = str(payload.get("name", "")).strip() or email
-            email_verified = bool(payload.get("email_verified", False))
-        else:
-            provider_user_id = str(payload.get("id", "")).strip()
-            email = str(payload.get("email", "")).strip().lower()
-            name = str(payload.get("name", "")).strip() or str(payload.get("login", "")).strip()
-            verified_email, email_verified = await self._fetch_github_primary_email(
-                provider_config,
-                access_token,
-            )
-            if verified_email:
-                email = verified_email
-
-        if not provider_user_id or not email:
-            raise AuthException(
-                code=AuthErrorCode.INVALID_TOKEN,
-                message="OAuth profile payload is incomplete.",
-            )
-
-        return OAuthIdentityProfile(
-            provider=provider,
-            provider_user_id=provider_user_id,
-            email=email,
-            name=name or email,
-            email_verified=email_verified,
-        )
-
-    async def _fetch_github_primary_email(
-        self,
-        provider_config: OAuthProviderConfig,
-        access_token: str,
-    ) -> tuple[str, bool]:
-        emails_url = provider_config.userinfo_url.rstrip("/") + "/emails"
-        headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
-        payload = await self._http_request_json(method="GET", url=emails_url, headers=headers)
-        if not isinstance(payload, list):
-            return "", False
-        for item in payload:
-            if not isinstance(item, Mapping):
-                continue
-            if item.get("primary") and item.get("verified") and item.get("email"):
-                return str(item["email"]).strip().lower(), True
-        for item in payload:
-            if isinstance(item, Mapping) and item.get("verified") and item.get("email"):
-                return str(item["email"]).strip().lower(), True
-        return "", False
-
-    async def _resolve_oauth_user(
-        self, profile: OAuthIdentityProfile, preferred_language: str | None = None
-    ):
-        if not profile.email_verified:
-            logger.debug(
-                "OAuth profile rejected: unverified email (provider=%s).", profile.provider.value
-            )
-            raise AuthException(
-                code=AuthErrorCode.INVALID_TOKEN,
-                message="OAuth email is not verified.",
-            )
-
-        auth_user = await Users.get_auth_user_by_identity(
-            provider=profile.provider.value,
-            identifier=profile.provider_user_id,
-        )
-        if auth_user is not None:
-            logger.debug("OAuth identity matched existing user (user_id=%s).", auth_user.id)
-            return auth_user
-
-        existing_user = await Users.get_user_response_by_email(profile.email)
-        if existing_user is not None:
-            linked = await Users.link_auth_identity(
-                user_id=existing_user.id,
-                provider=profile.provider.value,
-                identifier=profile.provider_user_id,
-            )
-            if not linked:
-                logger.debug(
-                    "OAuth identity conflict (provider=%s, email=%s).",
-                    profile.provider.value,
-                    mask_email(profile.email),
-                )
-                raise AuthException(
-                    code=AuthErrorCode.OAUTH_IDENTITY_CONFLICT,
-                )
-            linked_user = await Users.get_auth_user_by_id(existing_user.id)
-            if linked_user is None:
-                raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
-            logger.info(
-                "OAuth identity linked to existing user (provider=%s, user_id=%s).",
-                profile.provider.value,
-                existing_user.id,
-            )
-            return linked_user
-
-        await Users.create_oauth_user(
-            email=profile.email,
-            name=profile.name,
-            provider=profile.provider.value,
-            identifier=profile.provider_user_id,
-            is_verified=profile.email_verified,
-        )
-
-        created_user = await Users.get_auth_user_by_identity(
-            provider=profile.provider.value,
-            identifier=profile.provider_user_id,
-        )
-        if created_user is None:
-            raise AuthException(code=AuthErrorCode.OAUTH_SIGNUP_FAILED)
-        logger.info(
-            "OAuth user created (provider=%s, user_id=%s).", profile.provider.value, created_user.id
-        )
-        await self._notification.welcome(
-            created_user.email, created_user.name, self._resolve_email_language(preferred_language)
-        )
-        return created_user
-
-    async def _http_request_json(
-        self,
-        method: str,
-        url: str,
-        headers: dict[str, str] | None = None,
-        body: bytes | None = None,
-    ):
-        def _do_request():
-            request = URLRequest(url=url, data=body, method=method)
-            for key, value in (headers or {}).items():
-                request.add_header(key, value)
-            with urlopen(request, timeout=10) as response:
-                return response.read().decode("utf-8")
-
-        try:
-            raw = await asyncio.to_thread(_do_request)
-            payload = json.loads(raw)
-        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, ValueError) as error:
-            logger.debug("OAuth provider request failed (method=%s, url=%s).", method, url)
-            raise AuthException(
-                code=AuthErrorCode.OAUTH_PROVIDER_REQUEST_FAILED,
-                message="OAuth provider request failed.",
-            ) from error
-
-        return payload
 
     def _get_client_ip(self, request: Request) -> str:
         client_ip = request.client.host if request.client else "unknown"

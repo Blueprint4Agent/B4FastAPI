@@ -10,12 +10,23 @@ class IdentityModuleImpl(IdentityModule):
         await self._repository.register_email(user_id, email)
 
     async def resolve_email(self, email: str) -> int | None:
-        return await self._repository.resolve_email(email)
+        return await self._repository.resolve("email", email)
 
     async def record_login(
         self, user_id: int, email: str, ip: str, agent: str | None
     ) -> tuple[str, ...]:
-        providers = await self._repository.record_login(user_id, email, ip, agent)
+        await self._repository.record_login(user_id, "email", email, ip, agent)
+        providers = await self._repository.providers(user_id)
         return tuple(
             sorted({p.strip().lower() for p in providers if p and p.strip().lower() != "email"})
         )
+
+    async def resolve_oauth(self, provider: str, identifier: str) -> int | None:
+        return await self._repository.resolve(provider, identifier)
+
+    async def record_oauth_login(
+        self, user_id: int, provider: str, identifier: str, ip: str, agent: str | None
+    ) -> None:
+        recorded = await self._repository.record_login(user_id, provider, identifier, ip, agent)
+        if not recorded:
+            await self._repository.link(user_id, provider, identifier, ip, agent)

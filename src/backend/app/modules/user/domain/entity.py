@@ -47,3 +47,16 @@ class Registration:
 
     def __post_init__(self) -> None:
         UserPolicy.validate_registration(self.email, self.name)
+
+
+@dataclass(frozen=True, slots=True)
+class OAuthRegistration:
+    email: str
+    name: str
+
+    @property
+    def verified(self) -> bool:
+        return True
+
+    def __post_init__(self) -> None:
+        UserPolicy.validate_oauth_registration(self.email, self.name)
