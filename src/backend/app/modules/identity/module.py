@@ -16,6 +16,9 @@ class IdentityModuleImpl(IdentityModule):
         self, user_id: int, email: str, ip: str, agent: str | None
     ) -> tuple[str, ...]:
         await self._repository.record_login(user_id, "email", email, ip, agent)
+        return await self.connected_providers(user_id)
+
+    async def connected_providers(self, user_id: int) -> tuple[str, ...]:
         providers = await self._repository.providers(user_id)
         return tuple(
             sorted({p.strip().lower() for p in providers if p and p.strip().lower() != "email"})

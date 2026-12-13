@@ -5,12 +5,13 @@ from app.common.exceptions import DomainError
 from app.core.error import AuthErrorCode, AuthException, ServiceException, service_exception_to_http
 from app.core.observability.error_logging import exception_log_level
 from app.core.observability.logging import get_logger
-from app.modules.session.exceptions import MissingRefreshCredentials
+from app.modules.session.exceptions import InvalidAccessToken, MissingRefreshCredentials
 from app.modules.verification.exceptions import InvalidEmailLink, InvalidResetLink
 
 logger = get_logger("app.main")
 
 MESSAGES = {
+    InvalidAccessToken: "Invalid bearer token.",
     MissingRefreshCredentials: "Refresh token, session_id, and user_id are required.",
     InvalidEmailLink: "Invalid or expired email verification token.",
     InvalidResetLink: "Invalid or expired password reset token.",

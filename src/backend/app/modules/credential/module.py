@@ -51,3 +51,6 @@ class CredentialModuleImpl(CredentialModule):
         digest = await self._hasher.hash(new.value)
         if not await self._repository.replace(current, digest):
             raise MissingCredential()
+
+    async def has_password(self, user_id: int) -> bool:
+        return await self._repository.has_password(user_id)

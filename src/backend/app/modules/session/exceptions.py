@@ -11,3 +11,7 @@ class InvalidCsrf(DomainError):
 
 class MissingRefreshCredentials(InvalidSession):
     pass
+
+
+class InvalidAccessToken(InvalidSession):
+    pass
