@@ -3,12 +3,16 @@ from typing import Annotated
 from fastapi import Depends, Request
 from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
 
-from app.core.config.settings import SETTINGS
 from app.core.error import AuthErrorCode, AuthException
 from app.core.object_storage import ObjectStorage
-from app.models.user import UserResponse, Users
+from app.models.user import UserResponse
 from app.services.api_key import APIKeyService
-from app.services.authentication import authenticate_user, authorize_user, verify_credential_owners
+from app.services.authentication import (
+    authenticate_user,
+    authorize_account,
+    authorize_user,
+    verify_credential_owners,
+)
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", auto_error=False)
 api_key_security = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -21,7 +25,7 @@ async def get_current_token_user(
         return None
 
     token_user = await authenticate_user(token_auth)
-    await reject_production_bootstrap(token_user)
+    await authorize_account(token_user.id)
     return token_user
 
 
@@ -56,13 +60,8 @@ async def get_current_user(
 
     user = token_user or api_key_user
     if api_key_user is not None:
-        await reject_production_bootstrap(api_key_user)
+        await authorize_account(api_key_user.id)
     return user
-
-
-async def reject_production_bootstrap(user: UserResponse) -> None:
-    if SETTINGS.APP_MODE == "production" and await Users.has_bootstrap_identity(user.id):
-        raise AuthException(code=AuthErrorCode.INSUFFICIENT_ROLE)
 
 
 async def get_current_admin_user(

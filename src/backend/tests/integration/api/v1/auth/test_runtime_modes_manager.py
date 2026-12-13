@@ -65,8 +65,10 @@ def test_bootstrap_is_dedicated_and_blocked_in_production(integration_client, mo
     # Production public config cannot expose a development identity/token.
     monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
     monkeypatch.setattr(SETTINGS, "APP_MODE", "production")
-    assert integration_client.get("/api/v1/auth/me", headers=headers).status_code == 403
-    assert integration_client.get("/api/v1/auth/me", headers=key_headers).status_code == 403
+    for credentials in (headers, key_headers, {**headers, **key_headers}):
+        denied = integration_client.get("/api/v1/auth/me", headers=credentials)
+        assert denied.status_code == 403
+        assert denied.json()["detail"]["error"] == "INSUFFICIENT_ROLE"
     config = integration_client.get("/config").json()
     assert config["app_mode"] == "production"
     assert config["bootstrap_user"] is None
@@ -184,3 +186,56 @@ def test_config_reads_updated_bootstrap_shortcuts(integration_client, monkeypatc
     # Then: config recovery returns the persisted settings.
     assert response.status_code == 200
     assert integration_client.get("/config").json()["bootstrap_user"]["keyboard_shortcuts"] == keys
+
+
+@pytest.mark.primary_data
+def test_production_checks_bearer_before_key_owner_and_key_after_match(
+    integration_client, monkeypatch
+):
+    """A bootstrap bearer is blocked first, while a conflicting key fails owner matching first."""
+    # Given: a regular account and a dedicated development account each have a token and a key.
+    client = integration_client
+    monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
+    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
+    assert client.post("/api/v1/auth/signup", json=build_signup_payload()).status_code == 200
+    login = client.post("/api/v1/auth/login", json=build_login_payload()).json()
+    regular = {"Authorization": f"Bearer {login['access_token']}"}
+    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
+    monkeypatch.setattr(SETTINGS, "BOOTSTRAP_USER_EMAIL", "local-only@example.com")
+    user = asyncio.run(BootstrapService().initialize())
+    token = tokens.access_token(subject=str(user.id), email=user.email)
+    bootstrap = {"Authorization": f"Bearer {token}"}
+
+    def issue_key(headers):
+        issued = client.post("/api/v1/api-keys", headers=headers, json={"name": "production-test"})
+        assert issued.status_code == 200
+        return {"X-API-Key": issued.json()["api_key"]}
+
+    regular_key = issue_key(regular)
+    bootstrap_key = issue_key(bootstrap)
+    # When: the same credentials are presented in production.
+    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
+    monkeypatch.setattr(SETTINGS, "APP_MODE", "production")
+    # Then: only the bootstrap identity is restricted and error precedence stays stable.
+    for headers in (regular, regular_key, {**regular, **regular_key}):
+        assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
+    for headers, code in (
+        ({**bootstrap, **regular_key}, "INSUFFICIENT_ROLE"),
+        ({**regular, **bootstrap_key}, "API_KEY_USER_MISMATCH"),
+    ):
+        denied = client.get("/api/v1/auth/me", headers=headers)
+        assert denied.status_code == 403
+        assert denied.json()["detail"]["error"] == code
+
+
+def test_development_account_access_skips_database(monkeypatch):
+    """Development skips the entire bootstrap lookup transaction."""
+    from unittest.mock import AsyncMock
+
+    from app.services import authentication
+
+    monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
+    execute = AsyncMock()
+    monkeypatch.setattr(authentication.transactions, "execute", execute)
+    asyncio.run(authentication.authorize_account(user_id=17))
+    execute.assert_not_called()

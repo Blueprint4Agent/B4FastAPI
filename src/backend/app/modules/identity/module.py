@@ -33,3 +33,6 @@ class IdentityModuleImpl(IdentityModule):
         recorded = await self._repository.record_login(user_id, provider, identifier, ip, agent)
         if not recorded:
             await self._repository.link(user_id, provider, identifier, ip, agent)
+
+    async def is_bootstrap(self, user_id: int) -> bool:
+        return await self._repository.has_provider(user_id, "bootstrap")

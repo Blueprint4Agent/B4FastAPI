@@ -474,15 +474,6 @@ class UserRepository:
             password_hash=user.credential.password_hash if user.credential else None,
         )
 
-    async def has_bootstrap_identity(self, user_id: int) -> bool:
-        async with get_db() as db:
-            identity_id = await db.scalar(
-                select(AuthIdentity.id)
-                .where(AuthIdentity.user_id == user_id, AuthIdentity.provider == "bootstrap")
-                .limit(1)
-            )
-            return identity_id is not None
-
     async def get_auth_user_by_email(self, email: str) -> AuthUserDTO | None:
         return await self.get_auth_user_by_identity(provider="email", identifier=email)
 

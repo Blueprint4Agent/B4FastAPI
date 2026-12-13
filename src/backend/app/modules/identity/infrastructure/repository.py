@@ -56,3 +56,7 @@ class SqlIdentityRepository(IdentityRepository):
             await self._db.flush([row])
         except IntegrityError as error:
             raise IdentityConflict() from error
+
+    async def has_provider(self, user_id: int, provider: str) -> bool:
+        identity = select(Row.id).where(Row.user_id == user_id, Row.provider == provider)
+        return bool(await self._db.scalar(select(identity.exists())))
