@@ -64,6 +64,25 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
 
 
 class ModuleBoundaryTests(unittest.TestCase):
+    def test_configuration_boundaries(self):
+        for path, source, expected in (
+            ("services/auth.py", "from app.common.config.runtime import session_config", 1),
+            ("routers/auth.py", "from app.common import config", 1),
+            ("models/user.py", "from app.infrastructure.mail.config import MailConfig", 1),
+            ("modules/user/domain/entity.py", "import os as env\nname = env.environ['NAME']", 1),
+            ("usecases/login.py", "from os import getenv as read\nlimit = read('LIMIT')", 1),
+            ("modules/session/infrastructure/token.py", "import os\nkey = os.getenv('KEY')", 1),
+            ("infrastructure/mail/config.py", "import os\nhost = os.getenv('HOST')", 0),
+            ("services/login.py", "from app.common.access import access_policy", 0),
+        ):
+            with self.subTest(path=path), TemporaryDirectory() as directory:
+                root = Path(directory)
+                app = root / "src/backend/app"
+                (app / path).parent.mkdir(parents=True)
+                (app / path).write_text(source)
+                with patch.object(checker, "ROOT", root), patch.object(checker, "APP", app), redirect_stderr(StringIO()), redirect_stdout(StringIO()):
+                    self.assertEqual(checker.main(), expected)
+
     def test_resource_boundaries(self):
         for path, source in [
             ("infrastructure/database/session.py", "from app.models.user import User"),

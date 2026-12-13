@@ -6,7 +6,7 @@ from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import Resource
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import application_config, telemetry_config
 from app.core.observability.logging import RequestContextFilter
 
 _LOG_HANDLER: LoggingHandler | None = None
@@ -15,24 +15,24 @@ _LOG_HANDLER: LoggingHandler | None = None
 def setup_log_export() -> None:
     """Bridge application/Uvicorn logs to OTLP; SDK shutdown flushes at process exit."""
     global _LOG_HANDLER
-    if not SETTINGS.LOGS_ENABLED or _LOG_HANDLER is not None:
+    if not telemetry_config.LOGS_ENABLED or _LOG_HANDLER is not None:
         return
 
     provider = LoggerProvider(
         resource=Resource.create(
             {
-                "service.name": SETTINGS.OTEL_SERVICE_NAME,
+                "service.name": telemetry_config.OTEL_SERVICE_NAME,
                 "service.version": "0.1.0",
-                "deployment.environment": SETTINGS.APP_ENV,
+                "deployment.environment": application_config.APP_ENV,
             }
         ),
     )
     provider.add_log_record_processor(
         BatchLogRecordProcessor(
             OTLPLogExporter(
-                endpoint=SETTINGS.OTEL_EXPORTER_OTLP_ENDPOINT,
-                insecure=SETTINGS.OTEL_EXPORTER_OTLP_INSECURE,
-                timeout=SETTINGS.OTEL_EXPORTER_OTLP_TIMEOUT_SECONDS,
+                endpoint=telemetry_config.OTEL_EXPORTER_OTLP_ENDPOINT,
+                insecure=telemetry_config.OTEL_EXPORTER_OTLP_INSECURE,
+                timeout=telemetry_config.OTEL_EXPORTER_OTLP_TIMEOUT_SECONDS,
             )
         )
     )

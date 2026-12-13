@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
+from app.common.config.runtime import application_config, database_config
 from app.common.database import get_db
-from app.core.config.settings import SETTINGS
 from app.manage_user_role import change_role, main
 from app.models.user import User, UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
@@ -70,7 +70,7 @@ def test_role_change_rejects_missing_and_inactive_accounts(integration_client):
 def test_role_change_rejects_disabled_login(monkeypatch):
     """Scenario: bootstrap mode does not accept ordinary role changes."""
     # Given/When/Then: disabled login is rejected before database access.
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     with pytest.raises(ValueError, match="LOGIN_ENABLED=true"):
         asyncio.run(change_role("demo@example.com", UserRole.USER))
 
@@ -102,7 +102,7 @@ def test_role_module_runs_in_fresh_process(integration_client, role):
     env = {
         **os.environ,
         "DB_DRIVER": "sqlite+aiosqlite",
-        "DB_NAME": make_url(SETTINGS.DATABASE_URL).database,
+        "DB_NAME": make_url(database_config.DATABASE_URL).database,
         "APP_MODE": "development",
         "LOGIN_ENABLED": "true",
         "EMAIL_ENABLED": "false",

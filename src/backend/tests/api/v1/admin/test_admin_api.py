@@ -4,7 +4,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.core.config import SETTINGS
+from app.common.config.runtime import (
+    application_config,
+    billing_config,
+    oauth_config,
+    redis_config,
+    storage_config,
+)
 from app.core.observability import health
 from app.deps import get_current_user
 from app.main import register_exception_handlers
@@ -93,11 +99,11 @@ def test_dependency_timeout_and_failure_are_isolated(monkeypatch):
 def test_environment_effective_flags(monkeypatch):
     """Scenario: effective feature modes do not leak provider credentials."""
     # Given: development with login and payment disabled.
-    monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
-    monkeypatch.setattr(SETTINGS, "OAUTH_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "STRIPE_ENABLED", False)
-    monkeypatch.setattr(SETTINGS, "STRIPE_SECRET_KEY", "private-value-never-expose")
+    monkeypatch.setattr(application_config, "APP_MODE", "development")
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
+    monkeypatch.setattr(oauth_config, "OAUTH_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
+    monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "private-value-never-expose")
 
     async def healthy():
         return {
@@ -165,9 +171,9 @@ def test_database_address_excludes_credentials_and_options(monkeypatch):
         ),
     )
     monkeypatch.setattr("app.services.admin.get_engine", lambda: engine)
-    monkeypatch.setattr(SETTINGS, "REDIS_IN_MEMORY", False)
+    monkeypatch.setattr(redis_config, "REDIS_IN_MEMORY", False)
     monkeypatch.setattr(
-        SETTINGS, "REDIS_URL", "redis://private-user:private-password@cache.internal:6380/2"
+        redis_config, "REDIS_URL", "redis://private-user:private-password@cache.internal:6380/2"
     )
 
     async def healthy():
@@ -209,10 +215,10 @@ def test_storage_metadata_allowlist_and_cached_probe(
     """Only safe connection metadata leaves the admin service; repeated reads share a probe."""
     from unittest.mock import AsyncMock
 
-    monkeypatch.setattr(SETTINGS, "OBJECT_STORAGE_PROVIDER", provider)
-    monkeypatch.setattr(SETTINGS, "OBJECT_STORAGE_S3_ENDPOINT_URL", endpoint)
-    monkeypatch.setattr(SETTINGS, "OBJECT_STORAGE_S3_BUCKET", "private-bucket")
-    monkeypatch.setattr(SETTINGS, "OBJECT_STORAGE_S3_ACCESS_KEY_ID", "private-access-key")
+    monkeypatch.setattr(storage_config, "OBJECT_STORAGE_PROVIDER", provider)
+    monkeypatch.setattr(storage_config, "OBJECT_STORAGE_S3_ENDPOINT_URL", endpoint)
+    monkeypatch.setattr(storage_config, "OBJECT_STORAGE_S3_BUCKET", "private-bucket")
+    monkeypatch.setattr(storage_config, "OBJECT_STORAGE_S3_ACCESS_KEY_ID", "private-access-key")
     storage = AsyncMock()
 
     async def run():

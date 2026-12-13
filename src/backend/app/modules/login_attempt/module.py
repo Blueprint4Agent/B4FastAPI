@@ -7,9 +7,9 @@ from .repository import LoginAttemptRepository
 
 
 class LoginAttemptModuleImpl(LoginAttemptModule):
-    def __init__(self, repository: LoginAttemptRepository, limit: int):
+    def __init__(self, repository: LoginAttemptRepository, policy: LoginAttemptPolicy):
         self._repository = repository
-        self._policy = LoginAttemptPolicy(limit)
+        self._policy = policy
 
     async def _ensure_allowed(self, ip: str, count: int) -> int:
         remaining = self._policy.remaining(count)

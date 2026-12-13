@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
+from app.common.config.runtime import application_config
 from app.common.database import get_db
-from app.core.config import SETTINGS
 from app.models.user import User
 from app.services.admin import AdminDemoSnapshots, AdminService
 from tests.fixtures.payload_data import build_signup_payload
@@ -17,7 +17,7 @@ pytestmark = pytest.mark.primary_data
 def test_public_demo_masks_identity_and_searches_only_aliases(integration_client, monkeypatch):
     """Scenario: public demo uses real counts without disclosing or searching private identity."""
     # Given: an enabled demo and real accounts with private names and email addresses.
-    monkeypatch.setattr(SETTINGS, "DEMO_ENABLED", True)
+    monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
     client = integration_client
     assert client.get("/config").json()["demo_enabled"] is True
     for email in ("private-one@example.com", "private-two@example.com"):
@@ -63,7 +63,7 @@ def test_public_demo_masks_identity_and_searches_only_aliases(integration_client
     # Then: private endpoints remain protected; turning the flag off closes even warm snapshots.
     assert client.get("/api/v1/admin/status").status_code == 401
     assert client.get("/api/v1/auth/admin/users").status_code == 401
-    monkeypatch.setattr(SETTINGS, "DEMO_ENABLED", False)
+    monkeypatch.setattr(application_config, "DEMO_ENABLED", False)
     assert client.get(endpoint).status_code == 404
     assert client.get("/api/v1/admin/demo/status").status_code == 404
     assert client.get("/config").json()["demo_enabled"] is False
@@ -74,7 +74,7 @@ def test_demo_server_status_redacts_hosts_without_mutating_admin(monkeypatch):
     # Given: real admin service output from mocked dependency probes.
     from app.core.observability.health import DependencyCheck
 
-    monkeypatch.setattr(SETTINGS, "DEMO_ENABLED", True)
+    monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
     monkeypatch.setattr("app.services.admin.DEMO_SNAPSHOTS", AdminDemoSnapshots())
     monkeypatch.setattr(
         "app.services.admin.check_dependencies",
@@ -112,7 +112,7 @@ def test_demo_status_is_public_but_off_switch_precedes_probe(integration_client,
     # Given: the real status projection with safely replaced dependency probes.
     from app.core.observability.health import DependencyCheck
 
-    monkeypatch.setattr(SETTINGS, "DEMO_ENABLED", True)
+    monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
     monkeypatch.setattr(
         "app.services.admin.check_dependencies",
         AsyncMock(
@@ -131,7 +131,7 @@ def test_demo_status_is_public_but_off_switch_precedes_probe(integration_client,
         row["host"] is None and row["port"] is None for row in response.json()["connections"]
     )
     assert integration_client.get("/api/v1/admin/status").status_code == 401
-    monkeypatch.setattr(SETTINGS, "DEMO_ENABLED", False)
+    monkeypatch.setattr(application_config, "DEMO_ENABLED", False)
     assert integration_client.get("/api/v1/admin/demo/status").status_code == 404
 
 

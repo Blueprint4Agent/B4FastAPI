@@ -9,9 +9,8 @@ from pydantic import BaseModel
 from starlette._utils import get_route_path
 
 from app.bootstrap.lifespan import lifespan
-from app.core.config.base_path import PrefixPathMiddleware, validate_frontend_path
-from app.core.config.frontend import RuntimeStaticFiles
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import application_config
+from app.common.display import display_options
 from app.core.observability.health import HealthCheckResult, ReadinessResponse, get_readiness
 from app.core.observability.log_export import setup_log_export
 from app.core.observability.logging import configure_request_context_logging, get_logger
@@ -30,6 +29,7 @@ from app.core.observability.tracing import setup_tracing
 from app.core.openapi import register_openapi_contracts
 from app.models.user import UserResponse
 from app.routers.exception_handlers import register_exception_handlers
+from app.routers.frontend import PrefixPathMiddleware, RuntimeStaticFiles, validate_frontend_path
 from app.routers.v1 import admin, api_key, auth, billing, billing_webhook, events, inbox, inquiry
 from app.services.bootstrap import BootstrapService
 
@@ -53,7 +53,7 @@ class AppConfigResponse(BaseModel):
 
 def create_app() -> FastAPI:
     static_dist_dir = (Path(__file__).resolve().parent / "static" / "dist").resolve()
-    log_level_name = SETTINGS.LOG_LEVEL.upper()
+    log_level_name = application_config.LOG_LEVEL.upper()
     log_level_value = logging.getLevelName(log_level_name)
     if not isinstance(log_level_value, int):
         log_level_name = "INFO"
@@ -63,27 +63,27 @@ def create_app() -> FastAPI:
     logging.getLogger("uvicorn.access").setLevel(log_level_value)
     logging.getLogger("uvicorn").setLevel(log_level_value)
     configure_request_context_logging()
-    configure_startup_console(SETTINGS)
+    configure_startup_console(display_options())
     setup_log_export()
 
-    validate_frontend_path(static_dist_dir, SETTINGS.APP_BASE_PATH)
+    validate_frontend_path(static_dist_dir, application_config.APP_BASE_PATH)
     app = FastAPI(
-        root_path=SETTINGS.APP_BASE_PATH,
-        title=SETTINGS.APP_NAME,
+        root_path=application_config.APP_BASE_PATH,
+        title=application_config.APP_NAME,
         version="0.1.0",
         lifespan=lifespan,
-        docs_url="/docs" if SETTINGS.SWAGGER_ENABLED else None,
-        redoc_url="/redoc" if SETTINGS.SWAGGER_ENABLED else None,
-        openapi_url="/openapi.json" if SETTINGS.SWAGGER_ENABLED else None,
+        docs_url="/docs" if application_config.SWAGGER_ENABLED else None,
+        redoc_url="/redoc" if application_config.SWAGGER_ENABLED else None,
+        openapi_url="/openapi.json" if application_config.SWAGGER_ENABLED else None,
     )
 
     logger.info("App log level set to %s.", log_level_name)
 
     app.state.bootstrap_user = None
-    app.add_middleware(PrefixPathMiddleware, base_path=SETTINGS.APP_BASE_PATH)
+    app.add_middleware(PrefixPathMiddleware, base_path=application_config.APP_BASE_PATH)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=SETTINGS.cors_origin_list,
+        allow_origins=application_config.cors_origin_list,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -155,7 +155,7 @@ def create_app() -> FastAPI:
 
     if static_dist_dir.exists():
         frontend = RuntimeStaticFiles(
-            static_dist_dir, SETTINGS.APP_BASE_PATH, SETTINGS.APP_BASE_URL
+            static_dist_dir, application_config.APP_BASE_PATH, application_config.APP_BASE_URL
         )
         app.mount("/", frontend, name="frontend")
 

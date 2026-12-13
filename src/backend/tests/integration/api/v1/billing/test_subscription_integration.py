@@ -9,8 +9,8 @@ import pytest
 import stripe
 from sqlalchemy import update
 
+from app.common.config.runtime import billing_config
 from app.common.database import get_db
-from app.core.config.settings import SETTINGS
 from app.models.billing import BillingCheckout, BillingCheckouts
 from app.services.billing import BillingService
 from tests.fixtures.account import request_delete_code
@@ -65,7 +65,7 @@ def provider(monkeypatch):
             for currency in ("krw", "usd")
         },
     }.items():
-        monkeypatch.setattr(SETTINGS, key, value)
+        monkeypatch.setattr(billing_config, key, value)
     client = provider_stub()
     client.v1.prices = SimpleNamespace(retrieve_async=AsyncMock(side_effect=recurring_price))
     client.v1.subscriptions = SimpleNamespace(

@@ -8,15 +8,16 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.core.config.settings import SETTINGS, Settings
+from app.common.config.application import ApplicationConfig
+from app.common.config.runtime import application_config
 from app.main import create_app
 
 
 @pytest.mark.parametrize("layout", ["sidebar", "topnav", "focused"])
 def test_config_exposes_deployment_layout(monkeypatch, layout):
     # Given: a deployment chooses its layout without changing static assets.
-    monkeypatch.setattr(SETTINGS, "APP_LAYOUT", layout)
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
+    monkeypatch.setattr(application_config, "APP_LAYOUT", layout)
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
     # When: the existing public configuration endpoint is read.
     response = TestClient(create_app()).get("/config")
     # Then: clients receive the current choice without cache reuse.
@@ -27,7 +28,7 @@ def test_config_exposes_deployment_layout(monkeypatch, layout):
 
 def test_layout_rejects_unknown_value():
     with pytest.raises(ValidationError, match="APP_LAYOUT"):
-        Settings(APP_LAYOUT="navbar")
+        ApplicationConfig(APP_LAYOUT="navbar")
 
 
 @pytest.mark.parametrize("layout", ["topnav", "focused", "invalid"])
@@ -37,7 +38,7 @@ def test_layout_reads_and_validates_process_environment(layout):
         [
             sys.executable,
             "-c",
-            "from app.core.config.settings import SETTINGS; print(SETTINGS.APP_LAYOUT)",
+            "from app.common.config.runtime import application_config; print(application_config.APP_LAYOUT)",
         ],
         env={**os.environ, "APP_LAYOUT": layout},
         capture_output=True,

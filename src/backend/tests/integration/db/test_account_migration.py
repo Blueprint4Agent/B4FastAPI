@@ -3,7 +3,7 @@ import sqlite3
 import pytest
 
 from alembic import command
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import database_config
 from app.infrastructure.database.migrations import _build_alembic_config
 
 
@@ -13,7 +13,7 @@ def test_user_id_migration_preserves_related_data_and_prevents_reuse(tmp_path, m
     # Given: an existing schema with a user and their password record.
     path = tmp_path / "migration.db"
     url = f"sqlite+aiosqlite:///{path}"
-    monkeypatch.setattr(SETTINGS, "DATABASE_URL", url)
+    monkeypatch.setattr(database_config, "DATABASE_URL", url)
     config = _build_alembic_config(url)
     command.upgrade(config, "0006_api_keys_usage_and_expiry")
     with sqlite3.connect(path) as db:
@@ -45,7 +45,7 @@ def test_manager_migration_preserves_users_and_downgrades_safely(tmp_path, monke
     """Populated role data survives upgrade; old releases receive supported roles."""
     path = tmp_path / "roles.db"
     url = f"sqlite+aiosqlite:///{path}"
-    monkeypatch.setattr(SETTINGS, "DATABASE_URL", url)
+    monkeypatch.setattr(database_config, "DATABASE_URL", url)
     config = _build_alembic_config(url)
     command.upgrade(config, "0009_billing_checkouts")
     with sqlite3.connect(path) as db:
@@ -83,7 +83,7 @@ def test_photo_migration_preserves_legacy_and_clears_managed_urls_on_downgrade(
     # Given: a database on the pre-photo revision with an existing external image.
     path = tmp_path / "photo-migration.db"
     url = f"sqlite+aiosqlite:///{path}"
-    monkeypatch.setattr(SETTINGS, "DATABASE_URL", url)
+    monkeypatch.setattr(database_config, "DATABASE_URL", url)
     config = _build_alembic_config(url)
     command.upgrade(config, "0014_keyboard_shortcuts")
     with sqlite3.connect(path) as db:

@@ -1,11 +1,12 @@
-from urllib.parse import urlencode, urljoin
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 
 from app.common.exceptions import DomainError
-from app.core.config.settings import SETTINGS
+from app.common.oauth import callback_destination
+from app.common.session import tokens
 from app.core.error import AuthErrorCode, AuthException, auth_error_responses
 from app.core.error.response_contracts import current_user_error_responses
 from app.core.observability.logging import get_logger
@@ -35,7 +36,6 @@ from app.models.user import (
     VerifyEmailForm,
     VerifyEmailResponse,
 )
-from app.modules.session.infrastructure.token_provider import tokens
 from app.modules.user.exceptions import InvalidCredentials
 from app.modules.verification.domain.policy import EmailCodePolicy
 from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
@@ -148,10 +148,7 @@ async def oauth_callback(
             "OAuth callback returned provider error (provider=%s, error=%s).", provider, error
         )
         failure_query = urlencode({"error": error})
-        failure_url = urljoin(
-            f"{SETTINGS.APP_BASE_URL.rstrip('/')}/",
-            SETTINGS.OAUTH_FRONTEND_FAILURE_PATH.lstrip("/"),
-        )
+        failure_url = callback_destination(success=False)
         return RedirectResponse(
             url=f"{failure_url}?{failure_query}", status_code=status.HTTP_307_TEMPORARY_REDIRECT
         )
@@ -175,10 +172,7 @@ async def oauth_callback(
                 "message": callback_error.message,
             }
         )
-        failure_url = urljoin(
-            f"{SETTINGS.APP_BASE_URL.rstrip('/')}/",
-            SETTINGS.OAUTH_FRONTEND_FAILURE_PATH.lstrip("/"),
-        )
+        failure_url = callback_destination(success=False)
         return RedirectResponse(
             url=f"{failure_url}?{failure_query}", status_code=status.HTTP_307_TEMPORARY_REDIRECT
         )
@@ -206,18 +200,12 @@ async def oauth_callback(
                 "message": auth_error.message,
             }
         )
-        failure_url = urljoin(
-            f"{SETTINGS.APP_BASE_URL.rstrip('/')}/",
-            SETTINGS.OAUTH_FRONTEND_FAILURE_PATH.lstrip("/"),
-        )
+        failure_url = callback_destination(success=False)
         return RedirectResponse(
             url=f"{failure_url}?{failure_query}", status_code=status.HTTP_307_TEMPORARY_REDIRECT
         )
 
-    success_url = urljoin(
-        f"{SETTINGS.APP_BASE_URL.rstrip('/')}/",
-        SETTINGS.OAUTH_FRONTEND_SUCCESS_PATH.lstrip("/"),
-    )
+    success_url = callback_destination(success=True)
     response = RedirectResponse(url=success_url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
     set_refresh_cookies(
         response=response,

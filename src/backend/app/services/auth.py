@@ -1,9 +1,12 @@
 from fastapi import Depends, Request
 
+from app.common.access import access_policy, login_attempt_policy, login_attempts
 from app.common.database import transactions
 from app.common.exceptions import DomainError
-from app.common.redis import redis_manager
-from app.core.config.settings import SETTINGS
+from app.common.notifications import mail_publisher, outbox, verification_tokens, welcome_message
+from app.common.oauth import oauth_provider, oauth_state, provider_errors, provider_names
+from app.common.session import sessions, tokens
+from app.common.web import client_ip
 from app.core.error import AuthErrorCode, AuthException
 from app.core.observability.logging import get_logger, mask_email
 from app.core.observability.service import observe_service
@@ -37,11 +40,8 @@ from app.modules.identity.module import IdentityModuleImpl
 from app.modules.inbox.infrastructure.repository import SqlInboxRepository
 from app.modules.inbox.interface import InboxModule
 from app.modules.inbox.module import InboxModuleImpl
-from app.modules.login_attempt.infrastructure.repository import RedisLoginAttemptRepository
 from app.modules.login_attempt.interface import LoginAttemptModule
 from app.modules.login_attempt.module import LoginAttemptModuleImpl
-from app.modules.notification.infrastructure.publisher import QueuedMailPublisher
-from app.modules.notification.infrastructure.repository import SqlNotificationRepository
 from app.modules.notification.interface import NotificationModule
 from app.modules.notification.module import NotificationModuleImpl
 from app.modules.oauth.exceptions import (
@@ -50,20 +50,15 @@ from app.modules.oauth.exceptions import (
     TokenExchangeFailed,
     UnverifiedEmail,
 )
-from app.modules.oauth.infrastructure.provider import HttpOAuthProvider
-from app.modules.oauth.infrastructure.repository import RedisOAuthStateRepository
 from app.modules.oauth.interface import OAuthModule
 from app.modules.oauth.module import OAuthModuleImpl
 from app.modules.profile_photo.interface import ProfilePhotoModule
-from app.modules.session.infrastructure.repository import RedisSessionRepository
-from app.modules.session.infrastructure.token_provider import tokens
 from app.modules.session.interface import SessionModule
 from app.modules.session.module import SessionModuleImpl
 from app.modules.user.exceptions import InvalidRegistration, OAuthSignupFailed
 from app.modules.user.infrastructure.repository import SqlUserRepository
 from app.modules.user.interface import UserModule
 from app.modules.user.module import UserModuleImpl
-from app.modules.verification.infrastructure.repository import RedisVerificationRepository
 from app.modules.verification.interface import VerificationModule
 from app.modules.verification.module import VerificationModuleImpl
 from app.services.profile_photo import ProfilePhotoService
@@ -105,10 +100,8 @@ class AuthService:
     def __init__(self, photos: ProfilePhotoService = Depends(ProfilePhotoService)):
         self._photos: ProfilePhotoModule = photos
         self._oauth: OAuthModule = OAuthModuleImpl(
-            RedisOAuthStateRepository(
-                redis_manager.get_client, SETTINGS.OAUTH_STATE_EXPIRE_MINUTES
-            ),
-            HttpOAuthProvider(SETTINGS.get_oauth_provider_configs),
+            oauth_state,
+            oauth_provider,
         )
         self._billing: BillingModule = BillingModuleImpl(
             SqlBillingRepository(transactions.current_session)
@@ -124,44 +117,34 @@ class AuthService:
             SqlIdentityRepository(transactions.current_session)
         )
         self._inbox: InboxModule = InboxModuleImpl(
-            SqlInboxRepository(transactions.current_session), SETTINGS.EMAIL_BRAND_NAME
+            SqlInboxRepository(transactions.current_session), welcome_message()
         )
         self._attempts: LoginAttemptModule = LoginAttemptModuleImpl(
-            RedisLoginAttemptRepository(redis_manager.get_client, SETTINGS.LOGIN_LOCKED_MINUTES),
-            SETTINGS.LOGIN_FAILED_LIMIT,
+            login_attempts,
+            login_attempt_policy(),
         )
         self._session: SessionModule = SessionModuleImpl(
-            RedisSessionRepository(redis_manager.get_client, SETTINGS.REFRESH_TOKEN_EXPIRE_DAYS),
+            sessions,
             tokens,
         )
-        self._verification: VerificationModule = VerificationModuleImpl(
-            RedisVerificationRepository(
-                redis_manager.get_client,
-                SETTINGS.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES,
-                SETTINGS.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES,
-                secret=SETTINGS.SECRET_KEY,
-            )
-        )
-        self._notification: NotificationModule = NotificationModuleImpl(
-            QueuedMailPublisher(SETTINGS.APP_BASE_URL),
-            SqlNotificationRepository(transactions.current_session, SETTINGS.SECRET_KEY),
-        )
+        self._verification: VerificationModule = VerificationModuleImpl(verification_tokens)
+        self._notification: NotificationModule = NotificationModuleImpl(mail_publisher(), outbox)
 
     def _ensure_login_enabled(self) -> None:
-        if not SETTINGS.LOGIN_ENABLED:
+        if not access_policy().login:
             logger.debug("Blocked request because login is disabled.")
             raise AuthException(code=AuthErrorCode.LOGIN_DISABLED)
 
     def _enabled_oauth_providers(self) -> list[OAuthProvider]:
         self._ensure_login_enabled()
-        if not SETTINGS.OAUTH_ENABLED:
+        if not access_policy().oauth:
             return []
-        errors = SETTINGS.get_oauth_validation_errors()
+        errors = provider_errors()
         if errors:
             raise AuthException(
                 code=AuthErrorCode.OAUTH_PROVIDER_CONFIG_INVALID, details={"errors": errors}
             )
-        return [OAuthProvider(provider) for provider in SETTINGS.get_oauth_provider_configs()]
+        return [OAuthProvider(provider) for provider in provider_names()]
 
     def _require_oauth_provider(self, provider: OAuthProvider) -> None:
         if provider not in self._enabled_oauth_providers():
@@ -229,7 +212,7 @@ class AuthService:
                     state=state,
                     redirect_uri=redirect_uri,
                     session_id=refresh_session_id,
-                    ip=self._get_client_ip(request),
+                    ip=client_ip(request),
                     agent=request.headers.get("user-agent"),
                     language=self._resolve_email_language(request.headers.get("accept-language")),
                 ),
@@ -264,7 +247,7 @@ class AuthService:
         self, user_id: int, preferred_language: str | None = None
     ) -> None:
         self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
+        if not access_policy().email:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
         try:
             operation = request_password_change_code.RequestPasswordChangeCode(
@@ -283,7 +266,7 @@ class AuthService:
 
     async def verify_password_change_code(self, user_id: int, code: str) -> None:
         self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
+        if not access_policy().email:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
         try:
             operation = verify_password_change_code.VerifyPasswordChangeCode(self._verification)
@@ -297,7 +280,7 @@ class AuthService:
         self, user_id: int, preferred_language: str | None = None
     ) -> None:
         self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
+        if not access_policy().email:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
         try:
             operation = request_account_deletion_code.RequestAccountDeletionCode(
@@ -316,7 +299,7 @@ class AuthService:
 
     async def verify_account_deletion_code(self, user_id: int, code: str) -> None:
         self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
+        if not access_policy().email:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
         try:
             operation = verify_account_deletion_code.VerifyAccountDeletionCode(self._verification)
@@ -330,7 +313,7 @@ class AuthService:
         self, user_id: int, email: str, code: str, preferred_language: str | None = None
     ) -> None:
         self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
+        if not access_policy().email:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
         try:
             operation = delete_account.DeleteAccount(
@@ -377,7 +360,7 @@ class AuthService:
                 email=form.email,
                 name=form.name,
                 password=form.password,
-                verification_required=SETTINGS.EMAIL_ENABLED,
+                verification_required=access_policy().email,
                 language=self._resolve_email_language(preferred_language),
             ),
             integrity_error=InvalidRegistration,
@@ -406,11 +389,11 @@ class AuthService:
             login.Input(
                 email=form.email,
                 password=form.password,
-                ip=self._get_client_ip(request),
+                ip=client_ip(request),
                 user_agent=request.headers.get("user-agent"),
                 session_id=refresh_session_id,
                 remember_me=form.remember_me,
-                verification_required=SETTINGS.EMAIL_ENABLED,
+                verification_required=access_policy().email,
             ),
         )
         logger.info("Login succeeded (user_id=%s).", result.user_id)
@@ -479,28 +462,9 @@ class AuthService:
         )
         return response, data.session_id, result.remember_me
 
-    def _get_client_ip(self, request: Request) -> str:
-        client_ip = request.client.host if request.client else "unknown"
-        if not SETTINGS.TRUST_PROXY_HEADERS:
-            return client_ip
-
-        x_forwarded_for = request.headers.get("X-Forwarded-For")
-        if x_forwarded_for:
-            forwarded_ip = x_forwarded_for.split(",")[0].strip()
-            if forwarded_ip:
-                return forwarded_ip
-
-        x_real_ip = request.headers.get("X-Real-IP")
-        if x_real_ip:
-            real_ip = x_real_ip.strip()
-            if real_ip:
-                return real_ip
-
-        return client_ip
-
     async def verify_email(self, token: str, preferred_language: str | None = None) -> UserResponse:
         self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
+        if not access_policy().email:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
         operation = verify_email.VerifyEmail(self._user, self._verification, self._notification)
         result = await transactions.execute(
@@ -513,7 +477,7 @@ class AuthService:
         self, email: str, preferred_language: str | None = None
     ) -> None:
         self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
+        if not access_policy().email:
             logger.debug("Resend verification skipped because email integration is disabled.")
             return
         operation = resend_verification_email.ResendVerificationEmail(
@@ -530,7 +494,7 @@ class AuthService:
         self, email: str, preferred_language: str | None = None
     ) -> None:
         self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
+        if not access_policy().email:
             logger.debug("Password reset rejected because email integration is disabled.")
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
 
@@ -565,7 +529,7 @@ class AuthService:
 
     async def change_password(self, user_id: int, form: ChangePasswordForm) -> None:
         self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
+        if not access_policy().email:
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
         try:
             operation = change_password.ChangePassword(
@@ -583,7 +547,7 @@ class AuthService:
 
     async def reset_password(self, token: str, password: str) -> None:
         self._ensure_login_enabled()
-        if not SETTINGS.EMAIL_ENABLED:
+        if not access_policy().email:
             logger.debug("Password reset rejected because email integration is disabled.")
             raise AuthException(code=AuthErrorCode.EMAIL_DISABLED)
 

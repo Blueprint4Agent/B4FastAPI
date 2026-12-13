@@ -4,9 +4,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
+from app.common.config.runtime import mail_config, verification_config
 from app.core.celery.publisher import publish_task
-from app.core.config.settings import SETTINGS, Settings
 from app.core.observability.logging import get_logger, mask_email
+from app.infrastructure.mail.config import MailConfig
 
 logger = get_logger("app.core.mail.queue")
 MailKind = Literal[
@@ -17,7 +18,9 @@ MAIL_TASK_NAME = "b4fastapi.mail.send"
 
 @dataclass
 class MailQueueService:
-    settings: Settings
+    settings: MailConfig
+    verification_minutes: int = verification_config.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES
+    reset_minutes: int = verification_config.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
 
     async def wake_lifecycle(self) -> None:
         """Wake the durable outbox without placing recipient data in the broker."""
@@ -33,7 +36,7 @@ class MailQueueService:
             user_name=user_name,
             link=link,
             language=language,
-            ttl_minutes=self.settings.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES,
+            ttl_minutes=self.verification_minutes,
         )
 
     async def enqueue_password_reset(
@@ -45,7 +48,7 @@ class MailQueueService:
             user_name=user_name,
             link=link,
             language=language,
-            ttl_minutes=self.settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES,
+            ttl_minutes=self.reset_minutes,
         )
 
     async def enqueue_welcome(self, *, to_email: str, user_name: str, language: str) -> None:
@@ -116,4 +119,4 @@ class MailQueueService:
         logger.info("Email job queued (type=%s, to=%s).", kind, mask_email(to_email))
 
 
-MAIL_QUEUE_SERVICE = MailQueueService(SETTINGS)
+MAIL_QUEUE_SERVICE = MailQueueService(mail_config)

@@ -31,6 +31,10 @@ src/backend/
     bootstrap/
       lifespan.py
     common/
+      config/
+        application.py
+        runtime.py
+        base_path.py
       database.py
       redis.py
       transaction.py
@@ -55,8 +59,6 @@ src/backend/
         client.py
       transaction.py
     core/
-      config/
-        settings.py
       observability/
         logging.py
         request_context.py
@@ -107,16 +109,24 @@ src/backend/
 
 ## 0.1.1) 디렉터리 책임
 
+- `app/common/config/application.py`는 실행 모드와 공개 경로 등 앱 설정을 관리한다.
+  `runtime.py`에서 프로세스별로 .env를 읽고 설정 객체를 조립한다. DB, Redis, 메일,
+  Celery, 스토리지, 관측 도구, 실시간 연결 설정은 각 `app/infrastructure/<기능>/config.py`에 둔다.
+  세션, 로그인 시도, OAuth, 인증 코드, 결제 설정은 각 모듈의 `infrastructure/config.py`에 둔다.
+- 공통 공급자는 구현체에 필요한 설정만 전달하고 도메인 정책과 엔티티에 필요한 값을 주입한다.
+  서비스, 라우터, 모델, 유즈케이스, 도메인은 환경 변수와 설정 객체에 직접 접근하지 않는다.
+  앱과 워커의 시작 코드에서 필요한 설정을 연결한다. 관리 명령의 EMAIL과 ROLE은 CLI 입력이다.
+  경로 접두사 미들웨어와 정적 파일 응답은 `app/routers/frontend.py`에서 처리한다.
+
 - `app/core/`
 1. 애플리케이션 전역 인프라와 횡단 관심사
 2. 엔드포인트별 비즈니스 규칙 금지
-3. `app/core/config/`는 `SETTINGS` 기반 환경 설정을 담당
-4. `app/core/observability/`는 logging, request correlation, metrics, tracing, health check를 담당
-5. `app/core/mail/`은 mail provider/service와 email template을 담당
-6. `app/core/error/`는 공통 도메인 에러 기반과 에러 응답 빌더를 담당
-7. `app/core/realtime/`은 SSE 전송 프리미티브, broker fan-out, realtime event schema를 담당
-8. `app/core/celery/`는 별도 worker 실행, `app/core/mail/queue.py`는 메일 발행을 담당
-9. router/service/utils 전역에 `os.getenv(...)` 직접 사용 분산 금지
+3. `app/core/observability/`는 logging, request correlation, metrics, tracing, health check를 담당
+4. `app/core/mail/`은 mail provider/service와 email template을 담당
+5. `app/core/error/`는 공통 도메인 에러 기반과 에러 응답 빌더를 담당
+6. `app/core/realtime/`은 SSE 전송 프리미티브, broker fan-out, realtime event schema를 담당
+7. `app/core/celery/`는 별도 worker 실행, `app/core/mail/queue.py`는 메일 발행을 담당
+8. router/service/utils 전역에 `os.getenv(...)` 직접 사용 분산 금지
 
 - 공통 자원과 초기화
 1. `app/infrastructure/database/`는 ORM 기반 클래스, 엔진, 세션 팩토리와 마이그레이션 실행을 담당한다.

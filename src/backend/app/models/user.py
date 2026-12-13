@@ -21,12 +21,12 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
 
 from app.common.database import get_db
-from app.core.config.settings import SETTINGS
 from app.core.error import AuthErrorCode, AuthException
 from app.infrastructure.database.base import Base
 from app.models.pagination import PageResponse
 from app.models.profile_location import LOCATION_CODES
 from app.modules.credential.domain.policy import CredentialPolicy
+from app.modules.inbox.domain.welcome import Welcome
 from app.modules.user.domain.policy import UserPolicy
 
 EMAIL_PATTERN = UserPolicy.EMAIL_PATTERN
@@ -411,6 +411,8 @@ class UserRepository:
         identifier: str,
         is_verified: bool = True,
         role: UserRole = UserRole.USER,
+        *,
+        welcome: Welcome,
     ) -> UserResponse:
         async with get_db() as db:
             existing = await db.execute(select(User.id).where(User.email == email).limit(1))
@@ -429,8 +431,8 @@ class UserRepository:
                     db,
                     user_id=user.id,
                     kind="welcome",
-                    title=f"Welcome to {SETTINGS.EMAIL_BRAND_NAME}",
-                    body=f"Your account is ready. Welcome to {SETTINGS.EMAIL_BRAND_NAME}.",
+                    title=welcome.title,
+                    body=welcome.body,
                     action_path="/home",
                 )
                 await db.commit()

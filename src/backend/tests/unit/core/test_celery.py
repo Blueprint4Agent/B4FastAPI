@@ -7,15 +7,18 @@ from celery.contrib.testing.worker import start_worker
 
 from app.core.celery.app import create_celery_app
 from app.core.celery.publisher import publish_task
-from app.core.config.settings import Settings
 from app.core.observability.request_context import reset_request_context, set_request_context
 from app.core.observability.task_context import get_task_context
+from app.infrastructure.celery.config import CeleryConfig
+from app.infrastructure.redis.config import RedisSettings
 
 
 def test_celery_broker_is_independent_of_api_fakeredis() -> None:
     """Scenario: API fakeredis does not become a standalone worker broker."""
     # Given: API in-memory mode with an explicit real broker.
-    settings = Settings(REDIS_IN_MEMORY=True, CELERY_BROKER_URL="redis://localhost:6380/2")
+    settings = CeleryConfig(
+        REDIS_URL="redis://localhost:6379/0", CELERY_BROKER_URL="redis://localhost:6380/2"
+    )
     app = create_celery_app(settings)
     # When: configuring a standalone worker.
     # Then: it uses the real broker and safe serialization, with a bounded lifecycle outbox recovery schedule.
@@ -34,7 +37,8 @@ def test_celery_broker_is_independent_of_api_fakeredis() -> None:
 def test_celery_fallback_encodes_redis_password() -> None:
     """Scenario: the default broker reuses encoded Redis connection settings."""
     # Given: reserved characters in a synthetic password.
-    settings = Settings(CELERY_BROKER_URL="", REDIS_PASSWORD="p@ss/word", REDIS_DB=3)
+    redis = RedisSettings(REDIS_PASSWORD="p@ss/word", REDIS_DB=3)
+    settings = CeleryConfig(CELERY_BROKER_URL="", REDIS_URL=redis.REDIS_URL)
     # When: resolving the fallback broker.
     # Then: the password stays encoded and the database is preserved.
     assert settings.celery_broker_url == settings.REDIS_URL
@@ -84,7 +88,13 @@ def test_worker_consumes_messages_and_clears_context(monkeypatch) -> None:
     """Scenario: a real worker consumes serialized messages and isolates task context."""
     # Given: isolated transports and SMTP startup (never use developer credentials).
     monkeypatch.setattr("app.core.celery.mail.MAIL_SERVICE.initialize", AsyncMock())
-    app = create_celery_app(Settings(CELERY_BROKER_URL="memory://", CELERY_QUEUE="test.celery"))
+    app = create_celery_app(
+        CeleryConfig(
+            REDIS_URL="redis://localhost:6379/0",
+            CELERY_BROKER_URL="memory://",
+            CELERY_QUEUE="test.celery",
+        )
+    )
     app.conf.update(result_backend="cache+memory://", task_ignore_result=False)
 
     @app.task(name="test.context")

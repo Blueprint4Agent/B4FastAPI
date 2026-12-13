@@ -1,5 +1,5 @@
+from app.common.access import api_key_hasher
 from app.common.database import transactions
-from app.core.config.settings import SETTINGS
 from app.core.observability.service import observe_service
 from app.core.realtime import APIKeyRealtimeEventType
 from app.models.api_key import (
@@ -12,7 +12,6 @@ from app.models.api_key import (
 from app.models.user import UserResponse
 from app.modules.api_key.exceptions import KeyCreationFailed
 from app.modules.api_key.infrastructure.key_generator import SecureAPIKeyGenerator
-from app.modules.api_key.infrastructure.key_hasher import HMACAPIKeyHasher
 from app.modules.api_key.infrastructure.repository import SqlAPIKeyRepository
 from app.modules.api_key.interface import APIKeyInfo, APIKeyModule
 from app.modules.api_key.module import APIKeyModuleImpl
@@ -38,7 +37,7 @@ class APIKeyService:
         self._keys: APIKeyModule = APIKeyModuleImpl(
             repository=SqlAPIKeyRepository(transactions.current_session),
             generator=SecureAPIKeyGenerator(),
-            hasher=HMACAPIKeyHasher(SETTINGS.SECRET_KEY),
+            hasher=api_key_hasher,
         )
         self._realtime = RealtimeService()
 

@@ -10,7 +10,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import application_config, telemetry_config
 
 TRACING_EXCLUDED_URLS = "/metrics,/health/live,/health/ready"
 _TRACER_PROVIDER: TracerProvider | None = None
@@ -19,7 +19,7 @@ _INSTRUMENTED_SQLALCHEMY_ENGINE_IDS: set[int] = set()
 
 
 def setup_tracing(app: FastAPI) -> None:
-    if not SETTINGS.TRACING_ENABLED:
+    if not telemetry_config.TRACING_ENABLED:
         return
 
     provider = _get_or_create_tracer_provider()
@@ -34,7 +34,7 @@ def setup_tracing(app: FastAPI) -> None:
 
 
 def instrument_sqlalchemy_engine(engine: AsyncEngine) -> None:
-    if not SETTINGS.TRACING_ENABLED:
+    if not telemetry_config.TRACING_ENABLED:
         return
 
     engine_id = id(engine.sync_engine)
@@ -56,9 +56,9 @@ def _get_or_create_tracer_provider() -> TracerProvider:
     provider = TracerProvider(
         resource=Resource.create(
             {
-                "service.name": SETTINGS.OTEL_SERVICE_NAME,
+                "service.name": telemetry_config.OTEL_SERVICE_NAME,
                 "service.version": "0.1.0",
-                "deployment.environment": SETTINGS.APP_ENV,
+                "deployment.environment": application_config.APP_ENV,
             }
         ),
         sampler=ParentBased(root=TraceIdRatioBased(_trace_sample_ratio())),
@@ -66,9 +66,9 @@ def _get_or_create_tracer_provider() -> TracerProvider:
     provider.add_span_processor(
         BatchSpanProcessor(
             OTLPSpanExporter(
-                endpoint=SETTINGS.OTEL_EXPORTER_OTLP_ENDPOINT,
-                insecure=SETTINGS.OTEL_EXPORTER_OTLP_INSECURE,
-                timeout=SETTINGS.OTEL_EXPORTER_OTLP_TIMEOUT_SECONDS,
+                endpoint=telemetry_config.OTEL_EXPORTER_OTLP_ENDPOINT,
+                insecure=telemetry_config.OTEL_EXPORTER_OTLP_INSECURE,
+                timeout=telemetry_config.OTEL_EXPORTER_OTLP_TIMEOUT_SECONDS,
             )
         )
     )
@@ -86,4 +86,4 @@ def _instrument_redis(provider: TracerProvider) -> None:
 
 
 def _trace_sample_ratio() -> float:
-    return min(max(SETTINGS.OTEL_TRACE_SAMPLE_RATIO, 0.0), 1.0)
+    return min(max(telemetry_config.OTEL_TRACE_SAMPLE_RATIO, 0.0), 1.0)

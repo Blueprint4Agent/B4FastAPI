@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import billing_config, mail_config
 from app.models.billing import BillingCustomers
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
@@ -86,7 +86,7 @@ def managed(provider, monkeypatch):
         update_async=AsyncMock(side_effect=update_schedule),
         release_async=AsyncMock(side_effect=release),
     )
-    monkeypatch.setattr(SETTINGS, "STRIPE_PORTAL_CONFIGURATION_ID", "bpc_fixture")
+    monkeypatch.setattr(billing_config, "STRIPE_PORTAL_CONFIGURATION_ID", "bpc_fixture")
     provider.v1.customers.retrieve_async = AsyncMock(
         return_value=stripe_object(
             id="cus_fixture",
@@ -276,11 +276,11 @@ def test_tier_catalog_preserves_legacy_plus_and_upgrades_pro(
     for interval in ("monthly", "annual"):
         for currency in ("krw", "usd"):
             monkeypatch.setattr(
-                SETTINGS,
+                billing_config,
                 f"STRIPE_PRO_{interval.upper()}_{currency.upper()}_PRICE_ID",
                 f"price_pro_{interval}_{currency}",
             )
-    monkeypatch.setattr(SETTINGS, "STRIPE_PLUS_ANNUAL_KRW_PRICE_ID", "price_plus_annual_krw")
+    monkeypatch.setattr(billing_config, "STRIPE_PLUS_ANNUAL_KRW_PRICE_ID", "price_plus_annual_krw")
 
     def price(price_id):
         interval, currency = price_id.split("_")[-2:]
@@ -350,7 +350,7 @@ def test_upgrade_waits_for_payment_and_keeps_current_tier(
     from tests.integration.api.v1.billing.test_subscription_integration import recurring_price
 
     provider, state = managed
-    monkeypatch.setattr(SETTINGS, "STRIPE_PRO_MONTHLY_KRW_PRICE_ID", "price_pro_monthly_krw")
+    monkeypatch.setattr(billing_config, "STRIPE_PRO_MONTHLY_KRW_PRICE_ID", "price_pro_monthly_krw")
     provider.v1.prices.retrieve_async.side_effect = lambda price_id: recurring_price(
         "price_monthly_krw"
     )
@@ -382,7 +382,7 @@ def test_upgrade_waits_for_payment_and_keeps_current_tier(
 
 def test_pro_downgrade_keeps_paid_tier_until_period_end(integration_client, managed, monkeypatch):
     provider, state = managed
-    monkeypatch.setattr(SETTINGS, "STRIPE_PRO_MONTHLY_KRW_PRICE_ID", "price_pro_monthly_krw")
+    monkeypatch.setattr(billing_config, "STRIPE_PRO_MONTHLY_KRW_PRICE_ID", "price_pro_monthly_krw")
     headers = ready(integration_client)
     state["subscription"]["items"].data[0].price.id = "price_pro_monthly_krw"
     response = change(integration_client, headers, "monthly")
@@ -469,8 +469,8 @@ def test_webhook_syncs_without_email_and_ignores_obsolete_event_plan(
         integration_client.get("/api/v1/billing/subscription", headers=headers).json()["status"]
         == "active"
     )
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", False)
-    monkeypatch.setattr(SETTINGS, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
     state["subscription"].status = "past_due"
     payload = json.dumps(
         {
@@ -563,8 +563,8 @@ def test_webhook_failure_keeps_snapshot_and_redelivery_repairs_it(
     provider, state = managed
     headers = ready(integration_client)
     before = integration_client.get("/api/v1/billing/subscription", headers=headers).json()
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", False)
-    monkeypatch.setattr(SETTINGS, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
     event = {
         "id": "evt_retry",
         "type": "invoice.payment_failed",
@@ -596,8 +596,8 @@ def test_billing_mail_deduplicates_and_ignores_obsolete_plan_event(
     _provider, state = managed
     headers = ready(integration_client)
     integration_client.get("/api/v1/billing/subscription", headers=headers)
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
     monkeypatch.setattr("app.services.notifications.wake_notifications", AsyncMock())
     event = {
         "id": "evt_start",
@@ -660,8 +660,8 @@ def test_late_initial_invoice_does_not_announce_a_later_plan(
     # Given: the customer has already changed from monthly to annual.
     _provider, state = managed
     ready(integration_client)
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
     state["subscription"]["items"].data[0].price.id = "price_annual_krw"
     line = (
         {"price": {"id": "price_monthly_krw"}}
@@ -715,8 +715,8 @@ def test_same_second_plan_events_keep_distinct_identity_and_customer_locale(
     provider, state = managed
     ready(integration_client)
     provider.v1.customers.retrieve_async.return_value.preferred_locales = locales
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
     # When: three real price changes share an event timestamp, each delivered twice.
     old = "price_monthly_krw"
     for number, price in enumerate(["price_annual_krw", "price_monthly_krw", "price_annual_krw"]):
@@ -764,8 +764,8 @@ def test_cancellation_notice_requires_no_replacement_subscription(
     # Given: a signed cancellation completion and an optional replacement subscription.
     provider, _state = managed
     ready(integration_client)
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
     if not replacement:
         provider.v1.subscriptions.list_async.return_value = stripe_object(data=[], has_more=False)
     event = {

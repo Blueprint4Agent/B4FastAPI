@@ -7,7 +7,6 @@ from botocore.exceptions import BotoCoreError
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
-from app.core.config.settings import Settings
 from app.core.object_storage.base import (
     ObjectMetadata,
     ObjectStorage,
@@ -19,6 +18,7 @@ from app.core.object_storage.local import LocalObjectStorage
 from app.core.object_storage.s3 import S3ObjectStorage, create_s3_client
 from app.core.observability.logging import get_logger
 from app.core.observability.startup_display import shutdown_step, startup_step
+from app.infrastructure.object_storage.config import StorageConfig
 
 __all__ = [
     "ObjectMetadata",
@@ -34,7 +34,7 @@ __all__ = [
 logger = get_logger(__name__)
 
 
-async def create_object_storage(settings: Settings) -> ObjectStorage:
+async def create_object_storage(settings: StorageConfig) -> ObjectStorage:
     settings.validate_object_storage()
     if settings.OBJECT_STORAGE_PROVIDER == "local":
         storage = LocalObjectStorage(
@@ -52,7 +52,7 @@ async def create_object_storage(settings: Settings) -> ObjectStorage:
 
 
 @asynccontextmanager
-async def object_storage_lifespan(app: FastAPI, settings: Settings) -> AsyncIterator[None]:
+async def object_storage_lifespan(app: FastAPI, settings: StorageConfig) -> AsyncIterator[None]:
     storage: ObjectStorage | None = None
     provider = settings.OBJECT_STORAGE_PROVIDER
     try:

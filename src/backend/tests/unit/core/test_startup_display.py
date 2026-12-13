@@ -7,7 +7,8 @@ import pytest
 from fastapi import FastAPI
 from rich.console import Console
 
-from app.core.config.settings import Settings
+from app.common.config.runtime import redis_config
+from app.common.display import DisplayOptions
 from app.core.observability.logging import get_logger
 from app.core.observability.startup_display import (
     StartupDisplay,
@@ -19,22 +20,21 @@ from app.core.observability.startup_display import (
 
 @pytest.fixture
 def settings():
-    return Settings(
-        EMAIL_BRAND_NAME="B4A",
-        APP_MODE="development",
-        LOGIN_ENABLED=True,
-        DB_DRIVER="postgresql+asyncpg",
-        DB_HOST="private-host",
-        DB_PASSWORD="secret",
-        REDIS_IN_MEMORY=True,
-        STARTUP_DISPLAY="plain",
-        OAUTH_ENABLED=True,
-        OAUTH_PROVIDERS="google,github",
-        EMAIL_ENABLED=True,
-        SMTP_HOST="smtp.gmail.com",
-        STRIPE_ENABLED=False,
-        DATABASE_URL="postgresql+asyncpg://user:secret@private-host/db",
-    )
+    from app.common.display import display_options
+
+    options = display_options()
+    options.EMAIL_BRAND_NAME = "B4A"
+    options.APP_MODE = "development"
+    options.LOGIN_ENABLED = True
+    options.DATABASE_SCHEME = "postgresql"
+    options.REDIS_IN_MEMORY = True
+    options.STARTUP_DISPLAY = "plain"
+    options.OAUTH_ENABLED = True
+    options.oauth_provider_list = ["google", "github"]
+    options.EMAIL_ENABLED = True
+    options.SMTP_HOST = "smtp.gmail.com"
+    options.STRIPE_ENABLED = False
+    return options
 
 
 @pytest.mark.parametrize("mode", ["plain", "auto"])
@@ -45,7 +45,7 @@ def test_configured_brand_replaces_logo_and_farewell(settings, console_logs, mon
     settings.EMAIL_BRAND_NAME = "Acme"
     settings.STARTUP_DISPLAY = mode
     monkeypatch.setenv("TERM", "xterm-256color")
-    monkeypatch.setattr(Settings, "has_multiple_server_workers", lambda _: False)
+    monkeypatch.setattr(DisplayOptions, "has_multiple_server_workers", lambda _: False)
     output = io.StringIO()
     console = Console(file=output, force_terminal=False, width=100)
     # When: startup and successful shutdown render in either console mode.
@@ -139,7 +139,7 @@ def test_interactive_panel_keeps_warnings_and_final_frame(settings, console_logs
     # Given: an explicitly capable terminal, independent of the caller environment.
     monkeypatch.setenv("TERM", "xterm-256color")
     settings.STARTUP_DISPLAY = "auto"
-    monkeypatch.setattr(Settings, "has_multiple_server_workers", lambda _: False)
+    monkeypatch.setattr(DisplayOptions, "has_multiple_server_workers", lambda _: False)
     output = io.StringIO()
     display = StartupDisplay(settings, console=Console(file=output, force_terminal=True, width=100))
     # When: a service logs a warning while completing.
@@ -165,7 +165,7 @@ def test_plain_fallback_avoids_live_cursor_updates(
     """Scenario: plain mode, narrow terminals and multiple workers use durable lines."""
     # Given: an output context unsuitable for a live table.
     settings.STARTUP_DISPLAY = mode
-    monkeypatch.setattr(Settings, "has_multiple_server_workers", lambda _: workers)
+    monkeypatch.setattr(DisplayOptions, "has_multiple_server_workers", lambda _: workers)
     output = io.StringIO()
     display = StartupDisplay(
         settings, console=Console(file=output, force_terminal=True, width=width)
@@ -211,7 +211,7 @@ def test_prelude_filter_is_console_only_and_idempotent(settings, console_logs, c
 def test_database_stack_uses_driver_without_exposing_url(settings, scheme, expected):
     """Scenario: the configured database driver becomes a safe readable stack name."""
     # Given: a driver URL.
-    settings.DATABASE_URL = f"{scheme}://private"
+    settings.DATABASE_SCHEME = scheme.partition("+")[0]
     # When: the panel derives stack names.
     display = StartupDisplay(settings)
     # Then: only a fixed provider label is exposed.
@@ -237,10 +237,10 @@ def test_lifespan_failure_closes_storage_and_does_not_migrate(settings, monkeypa
     import app.bootstrap.lifespan as lifecycle
 
     # Given: real lifespan orchestration with isolated service boundaries.
-    monkeypatch.setattr(lifecycle, "SETTINGS", settings)
+    monkeypatch.setattr(lifecycle, "display_options", lambda: settings)
     monkeypatch.setattr(lifecycle.redis_manager, "verify_startup", AsyncMock())
-    monkeypatch.setattr(Settings, "validate_runtime_mode", lambda _: None)
-    monkeypatch.setattr(Settings, "get_oauth_validation_errors", lambda _: [])
+    monkeypatch.setattr(lifecycle.application_config, "LOGIN_ENABLED", True)
+    monkeypatch.setattr(lifecycle.oauth_config, "OAUTH_ENABLED", False)
     storage = AsyncMock()
     monkeypatch.setattr(
         "app.core.object_storage.create_object_storage", AsyncMock(return_value=storage)
@@ -277,10 +277,10 @@ def test_shutdown_closes_resources_before_farewell(
     import app.bootstrap.lifespan as lifecycle
 
     # Given: successful startup with tracked cleanup order and a lazily unused Redis client.
-    monkeypatch.setattr(lifecycle, "SETTINGS", settings)
+    monkeypatch.setattr(lifecycle, "display_options", lambda: settings)
     monkeypatch.setattr(lifecycle.redis_manager, "verify_startup", AsyncMock())
-    monkeypatch.setattr(Settings, "validate_runtime_mode", lambda _: None)
-    monkeypatch.setattr(Settings, "get_oauth_validation_errors", lambda _: [])
+    monkeypatch.setattr(lifecycle.application_config, "LOGIN_ENABLED", True)
+    monkeypatch.setattr(lifecycle.oauth_config, "OAUTH_ENABLED", False)
     settings.LOGIN_ENABLED = True
     order = []
     storage = AsyncMock()
@@ -367,8 +367,8 @@ def test_cache_failure_aborts_before_integrations_and_closes_storage(
     import app.bootstrap.lifespan as lifecycle
 
     # Given: a failing cache probe and safe cleanup boundaries.
-    monkeypatch.setattr(lifecycle, "SETTINGS", settings)
-    monkeypatch.setattr(Settings, "validate_runtime_mode", lambda _: None)
+    monkeypatch.setattr(lifecycle, "display_options", lambda: settings)
+    monkeypatch.setattr(lifecycle.application_config, "LOGIN_ENABLED", True)
     probe = AsyncMock(side_effect=TimeoutError())
     monkeypatch.setattr(lifecycle.redis_manager, "verify_startup", probe)
     redis_close = AsyncMock()
@@ -404,12 +404,11 @@ def test_cache_failure_aborts_before_integrations_and_closes_storage(
 def test_failed_cache_creation_closes_unpublished_client(monkeypatch, error):
     """Scenario: a failed/cancelled Redis PING closes its pool before propagating."""
     from app.common.redis import redis_manager
-    from app.core.config.settings import SETTINGS
 
     # Given: a newly constructed Redis client that cannot finish its first PING.
     client = AsyncMock()
     client.ping.side_effect = error
-    monkeypatch.setattr(SETTINGS, "REDIS_IN_MEMORY", False)
+    monkeypatch.setattr(redis_config, "REDIS_IN_MEMORY", False)
     monkeypatch.setattr(
         "app.infrastructure.redis.client.redis.from_url", lambda *args, **kwargs: client
     )
@@ -466,7 +465,7 @@ def test_redirected_auto_output_retains_banner_and_static_result(
     """Scenario: Docker-style redirected output keeps a static panel without ANSI updates."""
     # Given: redirected output with automatic presentation enabled.
     settings.STARTUP_DISPLAY = "auto"
-    monkeypatch.setattr(Settings, "has_multiple_server_workers", lambda _: False)
+    monkeypatch.setattr(DisplayOptions, "has_multiple_server_workers", lambda _: False)
     output = io.StringIO()
     display = StartupDisplay(
         settings, console=Console(file=output, force_terminal=False, width=100)

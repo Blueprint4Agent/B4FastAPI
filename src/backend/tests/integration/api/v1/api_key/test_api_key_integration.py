@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.common.config.runtime import session_config
 from app.common.database import get_db
-from app.core.config.settings import SETTINGS
 from app.models.api_key import APIKey
 from app.models.user import User
 from app.services.api_key import APIKeyService
@@ -114,7 +114,7 @@ def test_legacy_key_counts_parallel_uses_and_rejects_expiry(integration_client):
         "id"
     ]
     raw = "sk_live_legacy-key-fixture"
-    digest = hmac.new(SETTINGS.SECRET_KEY.encode(), raw.encode(), hashlib.sha256).hexdigest()
+    digest = hmac.new(session_config.SECRET_KEY.encode(), raw.encode(), hashlib.sha256).hexdigest()
 
     async def scenario():
         async with get_db() as db:
@@ -172,7 +172,9 @@ def test_key_events_follow_commit_and_exclude_secrets(integration_client, monkey
     key = result.json()["key"]
     assert key["key_prefix"] == raw[:12]
     assert key["name"] == "event-key"
-    expected = hmac.new(SETTINGS.SECRET_KEY.encode(), raw.encode(), hashlib.sha256).hexdigest()
+    expected = hmac.new(
+        session_config.SECRET_KEY.encode(), raw.encode(), hashlib.sha256
+    ).hexdigest()
 
     async def verify_storage():
         async with get_db() as db:

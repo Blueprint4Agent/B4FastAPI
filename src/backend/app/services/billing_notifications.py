@@ -2,7 +2,8 @@
 
 import stripe
 
-from app.core.config.settings import SETTINGS
+from app.common.access import access_policy
+from app.common.billing import payments
 from app.core.error.billing_exception import BillingErrorCode, BillingException
 from app.models.billing import BillingCustomers
 from app.models.inbox import INBOX
@@ -30,12 +31,10 @@ def _invoice_price(obj: dict) -> str:
 class BillingNotificationService:
     async def receive(self, payload: bytes, signature: str) -> None:
         billing = BillingService()
-        if not SETTINGS.STRIPE_ENABLED or not SETTINGS.STRIPE_WEBHOOK_SECRET:
+        if not payments.webhook_enabled:
             raise BillingException(BillingErrorCode.BILLING_WEBHOOK_UNAVAILABLE)
         try:
-            event = stripe.Webhook.construct_event(
-                payload, signature, SETTINGS.STRIPE_WEBHOOK_SECRET
-            ).to_dict()
+            event = payments.verify_webhook(payload, signature)
         except (ValueError, stripe.SignatureVerificationError):
             raise BillingException(BillingErrorCode.BILLING_WEBHOOK_INVALID) from None
         if event.get("livemode") != billing.config().livemode:
@@ -145,7 +144,7 @@ class BillingNotificationService:
         )
         if created:
             await InboxService().changed(user.id)
-        if not SETTINGS.EMAIL_ENABLED:
+        if not access_policy().email:
             return
         # Provider customer locales survive invoice metadata differences and delayed events.
         language = await billing.notification_language(

@@ -31,6 +31,10 @@ src/backend/
     bootstrap/
       lifespan.py
     common/
+      config/
+        application.py
+        runtime.py
+        base_path.py
       database.py
       redis.py
       transaction.py
@@ -55,8 +59,6 @@ src/backend/
         client.py
       transaction.py
     core/
-      config/
-        settings.py
       observability/
         logging.py
         request_context.py
@@ -107,16 +109,26 @@ src/backend/
 
 ## 0.1.1) Directory Responsibilities
 
+- `app/common/config/application.py` owns application mode and public paths.
+  `runtime.py` loads .env once per process and binds typed configuration objects.
+  Database, Redis, mail, Celery, storage, telemetry and realtime settings live in
+  `app/infrastructure/<area>/config.py`. Session, login attempts, OAuth, verification
+  and billing own their respective module infrastructure configuration.
+- Shared providers inject narrow configuration into adapters and values into policies
+  and entities. Services, routers, models, use cases and domain code do not read
+  environment variables or configuration objects directly. Application and worker
+  entry points wire resources. EMAIL and ROLE remain CLI inputs for role management.
+  Prefix middleware and static file responses live in `app/routers/frontend.py`.
+
 - `app/core/`
 1. Application-wide infrastructure and cross-cutting concerns
 2. No endpoint-specific business rules
-3. `app/core/config/` owns environment-backed application settings via `SETTINGS`
-4. `app/core/observability/` owns logging, request correlation, metrics, tracing, and health checks
-5. `app/core/mail/` owns mail provider/service and email templates
-6. `app/core/error/` owns the shared domain error foundation and error response builders
-7. `app/core/realtime/` owns SSE transport primitives, broker fan-out, and realtime event schemas
-8. `app/core/celery/` owns standalone task execution; `app/core/mail/queue.py` owns mail publication
-9. Do not scatter direct `os.getenv(...)` usage across routers/services/utils
+3. `app/core/observability/` owns logging, request correlation, metrics, tracing, and health checks
+4. `app/core/mail/` owns mail provider/service and email templates
+5. `app/core/error/` owns the shared domain error foundation and error response builders
+6. `app/core/realtime/` owns SSE transport primitives, broker fan-out, and realtime event schemas
+7. `app/core/celery/` owns standalone task execution; `app/core/mail/queue.py` owns mail publication
+8. Do not scatter direct `os.getenv(...)` usage across routers/services/utils
 
 - Shared resources and bootstrap
 1. `app/infrastructure/database/` owns the ORM base, engine, session factory and migration runner.

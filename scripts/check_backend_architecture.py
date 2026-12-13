@@ -61,7 +61,6 @@ ADAPTER_IMPORTS = {
     "identity": {"app.models.user.AuthIdentity"},
     "inbox": {"app.models.inbox.InboxNotification"},
     "notification": {"app.models.notification.Notification", "app.core.mail.queue.MailQueueService", "app.core.mail.queue.MAIL_QUEUE_SERVICE"},
-    "session": {"app.core.config.settings.SETTINGS"},
 }
 
 
@@ -157,6 +156,25 @@ def main() -> int:
             within(module, f"app.{layer}")
             for layer in ("core", "models", "services", "utils", "modules", "usecases")
         )
+        config_owner = module in {
+            "app.common.config.application", "app.common.config.runtime",
+            "app.manage_user_role",  # EMAIL and ROLE are CLI inputs.
+        } or (".infrastructure." in module and module.endswith(".config"))
+        restricted = module == "app.deps" or any(
+            within(module, "app." + layer)
+            for layer in ("services", "routers", "models", "utils", "usecases", "modules")
+        )
+        bindings = {
+            local: target if not direct or local != target.split(".")[0] else local
+            for _, target, local, direct in refs
+        }
+        if not config_owner:
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Attribute, ast.Name)) and qualified(node, bindings) in {
+                    "os.getenv", "os.environ", "os.environb", "os.getenvb",
+                    "dotenv.load_dotenv", "dotenv.dotenv_values", "pydantic_settings.BaseSettings",
+                }:
+                    errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: read environment only in configuration")
         for node, target, _, direct in refs:
             reason = None
             if within(module, "app.infrastructure") and target.startswith("app.") and not (
@@ -167,6 +185,10 @@ def main() -> int:
                 )
             ):
                 reason = "shared infrastructure must be independent of domains and application wiring"
+            if restricted and (within(target, "app.common.config") or (
+                ".infrastructure." in target and "config" in target.split(".") and ".infrastructure." not in module
+            )):
+                reason = "inject policies or adapters instead of importing configuration"
             if not modular_import_allowed(module, target):
                 reason = "use public module contracts and keep adapters isolated"
 
@@ -188,10 +210,6 @@ def main() -> int:
                 )
         # Dynamic imports hide dependencies from this static contract.
         if router or lower:
-            bindings = {
-                local: target if not direct or local != target.split(".")[0] else local
-                for _, target, local, direct in refs
-            }
             for node in ast.walk(tree):
                 if within(module, "app.usecases") and isinstance(node, (ast.Try, ast.TryStar, ast.Raise)):
                     errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: modules own domain errors")

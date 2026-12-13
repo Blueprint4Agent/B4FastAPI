@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import stripe
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import billing_config
 from app.models.billing import BillingCustomers, BillingSetupForm
 from app.services.billing import BillingService
 from tests.fixtures.billing_data import SETUP_REQUEST
@@ -23,7 +23,7 @@ def test_actual_sdk_setup_status_and_customer_method_protocol(monkeypatch):
         "STRIPE_SETUP_SUCCESS_URL": "http://localhost:5173/settings?setup={CHECKOUT_SESSION_ID}",
         "STRIPE_SETUP_CANCEL_URL": "http://localhost:5173/settings",
     }.items():
-        monkeypatch.setattr(SETTINGS, key, value)
+        monkeypatch.setattr(billing_config, key, value)
     row = SimpleNamespace(stripe_customer_id="cus_fixture", livemode=False)
     monkeypatch.setattr(BillingCustomers, "get", AsyncMock(return_value=row))
     monkeypatch.setattr(BillingCustomers, "reserve", AsyncMock(return_value=row))

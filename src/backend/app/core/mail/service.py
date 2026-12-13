@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from email.message import EmailMessage
 from urllib.parse import urljoin
 
-from app.core.config.settings import SETTINGS, Settings
+from app.common.config.runtime import mail_config
 from app.core.mail.templates import (
     build_account_deletion_email,
     build_password_change_email,
@@ -13,6 +13,7 @@ from app.core.mail.templates import (
     build_welcome_email,
 )
 from app.core.observability.logging import get_logger, mask_email
+from app.infrastructure.mail.config import MailConfig
 
 logger = get_logger("app.mail")
 
@@ -48,7 +49,7 @@ class NullMailProvider(MailProvider):
 
 
 class SMTPMailProvider(MailProvider):
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: MailConfig):
         self._settings = settings
 
     def validate_configuration(self) -> None:
@@ -99,7 +100,7 @@ class SMTPMailProvider(MailProvider):
 
 
 class MailService:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: MailConfig):
         self._settings = settings
         self._provider: MailProvider = (
             SMTPMailProvider(settings) if settings.EMAIL_ENABLED else NullMailProvider()
@@ -349,4 +350,4 @@ class MailService:
         return urljoin(normalized_base, path.lstrip("/"))
 
 
-MAIL_SERVICE = MailService(SETTINGS)
+MAIL_SERVICE = MailService(mail_config)

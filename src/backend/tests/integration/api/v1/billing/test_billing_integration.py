@@ -5,8 +5,8 @@ import pytest
 import stripe
 from sqlalchemy import delete
 
+from app.common.config.runtime import billing_config
 from app.common.database import get_db
-from app.core.config.settings import SETTINGS
 from app.models.billing import BillingCustomers
 from app.models.user import User
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub
@@ -23,7 +23,7 @@ def provider(monkeypatch):
         "STRIPE_SETUP_SUCCESS_URL": "http://localhost:5173/settings?setup={CHECKOUT_SESSION_ID}",
         "STRIPE_SETUP_CANCEL_URL": "http://localhost:5173/settings",
     }.items():
-        monkeypatch.setattr(SETTINGS, key, value)
+        monkeypatch.setattr(billing_config, key, value)
     client = provider_stub()
     monkeypatch.setattr(stripe, "StripeClient", lambda *args, **kwargs: client)
     return client

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 import app.common.database as database
+from app.common.config.runtime import mail_config
 from app.models.user import User
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.payload_data import (
@@ -420,9 +421,8 @@ def test_delete_account_revokes_credentials_and_allows_fresh_signup(
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 404
     assert client.post("/api/v1/auth/login", json=build_login_payload()).status_code == 401
     # Then: the email is reusable, but the old bearer subject is never reused (including SQLite).
-    from app.core.config.settings import SETTINGS
 
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", False)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     replacement = client.post("/api/v1/auth/signup", json=build_signup_payload())
     assert replacement.status_code == 200
     assert replacement.json()["id"] != signup["id"]

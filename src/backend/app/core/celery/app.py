@@ -5,9 +5,10 @@ import logging
 from celery import Celery, Task
 from celery.signals import after_setup_logger
 
-from app.core.config.settings import SETTINGS, Settings
+from app.common.config.runtime import celery_config
 from app.core.observability.logging import RequestContextFilter, configure_request_context_logging
 from app.core.observability.task_context import task_log_context
+from app.infrastructure.celery.config import CeleryConfig
 
 
 class ContextTask(Task):
@@ -23,7 +24,7 @@ class ContextTask(Task):
             return super().__call__(*args, **kwargs)
 
 
-def create_celery_app(settings: Settings) -> Celery:
+def create_celery_app(settings: CeleryConfig) -> Celery:
     app = Celery(
         "b4fastapi",
         broker=settings.celery_broker_url,
@@ -80,4 +81,4 @@ def configure_worker_logging(logger: logging.Logger, **kwargs: object) -> None:
         )
 
 
-celery_app = create_celery_app(SETTINGS)
+celery_app = create_celery_app(celery_config)

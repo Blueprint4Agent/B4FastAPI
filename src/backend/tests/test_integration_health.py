@@ -2,6 +2,7 @@ import asyncio
 
 from app.core.observability import integration_health
 from app.core.observability.integration_health import IntegrationHealth
+from app.infrastructure.mail.config import MailConfig
 
 
 def test_provider_checks_share_inflight_and_cache(monkeypatch):
@@ -85,11 +86,12 @@ def test_smtp_probe_authenticates_without_sending(monkeypatch):
     """Scenario: a periodic mail probe authenticates and closes without delivering a message."""
     from unittest.mock import MagicMock
 
-    from app.core.config import Settings
     from app.core.mail.service import MailService
 
     # Given: an enabled SMTP provider with bounded probe settings.
-    settings = Settings().model_copy(
+    settings = MailConfig(
+        APP_BASE_URL="http://localhost:5173",
+    ).model_copy(
         update={
             "EMAIL_ENABLED": True,
             "SMTP_HOST": "smtp.example.com",

@@ -10,7 +10,6 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.core.config.settings import Settings
 from app.core.object_storage import (
     ObjectStorage,
     StorageError,
@@ -21,6 +20,7 @@ from app.core.object_storage import (
 from app.core.object_storage.local import LocalObjectStorage
 from app.core.object_storage.s3 import S3ObjectStorage, create_s3_client
 from app.deps import get_object_storage
+from app.infrastructure.object_storage.config import StorageConfig
 
 
 def settings(**overrides):
@@ -33,9 +33,8 @@ def settings(**overrides):
         OBJECT_STORAGE_S3_SECRET_ACCESS_KEY="test-secret",
         OBJECT_STORAGE_S3_SESSION_TOKEN="",
         APP_MODE="development",
-        LOGIN_ENABLED=True,
     )
-    return Settings(**(values | overrides))
+    return StorageConfig(**(values | overrides))
 
 
 def test_local_roundtrip_replace_reopen_delete(tmp_path):

@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from PIL import Image
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import storage_config
 from app.core.object_storage import StorageError, StorageErrorCode
 from app.models.profile_photo import PhotoPersistenceError, ProfilePhotos
 from app.services.profile_photo import ProfilePhotoService
@@ -59,10 +59,10 @@ def test_photo_binary_lifecycle_and_private_ownership(integration_client):
     replacement = client.put("/api/v1/auth/me/photo", content=png(10, 10), headers=headers)
     assert replacement.status_code == 200
     assert client.get(url, headers=headers).status_code == 404
-    assert len(list(SETTINGS.OBJECT_STORAGE_LOCAL_ROOT.glob("*.object"))) == 1
+    assert len(list(storage_config.OBJECT_STORAGE_LOCAL_ROOT.glob("*.object"))) == 1
     removed = client.delete("/api/v1/auth/me/photo", headers=headers)
     assert removed.status_code == 200 and removed.json()["profile_image_url"] is None
-    assert list(SETTINGS.OBJECT_STORAGE_LOCAL_ROOT.glob("*.object")) == []
+    assert list(storage_config.OBJECT_STORAGE_LOCAL_ROOT.glob("*.object")) == []
     assert client.delete("/api/v1/auth/me/photo", headers=headers).status_code == 200
 
 
@@ -118,7 +118,7 @@ def test_failed_replacement_preserves_old_reference_and_cleans_new_object(
         == old["profile_image_url"]
     )
     assert client.get(old["profile_image_url"], headers=headers).status_code == 200
-    assert len(list(SETTINGS.OBJECT_STORAGE_LOCAL_ROOT.glob("*.object"))) == 1
+    assert len(list(storage_config.OBJECT_STORAGE_LOCAL_ROOT.glob("*.object"))) == 1
 
 
 def test_cleanup_failure_does_not_reverse_success(integration_client, monkeypatch, caplog):

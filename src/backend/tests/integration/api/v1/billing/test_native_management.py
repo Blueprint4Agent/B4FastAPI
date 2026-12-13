@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import billing_config
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
 from tests.integration.api.v1.billing.test_plan_management import (
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.primary_data
 def native(monkeypatch):
     provider = provider_fixture.__wrapped__(monkeypatch)
     managed = managed_fixture.__wrapped__(provider, monkeypatch)
-    monkeypatch.setattr(SETTINGS, "STRIPE_PUBLISHABLE_KEY", "pk_test_fixture")
+    monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "pk_test_fixture")
     customer = provider.v1.customers.retrieve_async.return_value
 
     async def update_customer(customer_id, params, options):
@@ -174,11 +174,11 @@ def test_card_setup_owner_mode_and_server_confirmation(integration_client, nativ
 def test_optional_public_key_and_mode_validation(monkeypatch):
     from app.services.billing import BillingService
 
-    monkeypatch.setattr(SETTINGS, "STRIPE_PUBLISHABLE_KEY", "")
+    monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "")
     assert BillingService().config().publishable_key is None
-    monkeypatch.setattr(SETTINGS, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "STRIPE_SECRET_KEY", "sk_test_fixture")
-    monkeypatch.setattr(SETTINGS, "STRIPE_PUBLISHABLE_KEY", "pk_live_wrongmode")
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")
+    monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "pk_live_wrongmode")
     assert not BillingService().config().enabled
 
 

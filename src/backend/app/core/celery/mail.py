@@ -10,8 +10,8 @@ from pydantic import BaseModel, Field, FiniteFloat, ValidationError, model_valid
 from redis import Redis
 from redis.exceptions import RedisError
 
+from app.common.config.runtime import celery_config, mail_config
 from app.core.celery.app import celery_app
-from app.core.config.settings import SETTINGS
 from app.core.mail.queue import MAIL_TASK_NAME, MailKind
 from app.core.mail.service import MAIL_SERVICE
 from app.core.observability.logging import get_logger
@@ -43,10 +43,10 @@ class MailJob(BaseModel):
 def archive_failure(*, task_id: str, record: dict[str, object]) -> None:
     """Repeated archival overwrites one record instead of appending duplicates."""
     with Redis.from_url(
-        SETTINGS.celery_broker_url, socket_connect_timeout=5, socket_timeout=5
+        celery_config.celery_broker_url, socket_connect_timeout=5, socket_timeout=5
     ) as client:
         client.hset(
-            f"{SETTINGS.CELERY_KEY_PREFIX}mail:failures",
+            f"{celery_config.CELERY_KEY_PREFIX}mail:failures",
             task_id,
             json.dumps(record, separators=(",", ":")),
         )
@@ -102,7 +102,7 @@ def send_mail(
             self, message=message, delivery_attempt=delivery_attempt, reason=failure_reason
         )
         return
-    if not SETTINGS.EMAIL_ENABLED:
+    if not mail_config.EMAIL_ENABLED:
         logger.info("Email job skipped because email integration is disabled.")
         return
     try:
@@ -139,11 +139,11 @@ def send_mail(
             )
         )
     except Exception as error:
-        if delivery_attempt < max(0, SETTINGS.EMAIL_QUEUE_MAX_RETRIES):
+        if delivery_attempt < max(0, celery_config.EMAIL_QUEUE_MAX_RETRIES):
             logger.warning("Mail delivery retry scheduled (attempt=%s).", delivery_attempt + 1)
             raise self.retry(
                 kwargs={"message": message, "delivery_attempt": delivery_attempt + 1},
-                countdown=max(0, SETTINGS.EMAIL_QUEUE_RETRY_DELAY_SECONDS),
+                countdown=max(0, celery_config.EMAIL_QUEUE_RETRY_DELAY_SECONDS),
                 kwargsrepr="<redacted>",
             ) from None
         _archive_or_retry(

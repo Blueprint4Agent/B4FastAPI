@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from app.core.config.settings import SETTINGS
+from app.common.access import access_policy
 from app.core.observability.logging import get_logger
 from app.models.billing import BillingCustomers
 from app.services.billing import BillingService
@@ -11,7 +11,7 @@ logger = get_logger(__name__)
 
 
 async def reconcile_subscriptions() -> None:
-    if not SETTINGS.STRIPE_ENABLED:
+    if not access_policy().billing:
         return
     service = BillingService()
     cutoff = datetime.now(UTC) - timedelta(minutes=5)

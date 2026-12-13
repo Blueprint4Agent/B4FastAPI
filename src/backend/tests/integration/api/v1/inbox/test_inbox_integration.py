@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import delete, select
 
+from app.common.config.runtime import billing_config, mail_config
 from app.common.database import get_db
 from app.models.inbox import InboxNotification, add_inbox_notification
 from app.models.user import User
@@ -15,11 +16,10 @@ pytestmark = pytest.mark.primary_data
 @pytest.mark.parametrize("provider", ["email", "google"])
 def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, provider):
     # Given: isolated persistence and a configured project identity.
-    from app.core.config.settings import SETTINGS
     from app.models.user import SignupForm, UserRepository
     from app.services.auth import AuthService
 
-    monkeypatch.setattr(SETTINGS, "EMAIL_BRAND_NAME", "Acme")
+    monkeypatch.setattr(mail_config, "EMAIL_BRAND_NAME", "Acme")
 
     async def create_and_read():
         repository = UserRepository()
@@ -28,7 +28,10 @@ def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, 
                 SignupForm(email="brand@example.com", name="Example", password="Password123!")
             )
         else:
+            from app.common.notifications import welcome_message
+
             user = await repository.create_oauth_user(
+                welcome=welcome_message(),
                 email="brand@example.com",
                 name="Example",
                 provider=provider,
@@ -135,7 +138,6 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
 
     import stripe
 
-    from app.core.config.settings import SETTINGS
     from app.models.user import Users
     from app.services.billing_notifications import BillingNotificationService
 
@@ -145,9 +147,9 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         client.post("/api/v1/auth/signup", json=build_signup_payload(email=email)).status_code
         == 200
     )
-    monkeypatch.setattr(SETTINGS, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "STRIPE_SECRET_KEY", "sk_test_fixture")
-    monkeypatch.setattr(SETTINGS, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
     obj = {
         "id": "sub_fixture",
         "customer": "cus_fixture",

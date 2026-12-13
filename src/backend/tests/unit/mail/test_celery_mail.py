@@ -8,9 +8,10 @@ import pytest
 from celery.exceptions import Retry
 from redis.exceptions import ConnectionError as RedisConnectionError
 
+from app.common.config.runtime import celery_config, mail_config
 from app.core.celery import mail
-from app.core.config.settings import SETTINGS, Settings
 from app.core.mail.queue import MAIL_TASK_NAME, MailQueueService
+from app.infrastructure.mail.config import MailConfig
 
 
 def message(kind="signup_verification", expires_at=None):
@@ -32,8 +33,8 @@ def test_producer_preserves_fields_and_expiry(monkeypatch, kind):
     # Given: enabled mail and a capture publisher.
     publish = AsyncMock(return_value="task-id")
     monkeypatch.setattr("app.core.mail.queue.publish_task", publish)
-    settings = Settings(LOGIN_ENABLED=True, EMAIL_ENABLED=True)
-    service = MailQueueService(settings)
+    settings = MailConfig(APP_BASE_URL="http://localhost:5173", EMAIL_ENABLED=True)
+    service = MailQueueService(settings, verification_minutes=19, reset_minutes=7)
     # When: the domain enqueues a localized link.
     enqueue = getattr(service, f"enqueue_{kind}")
     asyncio.run(
@@ -50,11 +51,7 @@ def test_producer_preserves_fields_and_expiry(monkeypatch, kind):
     assert job["kind"] == kind
     assert job["language"] == "ko"
     assert job["link"] == "https://example.com"
-    ttl = (
-        settings.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES
-        if kind == "signup_verification"
-        else settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
-    )
+    ttl = 19 if kind == "signup_verification" else 7
     assert job["expires_at"] - job["created_at"] == ttl * 60
 
 
@@ -63,7 +60,9 @@ def test_disabled_producer_does_not_contact_broker(monkeypatch):
     # Given: disabled email.
     publish = AsyncMock()
     monkeypatch.setattr("app.core.mail.queue.publish_task", publish)
-    service = MailQueueService(Settings(EMAIL_ENABLED=False))
+    service = MailQueueService(
+        MailConfig(APP_BASE_URL="http://localhost:5173", EMAIL_ENABLED=False)
+    )
     # When: either email is requested.
     for enqueue in (service.enqueue_signup_verification, service.enqueue_password_reset):
         asyncio.run(
@@ -75,9 +74,9 @@ def test_disabled_producer_does_not_contact_broker(monkeypatch):
 
 @pytest.fixture
 def delivery(monkeypatch):
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "EMAIL_QUEUE_MAX_RETRIES", 3)
-    monkeypatch.setattr(SETTINGS, "EMAIL_QUEUE_RETRY_DELAY_SECONDS", 2)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(celery_config, "EMAIL_QUEUE_MAX_RETRIES", 3)
+    monkeypatch.setattr(celery_config, "EMAIL_QUEUE_RETRY_DELAY_SECONDS", 2)
     sender = AsyncMock()
     archive = Mock()
     monkeypatch.setattr(mail.MAIL_SERVICE, "send_signup_verification_email", sender)
@@ -185,7 +184,7 @@ def test_failure_archive_is_idempotent(monkeypatch):
     mail.archive_failure(task_id="same-task", record=record)
     # Then: only one record remains.
     client = fakeredis.FakeRedis(server=server)
-    key = f"{SETTINGS.CELERY_KEY_PREFIX}mail:failures"
+    key = f"{celery_config.CELERY_KEY_PREFIX}mail:failures"
     assert client.hlen(key) == 1
     assert json.loads(client.hget(key, "same-task")) == record
 
@@ -194,7 +193,7 @@ def test_disabled_consumer_skips_smtp(delivery, monkeypatch):
     """Scenario: disabling email at the worker prevents pending jobs from sending."""
     # Given: email has been disabled since publication.
     sender, archive = delivery
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", False)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     # When: consuming a pending job.
     mail.send_mail.apply(kwargs={"message": message()}, throw=True)
     # Then: neither delivery nor error archival occurs.
@@ -239,7 +238,9 @@ def test_lifecycle_wake_uses_existing_queue_without_recipient_payload(monkeypatc
     # Given: an isolated queue service and captured publication.
     publish = AsyncMock()
     monkeypatch.setattr("app.core.mail.queue.publish_task", publish)
-    service = MailQueueService(Settings(EMAIL_ENABLED=enabled))
+    service = MailQueueService(
+        MailConfig(APP_BASE_URL="http://localhost:5173", EMAIL_ENABLED=enabled)
+    )
     # When: a committed outbox asks for a worker wake-up.
     asyncio.run(service.wake_lifecycle())
     # Then: disabled mode is silent; enabled mode sends only the task name and empty payload.
@@ -255,8 +256,8 @@ def test_code_mail_producer_and_worker_keep_purpose_and_expiry(monkeypatch, kind
     # Given: captured publication and a mocked SMTP boundary.
     publish = AsyncMock()
     monkeypatch.setattr("app.core.mail.queue.publish_task", publish)
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
-    queue = MailQueueService(Settings(EMAIL_ENABLED=True))
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
+    queue = MailQueueService(MailConfig(APP_BASE_URL="http://localhost:5173", EMAIL_ENABLED=True))
     # When: queueing and executing the exact generated job.
     asyncio.run(
         getattr(queue, f"enqueue_{kind}")(

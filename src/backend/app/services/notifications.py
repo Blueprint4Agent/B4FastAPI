@@ -3,32 +3,17 @@
 import hashlib
 import json
 
-from cryptography.fernet import Fernet
-
-from app.core.config.settings import SETTINGS
+from app.common.access import access_policy
+from app.common.notifications import cipher, notification_row
 from app.core.mail.queue import MAIL_QUEUE_SERVICE
 from app.core.mail.service import MAIL_SERVICE
 from app.core.observability.logging import get_logger
-from app.models.notification import MAX_DELIVERY_ATTEMPTS, Notification, Notifications
+from app.models.notification import MAX_DELIVERY_ATTEMPTS, Notifications
 from app.modules.notification.infrastructure.repository import (
     NotificationKind,
-    build_notification,
-    outbox_cipher,
 )
 
 logger = get_logger("app.service.notifications")
-
-
-def cipher() -> Fernet:
-    return outbox_cipher(SETTINGS.SECRET_KEY)
-
-
-def notification_row(
-    key: str, kind: NotificationKind, *, email: str, name: str, language: str = "en", plan: str = ""
-) -> Notification:
-    return build_notification(
-        SETTINGS.SECRET_KEY, key, kind, email=email, name=name, language=language, plan=plan
-    )
 
 
 async def wake_notifications() -> None:
@@ -42,7 +27,7 @@ async def wake_notifications() -> None:
 async def queue_notification(
     key: str, kind: NotificationKind, *, previous_key: str | None = None, **payload: str
 ) -> None:
-    if not SETTINGS.EMAIL_ENABLED:
+    if not access_policy().email:
         return
     if previous_key and await Notifications.exists(
         hashlib.sha256(previous_key.encode()).hexdigest()
@@ -57,8 +42,8 @@ async def deliver_notifications() -> None:
         row = await Notifications.claim()
         if row is None:
             return
-        if not SETTINGS.EMAIL_ENABLED or (
-            row.kind != "account_deleted" and not SETTINGS.STRIPE_ENABLED
+        if not access_policy().email or (
+            row.kind != "account_deleted" and not access_policy().billing
         ):
             await Notifications.finish(row, state="skipped")
             continue

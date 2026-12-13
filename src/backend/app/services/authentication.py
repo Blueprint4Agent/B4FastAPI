@@ -1,8 +1,8 @@
 """Authenticate bearer tokens and authorize authenticated users."""
 
+from app.common.access import access_policy
 from app.common.database import transactions
-from app.common.redis import redis_manager
-from app.core.config.settings import SETTINGS
+from app.common.session import sessions, tokens
 from app.models.user import UserResponse
 from app.modules.authorization.module import AuthorizationModuleImpl
 from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
@@ -10,8 +10,6 @@ from app.modules.credential.infrastructure.repository import SqlCredentialReposi
 from app.modules.credential.module import CredentialModuleImpl
 from app.modules.identity.infrastructure.repository import SqlIdentityRepository
 from app.modules.identity.module import IdentityModuleImpl
-from app.modules.session.infrastructure.repository import RedisSessionRepository
-from app.modules.session.infrastructure.token_provider import tokens
 from app.modules.session.module import SessionModuleImpl
 from app.modules.user.infrastructure.repository import SqlUserRepository
 from app.modules.user.module import UserModuleImpl
@@ -27,7 +25,7 @@ from app.usecases.verify_credential_owners import (
 async def authenticate_user(access_token: str) -> UserResponse:
     operation = AuthenticateUser(
         session=SessionModuleImpl(
-            RedisSessionRepository(redis_manager.get_client, SETTINGS.REFRESH_TOKEN_EXPIRE_DAYS),
+            sessions,
             tokens,
         ),
         user=UserModuleImpl(SqlUserRepository(transactions.current_session)),
@@ -52,7 +50,7 @@ async def verify_credential_owners(token_user_id: int, api_key_user_id: int) -> 
 
 async def authorize_account(user_id: int) -> None:
     authorization = AuthorizationModuleImpl()
-    if not authorization.requires_bootstrap_check(SETTINGS.APP_MODE):
+    if not access_policy().requires_bootstrap_check:
         return
     operation = AuthorizeAccount(
         identity=IdentityModuleImpl(SqlIdentityRepository(transactions.current_session)),

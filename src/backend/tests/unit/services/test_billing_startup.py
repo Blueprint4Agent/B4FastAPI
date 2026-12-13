@@ -8,7 +8,7 @@ import pytest
 import stripe
 from fastapi.testclient import TestClient
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import application_config, billing_config, oauth_config
 from app.services.billing import BillingService
 
 
@@ -23,7 +23,7 @@ def configured(monkeypatch):
         "STRIPE_SETUP_SUCCESS_URL": "http://localhost:5173/settings?setup={CHECKOUT_SESSION_ID}",
         "STRIPE_SETUP_CANCEL_URL": "http://localhost:5173/settings",
     }.items():
-        monkeypatch.setattr(SETTINGS, key, value)
+        monkeypatch.setattr(billing_config, key, value)
 
 
 @pytest.fixture
@@ -44,8 +44,8 @@ def transport(monkeypatch):
 def test_disabled_startup_never_constructs_provider(monkeypatch):
     """Scenario: disabled billing ignores missing configuration and performs no Stripe I/O."""
     # Given: disabled Stripe and a constructor that must not be called.
-    monkeypatch.setattr(SETTINGS, "STRIPE_ENABLED", False)
-    monkeypatch.setattr(SETTINGS, "STRIPE_SECRET_KEY", "")
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
+    monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "")
     constructor = AsyncMock(side_effect=AssertionError("Provider must not be constructed"))
     monkeypatch.setattr(stripe, "StripeClient", constructor)
     # When/Then: initialization returns without touching the provider.
@@ -69,7 +69,7 @@ def test_disabled_startup_never_constructs_provider(monkeypatch):
 def test_bad_config_aborts_before_network(configured, transport, monkeypatch, name, value):
     """Scenario: an invalid field is named without logging its secret or URL value."""
     # Given: enabled billing with one invalid setting.
-    monkeypatch.setattr(SETTINGS, name, value)
+    monkeypatch.setattr(billing_config, name, value)
     # When/Then: startup fails before calling Stripe, with a useful field name.
     with pytest.raises(RuntimeError, match=name) as exc:
         asyncio.run(BillingService().initialize())
@@ -83,11 +83,13 @@ def test_bad_config_aborts_before_network(configured, transport, monkeypatch, na
 def test_enabled_startup_uses_read_only_sdk_probe(configured, transport, monkeypatch, caplog, key):
     """Scenario: valid test/restricted/live keys are checked through the real SDK without mutation."""
     # Given: valid local configuration; account activation is not a condition for sandbox use.
-    monkeypatch.setattr(SETTINGS, "STRIPE_SECRET_KEY", key)
+    monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", key)
     monkeypatch.setattr(
-        SETTINGS, "STRIPE_SETUP_SUCCESS_URL", "https://example.com/?setup={CHECKOUT_SESSION_ID}"
+        billing_config,
+        "STRIPE_SETUP_SUCCESS_URL",
+        "https://example.com/?setup={CHECKOUT_SESSION_ID}",
     )
-    monkeypatch.setattr(SETTINGS, "STRIPE_SETUP_CANCEL_URL", "https://example.com/")
+    monkeypatch.setattr(billing_config, "STRIPE_SETUP_CANCEL_URL", "https://example.com/")
     close = AsyncMock()
     original_close = stripe.HTTPXClient.close_async
 
@@ -159,7 +161,7 @@ def test_network_timeout_aborts_startup(configured, transport, error):
 def test_live_configuration_requires_https(configured, transport, monkeypatch):
     """Scenario: a live key with insecure return URLs fails before reaching Stripe."""
     # Given: the default HTTP fixture URLs with a live secret.
-    monkeypatch.setattr(SETTINGS, "STRIPE_SECRET_KEY", "sk_live_privatefixture")
+    monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_live_privatefixture")
     # When/Then: local validation explains the required HTTPS return URLs.
     with pytest.raises(RuntimeError, match="live mode requires HTTPS"):
         asyncio.run(BillingService().initialize())
@@ -173,8 +175,8 @@ def test_lifespan_waits_for_stripe_before_migrations(configured, transport, monk
     from app.main import create_app
 
     # Given: isolated application dependencies and the actual Stripe SDK probe.
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "OAUTH_ENABLED", False)
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
+    monkeypatch.setattr(oauth_config, "OAUTH_ENABLED", False)
     monkeypatch.setattr(lifecycle.MAIL_SERVICE, "initialize", AsyncMock())
     migrations = AsyncMock()
     monkeypatch.setattr(lifecycle, "run_startup_schema_migrations", migrations)
@@ -207,7 +209,7 @@ def test_lifespan_waits_for_stripe_before_migrations(configured, transport, monk
 
 def test_enabled_billing_requires_subscription_prices(configured, transport, monkeypatch):
     """The single enabled switch validates plan prices before provider I/O."""
-    monkeypatch.setattr(SETTINGS, "STRIPE_MONTHLY_KRW_PRICE_ID", "")
+    monkeypatch.setattr(billing_config, "STRIPE_MONTHLY_KRW_PRICE_ID", "")
     with pytest.raises(RuntimeError, match="subscription Price IDs"):
         asyncio.run(BillingService().initialize())
     transport.assert_not_awaited()
