@@ -22,14 +22,14 @@ from app.models.admin import (
     AdminEnvironmentValues,
     AdminStatusResponse,
 )
-from app.models.user import (
+from app.models.user import Users
+from app.services.billing import BillingService
+from app.usecases.contracts.account import UserRole
+from app.usecases.contracts.user_directory import (
     AdminUserListResponse,
     AdminUserResponse,
-    UserRole,
     UserRoleStatsResponse,
-    Users,
 )
-from app.services.billing import BillingService
 
 
 class AdminService:

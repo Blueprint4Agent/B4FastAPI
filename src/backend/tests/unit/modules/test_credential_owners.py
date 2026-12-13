@@ -4,7 +4,11 @@ import pytest
 
 from app.modules.authorization.exceptions import CredentialOwnerMismatch
 from app.modules.authorization.module import AuthorizationModuleImpl
-from app.usecases.verify_credential_owners import Input, Output, VerifyCredentialOwners
+from app.usecases.request_access.verify_credential_owners import (
+    Input,
+    Output,
+    VerifyCredentialOwners,
+)
 
 
 def test_matching_credential_owners_are_accepted():

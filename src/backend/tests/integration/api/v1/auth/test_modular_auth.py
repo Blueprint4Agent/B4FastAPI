@@ -198,8 +198,8 @@ def test_welcome_failure_preserves_activation(email_enabled_integration_client, 
 def test_deletion_rollback_keeps_account_and_discards_notice(integration_client, monkeypatch):
     """Scenario: failed deletion cannot leave a pending notice or start post-commit cleanup."""
     from app.models.notification import Notification
+    from app.modules.profile_photo.infrastructure.storage import StoredProfilePhotos
     from app.modules.user.infrastructure.repository import SqlUserRepository
-    from app.services.profile_photo import ProfilePhotoService
     from tests.fixtures.account import request_delete_code
 
     client = integration_client
@@ -210,7 +210,7 @@ def test_deletion_rollback_keeps_account_and_discards_notice(integration_client,
     payload = {"email": signup["email"], "code": code}
     cleanup = AsyncMock()
     revoke = AsyncMock()
-    monkeypatch.setattr(ProfilePhotoService, "cleanup", cleanup)
+    monkeypatch.setattr(StoredProfilePhotos, "cleanup", cleanup)
     monkeypatch.setattr(RedisSessionRepository, "revoke_all", revoke)
 
     async def notice():

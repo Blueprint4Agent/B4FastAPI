@@ -1,8 +1,8 @@
 from .domain.entity import Session
 from .domain.policy import SessionPolicy
 from .domain.token import TokenProvider
-from .exceptions import InvalidAccessToken, InvalidSession, MissingRefreshCredentials
-from .interface import Renewal, SessionModule
+from .exceptions import InvalidAccessToken, InvalidCsrf, InvalidSession, MissingRefreshCredentials
+from .interface import IssuedSession, RefreshCredentials, Renewal, SessionModule
 from .repository import SessionRepository
 
 
@@ -17,8 +17,11 @@ class SessionModuleImpl(SessionModule):
             raise InvalidAccessToken()
         return user_id
 
-    def issue(self, user_id: int, email: str) -> tuple[str, str]:
-        return self._tokens.issue(user_id, email)
+    def issue(self, user_id: int, email: str) -> IssuedSession:
+        access, refresh = self._tokens.issue(user_id, email)
+        return IssuedSession(
+            session_id=self._tokens.session_id(), refresh_token=refresh, access_token=access
+        )
 
     async def store(self, user_id: int, session_id: str, token: str, remember: bool) -> None:
         await self._repository.store(user_id, session_id, token, remember)
@@ -26,8 +29,10 @@ class SessionModuleImpl(SessionModule):
     async def revoke_all(self, user_id: int) -> None:
         await self._repository.revoke_all(user_id)
 
-    def issue_refresh(self) -> str:
-        return self._tokens.refresh_token()
+    def issue_refresh(self) -> RefreshCredentials:
+        return RefreshCredentials(
+            session_id=self._tokens.session_id(), refresh_token=self._tokens.refresh_token()
+        )
 
     async def _verified(self, session_id: str, token: str | None, user_id: int | None) -> Session:
         if not session_id or not token:
@@ -40,13 +45,17 @@ class SessionModuleImpl(SessionModule):
 
     async def authenticate_refresh(
         self,
-        session_id: str,
+        session_id: str | None,
         token: str | None,
         user_id: int | None,
         *,
-        uses_cookies: bool,
+        cookie_session_id: str | None = None,
+        cookie_token: str | None = None,
         csrf: str | None,
     ) -> Renewal:
+        session_id, token, uses_cookies = SessionPolicy.refresh_credentials(
+            session_id, token, cookie_session_id, cookie_token
+        )
         if uses_cookies:
             SessionPolicy.require_csrf(await self._repository.csrf(session_id), csrf)
         if not session_id or not token:
@@ -61,7 +70,11 @@ class SessionModuleImpl(SessionModule):
             raise InvalidSession()
         return access
 
-    async def bootstrap_csrf(self, session_id: str, token: str | None) -> str:
+    async def bootstrap_csrf(
+        self, session_id: str, token: str | None, *, requested: bool = True
+    ) -> str:
+        if not requested:
+            raise InvalidCsrf()
         await self._verified(session_id, token, None)
         proof = await self._repository.get_or_create_csrf(session_id)
         if proof is None:

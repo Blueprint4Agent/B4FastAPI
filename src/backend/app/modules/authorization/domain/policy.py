@@ -1,9 +1,23 @@
 from dataclasses import dataclass
 
-from app.modules.authorization.exceptions import CredentialOwnerMismatch, InsufficientRole
+from app.modules.authorization.exceptions import (
+    CredentialOwnerMismatch,
+    CredentialsRequired,
+    EmailDisabled,
+    InsufficientRole,
+    LoginDisabled,
+    SessionRequired,
+)
 
 
 class AuthorizationPolicy:
+    @staticmethod
+    def require_principal(*, present: bool, session_only: bool) -> None:
+        if not present:
+            if session_only:
+                raise SessionRequired()
+            raise CredentialsRequired()
+
     _ALLOWED_ROLES = {
         "admin_access": ("admin",),
         "directory_read": ("admin", "manager"),
@@ -42,3 +56,16 @@ class AccessPolicy:
     @property
     def allows_bootstrap(self) -> bool:
         return self.mode == "development" and not self.login
+
+    def require_login(self) -> None:
+        if not self.login:
+            raise LoginDisabled()
+
+    def require_email(self) -> None:
+        self.require_login()
+        if not self.email:
+            raise EmailDisabled()
+
+    def require_bootstrap(self) -> None:
+        if not self.allows_bootstrap:
+            raise ValueError("Bootstrap requires development mode with login disabled.")

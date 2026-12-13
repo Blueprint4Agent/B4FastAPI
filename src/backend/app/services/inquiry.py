@@ -9,8 +9,8 @@ from app.models.inquiry import (
     InquiryReply,
     InquiryStatus,
 )
-from app.models.user import UserResponse, UserRole
 from app.services.inbox import InboxService
+from app.usecases.contracts.account import UserResponse, UserRole
 
 
 class InquiryService:

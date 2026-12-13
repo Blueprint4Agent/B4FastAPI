@@ -32,7 +32,8 @@ from app.core.observability.startup_display import (
 from app.infrastructure.database.migrations import run_startup_schema_migrations
 from app.services.admin import DEMO_SNAPSHOTS
 from app.services.billing import BillingService
-from app.services.bootstrap import BootstrapService
+from app.usecases import startup
+from app.usecases.contracts.account import UserResponse
 
 logger = get_logger("app.main")
 
@@ -91,7 +92,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.info("Database initialization complete.")
             app.state.bootstrap_user = None
             if not application_config.LOGIN_ENABLED:
-                app.state.bootstrap_user = await BootstrapService().initialize()
+                app.state.bootstrap_user = UserResponse.model_validate(await startup.initialize())
         logger.info("Application startup sequence complete.")
         yield
     finally:

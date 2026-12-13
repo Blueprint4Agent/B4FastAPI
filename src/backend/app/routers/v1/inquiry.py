@@ -12,9 +12,9 @@ from app.models.inquiry import (
     InquiryStatus,
     InquiryStatusForm,
 )
-from app.models.user import UserResponse
 from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
 from app.services.inquiry import InquiryService
+from app.usecases.contracts.account import UserResponse
 
 router = APIRouter()
 errors = current_user_error_responses(inquiry_error_responses(*InquiryErrorCode))

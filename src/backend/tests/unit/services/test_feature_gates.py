@@ -7,13 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.common.config.runtime import application_config, billing_config, mail_config, oauth_config
-from app.core.error import AuthException
+from app.common.database import transactions
+from app.common.exceptions import DomainError
 from app.core.error.billing_exception import BillingException
 from app.main import create_app
-from app.models.oauth import OAuthProvider
-from app.models.user import SignupForm
-from app.services.auth import AuthService
 from app.services.billing import BillingService
+from app.usecases import account_recovery, oauth, registration, session
 
 
 @pytest.mark.parametrize("billing", [False, True])
@@ -29,49 +28,40 @@ def test_public_config_single_billing_flag(monkeypatch, billing):
 )
 def test_login_disabled_blocks_entry_operations(monkeypatch, operation):
     # Given: disabled login and repository/token/provider tripwires.
-    import app.services.auth as auth
 
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     forbidden = AsyncMock(side_effect=AssertionError("Disabled operation reached I/O"))
-    monkeypatch.setattr(auth.transactions, "execute", forbidden)
+    monkeypatch.setattr(transactions, "execute", forbidden)
     from app.common.redis import redis_manager
 
     monkeypatch.setattr(redis_manager, "get_client", forbidden)
-    service = AuthService()
     operations = {
-        "signup": lambda: service.signup(
-            SignupForm(email="fixture@example.com", name="Fixture", password="Password123!")
-        ),
-        "refresh": lambda: service.refresh_with_request_context(
-            request=Mock(), user_id=1, session_id="sid", refresh_token="token"
-        ),
-        "verify": lambda: service.verify_email("token"),
-        "reset": lambda: service.reset_password("token", "Password123!"),
-        "forgot": lambda: service.request_password_reset("fixture@example.com"),
-        "resend": lambda: service.resend_verification_email("fixture@example.com"),
-        "oauth": lambda: service.oauth_callback_login(
-            OAuthProvider.GOOGLE, "code", "state", "https://example.com", Mock(), "sid"
-        ),
+        "signup": lambda: registration.signup(Mock()),
+        "refresh": lambda: session.refresh(Mock()),
+        "verify": lambda: registration.verify(Mock()),
+        "reset": lambda: account_recovery.reset(Mock()),
+        "forgot": lambda: account_recovery.request_reset(Mock()),
+        "resend": lambda: registration.resend(Mock()),
+        "oauth": lambda: oauth.complete(Mock(provider="google")),
     }
     # When/Then: all entry operations reject before side effects.
-    with pytest.raises(AuthException) as error:
+    with pytest.raises(DomainError) as error:
         asyncio.run(operations[operation]())
-    assert error.value.code.error == "LOGIN_DISABLED"
+    assert error.value.code == "LOGIN_DISABLED"
     forbidden.assert_not_awaited()
 
 
 def test_email_disabled_preserves_verification_token(monkeypatch):
-    import app.services.auth as auth
 
     # Given: email is off but ordinary login remains available.
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     consume = AsyncMock()
-    monkeypatch.setattr(auth.transactions, "execute", consume)
+    monkeypatch.setattr(transactions, "execute", consume)
     # When/Then: direct verification cannot consume a token or change a user.
-    with pytest.raises(AuthException) as error:
-        asyncio.run(AuthService().verify_email("token"))
-    assert error.value.code.error == "EMAIL_DISABLED"
+    with pytest.raises(DomainError) as error:
+        asyncio.run(registration.verify(registration.VerifyInput("token", "en")))
+    assert error.value.code == "EMAIL_DISABLED"
     consume.assert_not_awaited()
 
 
@@ -79,7 +69,6 @@ def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
     # Given: OAuth is off independently of password login.
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
     monkeypatch.setattr(oauth_config, "OAUTH_ENABLED", False)
-    service = AuthService()
     consume = AsyncMock()
     exchange = AsyncMock()
     monkeypatch.setattr(
@@ -89,13 +78,9 @@ def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
         "app.modules.oauth.infrastructure.provider.HttpOAuthProvider.fetch_identity", exchange
     )
     # When/Then: a previously issued callback cannot start a provider exchange.
-    with pytest.raises(AuthException) as error:
-        asyncio.run(
-            service.oauth_callback_login(
-                OAuthProvider.GOOGLE, "code", "state", "https://example.com", Mock(), "sid"
-            )
-        )
-    assert error.value.code.error == "OAUTH_PROVIDER_NOT_ENABLED"
+    with pytest.raises(DomainError) as error:
+        asyncio.run(oauth.complete(Mock(provider="google")))
+    assert error.value.code == "OAUTH_PROVIDER_NOT_ENABLED"
     consume.assert_not_awaited()
     exchange.assert_not_awaited()
 

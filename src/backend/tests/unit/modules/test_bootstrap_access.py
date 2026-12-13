@@ -7,7 +7,7 @@ from app.modules.authorization.exceptions import InsufficientRole
 from app.modules.authorization.module import AuthorizationModuleImpl
 from app.modules.identity.module import IdentityModuleImpl
 from app.modules.identity.repository import IdentityRepository
-from app.usecases.authorize_account import AuthorizeAccount, Input, Output
+from app.usecases.request_access.authorize_account import AuthorizeAccount, Input, Output
 
 
 def test_only_production_requires_bootstrap_check(monkeypatch):

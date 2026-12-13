@@ -11,6 +11,32 @@ import check_backend_architecture as checker
 
 
 class GenericSchemaBoundaryTests(unittest.TestCase):
+    def test_account_routes_only_see_the_matching_public_workflow(self):
+        allowed = checker.modular_import_allowed
+        route = "app.routers.v1.sign_in"
+        self.assertTrue(allowed(route, "app.usecases.sign_in"))
+        for target in (
+            "app.services.auth.AuthService", "app.modules.user.interface.UserModule",
+            "app.common.access.users", "app.usecases.registration",
+            "app.usecases.sign_in.login.Login", "app.infrastructure.database",
+            "app.core.object_storage.ObjectStorage", "app.models.user.UserResponse", "redis.Redis", "app.deps.get_object_storage",
+        ):
+            self.assertFalse(allowed(route, target), target)
+        self.assertFalse(allowed("app.usecases.sign_in", "app.modules.user.infrastructure.repository.SqlUserRepository"))
+        self.assertFalse(allowed("app.usecases.sign_in.login", "app.common.access.users"))
+        self.assertFalse(allowed("app.modules.user.infrastructure.accounts", "app.models.api_key.APIKey"))
+
+    def test_session_workflow_imports(self):
+        for name in ("oauth", "sign_in", "session"):
+            package = f"app.usecases.{name}"
+            self.assertFalse(checker.modular_import_allowed(package, "app.common.session.session"))
+            for other in ("oauth", "sign_in", "session"):
+                self.assertEqual(checker.modular_import_allowed(
+                    f"app.routers.v1.{other}", package
+                ), name == other)
+        self.assertFalse(checker.action_port_allowed("app.usecases.session.logout", "app.common.access.users"))
+        self.assertTrue(checker.action_port_allowed("app.usecases.session.logout", "app.common.session.session"))
+
     def check_fixture(self, models: str, imported: str) -> int:
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -107,17 +133,17 @@ class ModuleBoundaryTests(unittest.TestCase):
 
     def test_api_key_contracts(self):
         allowed = checker.modular_import_allowed
-        self.assertTrue(allowed("app.usecases.authenticate_api_key", "app.modules.user.interface.UserInfo"))
-        self.assertTrue(allowed("app.usecases.create_api_key", "app.modules.api_key.interface.APIKeyInfo"))
+        self.assertTrue(allowed("app.usecases.request_access.authenticate_api_key", "app.usecases.contracts.principal.Principal"))
+        self.assertTrue(allowed("app.usecases.developer_access.create_api_key", "app.modules.api_key.interface.APIKeyInfo"))
         self.assertTrue(allowed("app.modules.api_key.infrastructure.repository", "app.models.api_key.APIKey"))
-        self.assertFalse(allowed("app.usecases.login", "app.modules.api_key.interface.APIKeyInfo"))
-        self.assertFalse(allowed("app.usecases.create_api_key", "app.modules.api_key.domain.entity.NewAPIKey"))
+        self.assertFalse(allowed("app.usecases.sign_in.login", "app.modules.api_key.interface.APIKeyInfo"))
+        self.assertFalse(allowed("app.usecases.developer_access.create_api_key", "app.modules.api_key.domain.entity.NewAPIKey"))
         self.assertFalse(allowed("app.modules.api_key.infrastructure.repository", "app.models.user.User"))
         self.assertFalse(allowed("app.modules.api_key.module", "app.modules.user.repository.UserRepository"))
 
     def test_only_module_contracts_and_owned_adapters(self):
         for module, target in [
-            ("app.usecases.login", "app.modules.user.repository.UserRepository"),
+            ("app.usecases.sign_in.login", "app.modules.user.repository.UserRepository"),
             ("app.modules.session.module", "app.modules.user.interface.UserModule"),
             ("app.modules.user.module", "app.modules.user.infrastructure.repository.SqlUserRepository"),
             ("app.modules.user.infrastructure.repository", "app.models.user.Credential"),
@@ -128,5 +154,5 @@ class ModuleBoundaryTests(unittest.TestCase):
             with self.subTest(module=module, target=target):
                 self.assertFalse(checker.modular_import_allowed(module, target))
         self.assertTrue(checker.modular_import_allowed(
-            "app.usecases.login", "app.modules.user.interface.UserModule"
+            "app.usecases.sign_in.login", "app.modules.user.interface.UserModule"
         ))

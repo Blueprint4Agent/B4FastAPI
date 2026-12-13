@@ -48,6 +48,17 @@ src/backend/
         domain/
         infrastructure/
     usecases/
+      registration/
+      sign_in/
+      oauth/
+      session/
+      account_recovery/
+      my_account/
+      user_directory/
+      developer_access/
+      request_access/
+      startup/
+      contracts/
     infrastructure/
       database/
         base.py
@@ -91,12 +102,17 @@ src/backend/
     routers/
       exception_handlers.py
       v1/
-        auth.py
-        api_key.py
+        registration.py
+        sign_in.py
+        oauth.py
+        session.py
+        account_recovery.py
+        my_account.py
+        user_directory.py
+        developer_access.py
         events.py
     services/
-      auth.py
-      api_key.py
+      billing.py
       realtime.py
     utils/
       billing.py
@@ -217,6 +233,21 @@ flowchart TD
 - Operational note:
 1. If frontend build output is not present under `app/static/dist`, static mount/fallback is skipped
 
+### Account request boundaries
+
+Each migrated `routers/v1/<workflow>.py` calls its matching `usecases/<workflow>`
+package and uses public data from `usecases/contracts`. Registration, password sign-in, OAuth, session management,
+recovery, personal accounts, directory access and developer keys are separate workflows.
+The `sign_in`, `oauth` and `session` packages only re-export their inputs and actions.
+Each action injects shared ports into its operation. Session issues the session ID and
+requires CSRF proof if either refresh credential comes from a cookie.
+Guards call `request_access` and development provisioning uses `startup`.
+These workflows replace the service step in the legacy guidance below. Their routers
+cannot access models, services, modules, repositories or application state.
+Pydantic reads only public fields from the operation result. Link declared `@errors`
+to the endpoint with `@errors_from`. Swagger combines these with dependency failures
+as per-status examples in `/docs/openapi.json`. The client schema stays at `/openapi.json`.
+
 ## 0.3) Router-Service-Util-DB Relationship
 
 ```mermaid
@@ -314,7 +345,7 @@ specialization of the repository boundary. Other paths still follow the existing
 - DeleteAccount confirms the email before consuming the code. User rechecks it under
   the role-change lock and protects the last active administrator. Billing checks its
   own checkout history. Notification stages the encrypted notice in the same transaction
-  as deletion. Only after commit does AuthService clean the final photo through the
+  as deletion. Only after commit does the my_account workflow clean the final photo through the
   ProfilePhotoModule contract, clear tokens and wake delivery. Rollback cannot restore the code.
 - StartOAuthLogin uses the shared Redis client without opening a SQL session.
   CompleteOAuthLogin consumes provider-bound state once with GETDEL before provider I/O.
@@ -324,13 +355,13 @@ specialization of the repository boundary. Other paths still follow the existing
   A new identity, login metadata and optional welcome inbox item commit together.
   Only new accounts receive a welcome email. Session stores the renewal after commit.
   Callback failures preserve the redirect contract. A failed login needs a fresh state.
-- For a supplied bearer token, get_current_token_user delegates to the authentication
-  service and AuthenticateUser. Session verifies the JWT before the first SQL query.
+- For a supplied bearer token, get_current_token_user calls request_access.bearer and
+  AuthenticateUser. Session verifies the JWT before the first SQL query.
   User resolves the active account, Credential reads password presence without loading
   a digest and Identity lists connected providers. These reads share one transaction.
   Invalid tokens retain the bearer 401 response. Missing or inactive users return 404.
   The dependency handles absent credentials.
-- The authentication service asks Authorization whether the runtime requires a
+- The request_access workflow asks Authorization whether the runtime requires a
   bootstrap check. Development skips the extra transaction. In production,
   AuthorizeAccount asks Identity for the bootstrap provider and Authorization
   rejects bootstrap accounts with 403 INSUFFICIENT_ROLE. Bearer access is checked
@@ -369,8 +400,8 @@ specialization of the repository boundary. Other paths still follow the existing
 - login_attempt limits password failures per IP, independently of account and session
   state. Redis stores the first-failure window and count. Domain policy computes
   remaining attempts. Successful login clears the counter.
-- AuthService constructs the modules with their adapters and passes the required
-  module contracts directly to each use case. TransactionExecutor receives an
+- Common providers bind module adapters. Workflow packages inject the required
+  module contracts into each operation. TransactionExecutor receives an
   operation and input. SQL repositories use the injected current_session callable
   to share one session during execution. The executor clears it before after_commit.
   Bootstrap manages application lifecycle only. Use cases coordinate module operations.
@@ -402,13 +433,13 @@ call or framework type alone is not evidence that another service is needed.
 
 - Review all route entry points, including handlers in `app/main.py`. Business
   workflows that combine user lookup, authentication/session issuance or provider
-  decisions belong in services; handlers own HTTP parsing and response rendering.
+  decisions belong in use cases or existing services. Handlers parse and render HTTP.
 - Routers may directly use pure technical/transport utilities: random session ID
   generation, cookie helpers, language/header parsing, URL construction, logging
   and error-response builders. Do not add forwarding services just to wrap these.
   Core imports are reviewed by their responsibility, not prohibited by directory.
 - Route guards in `app/deps.py` pass the authenticated role and requested permission
-  to `AuthorizeUser` through the authentication service. The Authorization module
+  to `AuthorizeUser` through request_access. The Authorization module
   grants `admin_access` to administrators and `directory_read` to administrators
   and managers. It denies unknown permissions without querying storage.
 - Feature-specific decisions such
@@ -420,13 +451,9 @@ call or framework type alone is not evidence that another service is needed.
   utilities/adapters. Do not call another service's private methods/provider client.
   Keep provider timeout/error mapping and current-state/ownership checks with the
   operation, rather than exposing raw SDK clients as a substitute public interface.
-- HTTP-focused AuthService methods may accept Request to read IP, User-Agent and
-  cookies. This is an allowed adapter boundary, not a violation requiring DTOs or
-  another service. Split request values when reuse or concrete testing needs justify
-  it. The same reasoning permits Request for SSE disconnect handling.
-- Propagate domain exceptions to the global handler. Router catches are reserved for
-  explicit transport behavior such as OAuth redirects or cookie cleanup. Preserve
-  shared error models when statuses overlap. Startup/worker infrastructure failures
+- Account and API key routers parse cookies and headers. Modules raise domain errors.
+  The global handler renders errors and OAuth failure redirects.
+  Startup/worker infrastructure failures
   are not automatically HTTP domain failures. Relational persistence follows the
   separate mandatory repository boundary above; Redis is outside that boundary.
 
@@ -459,7 +486,7 @@ flowchart LR
     end
 
     subgraph Service["Service Layer"]
-        AS["api_key.py"]
+        AS["key_events.py"]
         RS["realtime.py"]
     end
 

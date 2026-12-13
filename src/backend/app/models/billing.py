@@ -91,7 +91,8 @@ class BillingCustomers:
 
     @staticmethod
     async def owner(customer_id: str, livemode: bool):
-        from app.models.user import User, UserResponse
+        from app.models.user import User
+        from app.usecases.contracts.account import UserResponse
 
         async with get_db() as db:
             user = await db.scalar(

@@ -85,7 +85,7 @@ app.core.celery.app:celery_app ...` (replace `...` with `inspect ping` or
 
 ## Authentication mail
 
-AuthService calls `core/mail/queue.py` asynchronously. `b4fastapi.mail.send` runs
+The notification adapter calls `core/mail/queue.py` asynchronously. `b4fastapi.mail.send` runs
 `MailService` in a standalone worker; the API no longer starts a BRPOP consumer.
 EMAIL_ENABLED=false skips both publication and consumption. Existing
 EMAIL_QUEUE_MAX_RETRIES (default 3) and EMAIL_QUEUE_RETRY_DELAY_SECONDS (default 2)

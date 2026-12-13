@@ -65,7 +65,7 @@ src/backend/tests/
 
 ## 3) Core Principles
 
-1. Keep `Router -> Service` boundary explicit in tests.
+1. Keep `Router -> Use case / Service` boundary explicit in tests.
 2. Prefer fast, deterministic tests first (smoke + API contract).
 3. Use `dependency_overrides` for router tests to replace service/auth dependencies.
 4. Avoid real external I/O in smoke/API contract tests.
@@ -83,7 +83,7 @@ src/backend/tests/
 For each API domain:
 1. Create `tests/api/v1/<domain>/test_<domain>_api.py`.
 2. Build a small test app and include only the target router.
-3. Override dependencies (`AuthService`, `APIKeyService`, `get_current_user`, etc.).
+3. Patch public account and API key actions and override guards such as `get_current_user`.
 4. Assert status code + essential response contract.
 
 Mandatory coverage per domain (minimum):

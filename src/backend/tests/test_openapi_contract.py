@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,7 +13,7 @@ from app.core.realtime.contracts import RealtimeStreamEvent
 from app.core.realtime.events import build_realtime_event, encode_sse_event
 from app.deps import get_current_user
 from app.main import create_app
-from app.services.auth import AuthService
+from app.usecases import my_account
 
 pytestmark = pytest.mark.api_test
 
@@ -115,23 +116,22 @@ def test_sse_and_oauth_describe_the_actual_transport(contract_app):
         assert "content" not in responses["307"]
 
 
-def test_domain_and_unexpected_errors_preserve_both_envelopes(contract_app, sample_user):
+def test_domain_and_unexpected_errors_preserve_both_envelopes(
+    contract_app, sample_user, monkeypatch
+):
     """Scenario: a domain 500 and an unexpected 500 retain their distinct existing payloads."""
 
-    class FailingAuthService:
-        failure = AuthException(AuthErrorCode.PROFILE_UPDATE_FAILED)
-
-        async def update_profile(self, **kwargs):
-            raise self.failure
-
-    # Given: an authenticated route with controllable service failures.
-    service = FailingAuthService()
+    failure = AsyncMock(
+        side_effect=[
+            AuthException(AuthErrorCode.PROFILE_UPDATE_FAILED),
+            RuntimeError("test failure"),
+        ]
+    )
+    monkeypatch.setattr(my_account, "update_profile", failure)
     contract_app.dependency_overrides[get_current_user] = lambda: sample_user
-    contract_app.dependency_overrides[AuthService] = lambda: service
     client = TestClient(contract_app, raise_server_exceptions=False)
     # When: domain and unexpected failures occur on the same endpoint.
     domain = client.patch("/api/v1/auth/me", json={"name": "Tester"})
-    service.failure = RuntimeError("test failure")
     unexpected = client.patch("/api/v1/auth/me", json={"name": "Tester"})
     # Then: neither wire shape is silently changed or omitted from the schema.
     assert domain.status_code == unexpected.status_code == 500
@@ -175,3 +175,23 @@ def test_photo_error_descriptions_are_stable_across_python_versions(contract_app
     responses = contract_app.openapi()["paths"]["/api/v1/auth/me/photo"][method]["responses"]
     assert responses["413"]["description"] == "Content Too Large"
     assert responses["422"]["description"] == "Unprocessable Content"
+
+
+def test_workflow_and_nested_authentication_errors_are_documented(contract_app):
+    client = TestClient(contract_app)
+    assert "./docs/openapi.json" in client.get("/docs").text
+    paths = client.get("/docs/openapi.json").json()["paths"]
+
+    def codes(path, method, status):
+        response = paths["/api/v1/auth/" + path][method]["responses"][status]
+        examples = response["content"]["application/json"]["examples"]
+        assert all(entry["value"]["detail"]["error"] == key for key, entry in examples.items())
+        return set(examples)
+
+    assert codes("login", "post", "403") == {"LOGIN_DISABLED", "EMAIL_NOT_VERIFIED"}
+    assert codes("me", "get", "401") == {"INVALID_TOKEN", "API_KEY_INVALID"}
+    assert codes("me/password/code", "post", "401") == {"INVALID_TOKEN", "INVALID_CREDENTIALS"}
+    assert "413" not in paths["/api/v1/auth/me/photo"]["get"]["responses"]
+    assert "413" not in paths["/api/v1/auth/me/photo"]["delete"]["responses"]
+    canonical = contract_app.openapi()["paths"]["/api/v1/auth/login"]["post"]["responses"]
+    assert "examples" not in canonical["403"]["content"]["application/json"]

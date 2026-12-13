@@ -65,7 +65,7 @@ src/backend/tests/
 
 ## 3) 핵심 원칙
 
-1. 테스트에서 `Router -> Service` 경계를 명확히 유지
+1. 테스트에서 `Router -> Use case / Service` 경계를 명확히 유지
 2. 빠르고 결정적인 테스트를 우선 (smoke + API contract)
 3. router 테스트에서는 `dependency_overrides`로 서비스/인증 의존성을 대체
 4. smoke/API contract 테스트에서 실제 외부 I/O 사용 금지
@@ -83,7 +83,7 @@ src/backend/tests/
 각 API 도메인에 대해:
 1. `tests/api/v1/<domain>/test_<domain>_api.py` 생성
 2. 작은 테스트 앱을 구성하고 대상 router만 include
-3. 의존성 override 적용 (`AuthService`, `APIKeyService`, `get_current_user` 등)
+3. 계정 및 API 키는 공개 유즈케이스를 대체하고 인증은 `get_current_user` 등을 override합니다.
 4. status code + 핵심 응답 계약 검증
 
 도메인별 필수 최소 커버리지:

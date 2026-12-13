@@ -19,7 +19,7 @@ def test_csrf_concurrent_bootstrap_expiry_renewal_and_revocation():
 
         async def authenticate(proof):
             return await session.authenticate_refresh(
-                "session", "refresh", 1, uses_cookies=True, csrf=proof
+                None, None, 1, cookie_session_id="session", cookie_token="refresh", csrf=proof
             )
 
         with pytest.raises(InvalidSession):
@@ -66,15 +66,26 @@ def test_explicit_refresh_rejects_wrong_owner_or_token_and_malformed_records():
         await session.store(1, "sid", "secret", False)
         for owner, token in ((2, "secret"), (1, "wrong"), (1, "한글")):
             with pytest.raises(InvalidSession):
-                await session.authenticate_refresh(
-                    "sid", token, owner, uses_cookies=False, csrf=None
-                )
+                await session.authenticate_refresh("sid", token, owner, csrf=None)
         for raw in ("bad", "[]", "null", "{}"):
             await redis.set("refresh_session:sid", raw)
             with pytest.raises(InvalidSession):
-                await session.authenticate_refresh(
-                    "sid", "secret", 1, uses_cookies=False, csrf=None
-                )
+                await session.authenticate_refresh("sid", "secret", 1, csrf=None)
         await redis.aclose()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("sid", "token", "expected"),
+    [
+        ("body-id", "body-token", ("body-id", "body-token", False)),
+        ("body-id", None, ("body-id", "cookie-token", True)),
+        (None, "body-token", ("cookie-id", "body-token", True)),
+        ("", "", ("cookie-id", "cookie-token", True)),
+    ],
+)
+def test_refresh_credential_precedence(sid, token, expected):
+    from app.modules.session.domain.policy import SessionPolicy
+
+    assert SessionPolicy.refresh_credentials(sid, token, "cookie-id", "cookie-token") == expected

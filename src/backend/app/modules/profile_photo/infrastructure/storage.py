@@ -1,45 +1,25 @@
 """Private profile images; storage failure never replaces the last confirmed photo."""
 
 from collections.abc import AsyncIterable
-from io import BytesIO
 from uuid import uuid4
 
-from fastapi import Depends
-from PIL import Image, ImageOps, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
 from app.common.storage import storage_identity
 from app.core.error import AuthErrorCode, AuthException
 from app.core.object_storage import ObjectStorage, StorageError, StorageErrorCode
 from app.core.observability.logging import get_logger
-from app.deps import get_object_storage
 from app.models.profile_photo import PhotoPersistenceError, ProfilePhotos
-from app.models.user import UserResponse, Users
+
+from .image import normalize_image
 
 logger = get_logger(__name__)
 PHOTO_PATH = "/api/v1/auth/me/photo"
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 
 
-def normalize_image(data: bytes) -> bytes:
-    try:
-        with Image.open(BytesIO(data), formats=["PNG", "JPEG", "WEBP", "GIF"]) as source:
-            if source.width * source.height > 16_000_000:
-                raise ValueError("pixel bound")
-            source.load()
-            image = ImageOps.exif_transpose(source)
-            image.thumbnail((512, 512), Image.Resampling.LANCZOS)
-            image = image.convert("RGBA")
-            image.info.clear()
-            output = BytesIO()
-            image.save(output, "WEBP", quality=82, exif=b"", xmp=b"", icc_profile=b"")
-            return output.getvalue()
-    except (ValueError, OSError, SyntaxError, UnidentifiedImageError, Image.DecompressionBombError):
-        raise AuthException(code=AuthErrorCode.PROFILE_PHOTO_INVALID) from None
-
-
-class ProfilePhotoService:
-    def __init__(self, storage: ObjectStorage = Depends(get_object_storage)):
+class StoredProfilePhotos:
+    def __init__(self, storage: ObjectStorage):
         self.storage = storage
 
     async def cleanup(self, reference: dict | None) -> None:
@@ -76,7 +56,7 @@ class ProfilePhotoService:
                 return
         await self.cleanup(reference)
 
-    async def upload(self, user_id: int, chunks: AsyncIterable[bytes]) -> UserResponse:
+    async def upload(self, user_id: int, chunks: AsyncIterable[bytes]) -> None:
         previous = await ProfilePhotos.get(user_id)
         data = bytearray()
         async for chunk in chunks:
@@ -106,12 +86,8 @@ class ProfilePhotoService:
             await self.cleanup(reference)
             raise AuthException(code=AuthErrorCode.PROFILE_PHOTO_CONFLICT)
         await self.cleanup(previous.reference)
-        user = await Users.get_user_response_by_id(user_id)
-        if user is None:
-            raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
-        return user
 
-    async def delete(self, user_id: int) -> UserResponse:
+    async def delete(self, user_id: int) -> None:
         previous = await ProfilePhotos.get(user_id)
         try:
             changed = await ProfilePhotos.replace(user_id, previous.url, None, None)
@@ -120,10 +96,6 @@ class ProfilePhotoService:
         if not changed:
             raise AuthException(code=AuthErrorCode.PROFILE_PHOTO_CONFLICT)
         await self.cleanup(previous.reference)
-        user = await Users.get_user_response_by_id(user_id)
-        if user is None:
-            raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
-        return user
 
     async def read(self, user_id: int, version: str | None) -> bytes:
         current = await ProfilePhotos.get(user_id)

@@ -16,13 +16,14 @@ class Input(BaseInput):
     email: str
     name: str
     password: str = field(repr=False)
-    verification_required: bool
     language: str
 
 
 @dataclass(frozen=True, slots=True)
 class Output(BaseOutput):
-    user_id: int
+    id: int
+    email: str
+    name: str
     role: str
     created_at: datetime
     is_verified: bool
@@ -37,7 +38,10 @@ class RegisterUser(BaseUseCase[Input, Output]):
         inbox: InboxModule,
         verification: VerificationModule,
         notification: NotificationModule,
+        *,
+        verification_required: bool,
     ):
+        self._verification_required = verification_required
         self._user = user
         self._credential = credential
         self._identity = identity
@@ -48,16 +52,16 @@ class RegisterUser(BaseUseCase[Input, Output]):
     @transactional
     async def execute(self, data: Input) -> Output:
         user = await self._user.create(
-            data.email, data.name, verification_required=data.verification_required
+            data.email, data.name, verification_required=self._verification_required
         )
         await self._credential.create(user.id, data.password)
         await self._identity.register_email(user.id, user.email)
         await self._inbox.welcome(user.id)
-        return Output(user.id, user.role, user.created_at, user.is_verified)
+        return Output(user.id, user.email, user.name, user.role, user.created_at, user.is_verified)
 
     async def after_commit(self, data: Input, result: Output) -> None:
         if not result.is_verified:
-            token = await self._verification.issue(result.user_id)
+            token = await self._verification.issue(result.id)
             await self._notification.request_verification(
                 data.email, data.name, token, data.language
             )

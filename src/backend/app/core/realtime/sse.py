@@ -7,7 +7,7 @@ from app.common.config.runtime import realtime_config
 from app.core.observability.logging import get_logger
 from app.core.realtime.broker import RealtimeBroker
 from app.core.realtime.events import RealtimeEventType, build_realtime_event, encode_sse_event
-from app.models.user import UserResponse
+from app.usecases.contracts.account import UserResponse
 
 logger = get_logger("app.core.realtime.sse")
 

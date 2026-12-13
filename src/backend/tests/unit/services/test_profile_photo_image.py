@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 
 from app.core.error import AuthException
-from app.services.profile_photo import normalize_image
+from app.modules.profile_photo.infrastructure.image import normalize_image
 
 
 def test_image_orientation_is_applied_before_metadata_removal():

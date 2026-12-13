@@ -31,3 +31,23 @@ class LastAdminRequired(DomainError):
 
 class OAuthSignupFailed(DomainError):
     code = "OAUTH_SIGNUP_FAILED"
+
+
+class ProfileUpdateFailed(DomainError):
+    code = "PROFILE_UPDATE_FAILED"
+
+
+class PasswordCodeSendFailed(DomainError):
+    code = "PASSWORD_CHANGE_CODE_SEND_FAILED"
+
+
+class PasswordChangeFailed(DomainError):
+    code = "PASSWORD_CHANGE_FAILED"
+
+
+class DeletionCodeSendFailed(DomainError):
+    code = "ACCOUNT_DELETE_CODE_SEND_FAILED"
+
+
+class AccountDeletionFailed(DomainError):
+    code = "ACCOUNT_DELETE_FAILED"

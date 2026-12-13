@@ -1,10 +1,13 @@
 from urllib.parse import urljoin
 
+from app.common.access import access_policy
 from app.common.config.runtime import application_config, oauth_config
 from app.common.redis import get_redis_client
+from app.modules.oauth.domain.policy import OAuthPolicy
 from app.modules.oauth.domain.provider import OAuthProviderClient
 from app.modules.oauth.infrastructure.provider import HttpOAuthProvider
 from app.modules.oauth.infrastructure.repository import RedisOAuthStateRepository
+from app.modules.oauth.module import OAuthModuleImpl
 from app.modules.oauth.repository import OAuthStateRepository
 
 oauth_state: OAuthStateRepository = RedisOAuthStateRepository(
@@ -28,3 +31,16 @@ def callback_destination(*, success: bool) -> str:
         else oauth_config.OAUTH_FRONTEND_FAILURE_PATH
     )
     return urljoin(application_config.APP_BASE_URL.rstrip("/") + "/", path.lstrip("/"))
+
+
+oauth = OAuthModuleImpl(oauth_state, oauth_provider)
+
+
+def enabled_providers() -> list[str]:
+    access = access_policy()
+    access.require_login()
+    return OAuthPolicy.available(access.oauth, provider_names(), provider_errors())
+
+
+def require_provider(provider: str) -> None:
+    OAuthPolicy.require_provider(provider, enabled_providers())

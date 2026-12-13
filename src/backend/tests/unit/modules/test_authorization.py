@@ -4,7 +4,7 @@ import pytest
 
 from app.modules.authorization.exceptions import InsufficientRole
 from app.modules.authorization.module import AuthorizationModuleImpl
-from app.usecases.authorize_user import AuthorizeUser, Input, Output
+from app.usecases.request_access.authorize_user import AuthorizeUser, Input, Output
 
 
 @pytest.mark.parametrize(

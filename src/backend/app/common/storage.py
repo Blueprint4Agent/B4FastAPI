@@ -1,8 +1,10 @@
 import hashlib
 import json
+from contextvars import ContextVar
 from urllib.parse import urlsplit
 
 from app.common.config.runtime import storage_config
+from app.core.object_storage import ObjectStorage
 
 
 def storage_identity() -> str:
@@ -39,3 +41,7 @@ def storage_connection() -> tuple[str, str | None, int | None]:
             except ValueError:
                 transport, storage_port = None, None
     return storage_config.OBJECT_STORAGE_PROVIDER, transport, storage_port
+
+
+# Each ASGI app owns its storage client. Concurrent apps must not share a global client.
+request_storage: ContextVar[ObjectStorage | None] = ContextVar("request_storage", default=None)

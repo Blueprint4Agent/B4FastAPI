@@ -11,6 +11,7 @@ from starlette._utils import get_route_path
 from app.bootstrap.lifespan import lifespan
 from app.common.config.runtime import application_config
 from app.common.display import display_options
+from app.common.storage import request_storage
 from app.core.observability.health import HealthCheckResult, ReadinessResponse, get_readiness
 from app.core.observability.log_export import setup_log_export
 from app.core.observability.logging import configure_request_context_logging, get_logger
@@ -27,11 +28,21 @@ from app.core.observability.startup_display import (
 )
 from app.core.observability.tracing import setup_tracing
 from app.core.openapi import register_openapi_contracts
-from app.models.user import UserResponse
+from app.routers.error_contracts import swagger_schema
 from app.routers.exception_handlers import register_exception_handlers
 from app.routers.frontend import PrefixPathMiddleware, RuntimeStaticFiles, validate_frontend_path
-from app.routers.v1 import admin, api_key, auth, billing, billing_webhook, events, inbox, inquiry
-from app.services.bootstrap import BootstrapService
+from app.routers.v1 import (
+    account_routers,
+    admin,
+    billing,
+    billing_webhook,
+    developer_access,
+    events,
+    inbox,
+    inquiry,
+)
+from app.usecases import startup
+from app.usecases.contracts.account import UserResponse
 
 logger = get_logger("app.main")
 
@@ -72,6 +83,7 @@ def create_app() -> FastAPI:
         title=application_config.APP_NAME,
         version="0.1.0",
         lifespan=lifespan,
+        swagger_ui_parameters={"url": "./docs/openapi.json"},
         docs_url="/docs" if application_config.SWAGGER_ENABLED else None,
         redoc_url="/redoc" if application_config.SWAGGER_ENABLED else None,
         openapi_url="/openapi.json" if application_config.SWAGGER_ENABLED else None,
@@ -94,6 +106,7 @@ def create_app() -> FastAPI:
     async def request_context_middleware(request: Request, call_next):
         request_id = resolve_request_id(request)
         trace_id = resolve_trace_id(request)
+        storage_token = request_storage.set(getattr(request.app.state, "object_storage", None))
         tokens = set_request_context(request_id=request_id, trace_id=trace_id)
         try:
             response = await call_next(request)
@@ -104,6 +117,7 @@ def create_app() -> FastAPI:
             )
             return response
         finally:
+            request_storage.reset(storage_token)
             reset_request_context(tokens)
 
     register_exception_handlers(app)
@@ -137,9 +151,15 @@ def create_app() -> FastAPI:
     @app.get("/config", response_model=AppConfigResponse)
     async def config(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return await BootstrapService().client_config(
+        return await startup.client_config(
             app.state.bootstrap_user.id if app.state.bootstrap_user else None
         )
+
+    if app.docs_url:
+
+        @app.get("/docs/openapi.json", include_in_schema=False)
+        async def swagger_openapi():
+            return swagger_schema(app)
 
     setup_metrics(app)
     setup_tracing(app)
@@ -147,8 +167,9 @@ def create_app() -> FastAPI:
     app.include_router(inbox.router, prefix="/api/v1/inbox", tags=["Inbox"])
     app.include_router(inquiry.router, prefix="/api/v1/inquiries", tags=["Inquiries"])
     app.include_router(admin.router, prefix="/api/v1/admin", tags=["Admin"])
-    app.include_router(auth.router, prefix="/api/v1/auth", tags=["Auth"])
-    app.include_router(api_key.router, prefix="/api/v1/api-keys", tags=["API Keys"])
+    for router in account_routers:
+        app.include_router(router, prefix="/api/v1/auth", tags=["Auth"])
+    app.include_router(developer_access.router, prefix="/api/v1/api-keys", tags=["API Keys"])
     app.include_router(billing_webhook.router, prefix="/api/v1/billing", tags=["Billing"])
     app.include_router(billing.router, prefix="/api/v1/billing", tags=["Billing"])
     app.include_router(events.router, prefix="/api/v1/events", tags=["Events"])

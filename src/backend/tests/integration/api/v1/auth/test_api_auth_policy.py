@@ -4,8 +4,9 @@ import asyncio
 
 import pytest
 
-from app.models.user import UserRole, Users
+from app.models.user import Users
 from app.services.realtime import RealtimeService
+from app.usecases.contracts.account import UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data

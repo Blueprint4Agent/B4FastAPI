@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -6,17 +7,9 @@ from fastapi.testclient import TestClient
 
 from app.deps import get_current_directory_user, get_current_user
 from app.main import register_exception_handlers
-from app.models.oauth import OAuthProvider, OAuthProviderPublicConfig
-from app.models.user import (
-    LoginForm,
-    LoginResponse,
-    RefreshResponse,
-    SignupForm,
-    UserResponse,
-    UserRoleStatsResponse,
-)
-from app.routers.v1 import auth
-from app.services.auth import AuthService
+from app.routers.v1 import account_routers
+from app.usecases import my_account, oauth, registration, session, sign_in, user_directory
+from app.usecases.contracts.account import UserResponse
 from tests.fixtures.api_contract_data import (
     AUTH_PASSWORD_POLICY_CASES,
     AUTH_REFRESH_REQUEST_PAYLOAD,
@@ -31,90 +24,57 @@ from tests.fixtures.payload_data import (
 pytestmark = pytest.mark.api_test
 
 
-class FakeAuthService:
-    last_preferred_language: str | None = None
-
-    def __init__(self, user: UserResponse):
-        self._user = user
-
-    async def signup(
-        self, _form: SignupForm, preferred_language: str | None = None
-    ) -> UserResponse:
-        FakeAuthService.last_preferred_language = preferred_language
-        return self._user
-
-    async def login(
-        self,
-        form: LoginForm,
-        _request,
-        refresh_session_id: str,
-    ) -> LoginResponse:
-        return LoginResponse(
-            access_token=f"access-token-for-{self._user.id}",
-            refresh_token=f"refresh-token-for-{refresh_session_id}",
-            token_type="bearer",
-            user=self._user,
-        )
-
-    def get_oauth_provider_public_configs(self) -> list[OAuthProviderPublicConfig]:
-        return [
-            OAuthProviderPublicConfig(
-                provider=OAuthProvider.GOOGLE,
-                start_path="/api/v1/auth/oauth/google/start",
+@pytest.fixture(autouse=True)
+def account_actions(monkeypatch, sample_user):
+    result = SimpleNamespace(
+        user=sample_user,
+        user_id=sample_user.id,
+        providers=(),
+        access_token=f"access-token-for-{sample_user.id}",
+        refresh_token="refresh-token-for-test",
+    )
+    monkeypatch.setattr(registration, "signup", AsyncMock(return_value=sample_user))
+    monkeypatch.setattr(
+        sign_in,
+        "login",
+        AsyncMock(return_value=SimpleNamespace(response=result, session_id="test-session")),
+    )
+    monkeypatch.setattr(
+        oauth,
+        "providers",
+        lambda: {
+            "providers": [{"provider": "google", "start_path": "/api/v1/auth/oauth/google/start"}]
+        },
+    )
+    monkeypatch.setattr(session, "logout", AsyncMock())
+    monkeypatch.setattr(
+        session,
+        "refresh",
+        AsyncMock(
+            side_effect=lambda data: SimpleNamespace(
+                session_id=data.session_id,
+                response=SimpleNamespace(
+                    token_type="bearer",
+                    access_token="rotated-access-token",
+                    refresh_token=data.refresh_token or "refresh-token-mock-value",
+                ),
+                remember_me=False,
             )
-        ]
-
-    async def refresh_with_request_context(
-        self,
-        *,
-        request,
-        refresh_token: str | None,
-        user_id: int | None,
-        session_id: str | None,
-    ) -> tuple[RefreshResponse, str, bool]:
-        _ = user_id
-        return (
-            RefreshResponse(
-                access_token="rotated-access-token",
-                refresh_token=refresh_token
-                or request.cookies.get("template_refresh_token", "refresh-token-mock-value"),
-                token_type="bearer",
-            ),
-            session_id or "session-mock-001",
-            False,
-        )
-
-    async def logout(self, user_id: int) -> None:
-        _ = user_id
-        return None
-
-    async def resend_verification_email(
-        self,
-        email: str,
-        preferred_language: str | None = None,
-    ) -> None:
-        _ = email
-        FakeAuthService.last_preferred_language = preferred_language
-        return None
-
-    async def request_password_reset(
-        self,
-        email: str,
-        preferred_language: str | None = None,
-    ) -> None:
-        _ = email
-        FakeAuthService.last_preferred_language = preferred_language
-        return None
-
-    async def get_admin_user_role_stats(self) -> UserRoleStatsResponse:
-        return UserRoleStatsResponse(total_users=51, active_users=51, admin_users=1)
+        ),
+    )
+    monkeypatch.setattr(my_account, "update_profile", AsyncMock())
+    monkeypatch.setattr(
+        user_directory,
+        "role_stats",
+        AsyncMock(return_value=dict(total_users=51, active_users=51, admin_users=1)),
+    )
 
 
 def create_auth_test_client(user: UserResponse, with_user_auth: bool = False) -> TestClient:
     app = FastAPI()
     register_exception_handlers(app)
-    app.include_router(auth.router, prefix="/api/v1/auth")
-    app.dependency_overrides[AuthService] = lambda: FakeAuthService(user)
+    for router in account_routers:
+        app.include_router(router, prefix="/api/v1/auth")
     if with_user_auth:
         app.dependency_overrides[get_current_user] = lambda: user
     return TestClient(app)
@@ -123,8 +83,8 @@ def create_auth_test_client(user: UserResponse, with_user_auth: bool = False) ->
 def create_auth_admin_test_client(admin_user: UserResponse) -> TestClient:
     app = FastAPI()
     register_exception_handlers(app)
-    app.include_router(auth.router, prefix="/api/v1/auth")
-    app.dependency_overrides[AuthService] = lambda: FakeAuthService(admin_user)
+    for router in account_routers:
+        app.include_router(router, prefix="/api/v1/auth")
     app.dependency_overrides[get_current_directory_user] = lambda: admin_user
     return TestClient(app)
 
@@ -142,8 +102,7 @@ def test_signup_success(sample_user: UserResponse):
 
 
 def test_signup_prefers_x_app_language_header(sample_user: UserResponse):
-    """Scenario: signup passes X-App-Language header to service when both language headers exist."""
-    FakeAuthService.last_preferred_language = None
+    """Scenario: signup passes X-App-Language header to the use case when both language headers exist."""
     client = create_auth_test_client(sample_user)
     response = client.post(
         "/api/v1/auth/signup",
@@ -154,7 +113,7 @@ def test_signup_prefers_x_app_language_header(sample_user: UserResponse):
         },
     )
     assert response.status_code == 200
-    assert FakeAuthService.last_preferred_language == "ko"
+    assert registration.signup.await_args.args[0].language == "ko"
 
 
 def test_signup_validation_error_returns_422(sample_user: UserResponse):
@@ -359,16 +318,13 @@ def test_admin_user_role_stats_requires_admin_role(sample_user: UserResponse):
         {"toggleSidebar": ["x" * 33], "openSettings": [","]},
     ],
 )
-def test_keyboard_shortcut_validation_stops_before_service(sample_user, keys):
+def test_keyboard_shortcut_validation_stops_before_use_case(sample_user, keys):
     """All invalid maps fail at the real router/schema boundary without a database."""
     client = create_auth_test_client(sample_user, with_user_auth=True)
-    service = FakeAuthService(sample_user)
-    service.update_profile = AsyncMock()
-    client.app.dependency_overrides[AuthService] = lambda: service
     response = client.patch("/api/v1/auth/me", json={"keyboard_shortcuts": keys})
     assert response.status_code == 422
     assert response.json()["detail"]
-    service.update_profile.assert_not_awaited()
+    my_account.update_profile.assert_not_awaited()
 
 
 def test_keyboard_shortcuts_reject_anonymous_updates(sample_user):
@@ -386,3 +342,15 @@ def test_keyboard_shortcuts_reject_anonymous_updates(sample_user):
     )
     assert response.status_code == 401
     assert response.json()["detail"]["error"] == "INVALID_TOKEN"
+
+
+def test_login_contract_reads_nested_attributes_and_excludes_private_fields(sample_user):
+    from app.usecases.contracts.sign_in import LoginResponse
+
+    user = SimpleNamespace(**sample_user.model_dump(), password_hash="private", password="private")
+    result = SimpleNamespace(
+        user=user, access_token="access", refresh_token="refresh", session_id="private"
+    )
+    data = LoginResponse.model_validate(result, from_attributes=True).model_dump()
+    assert data["user"] == sample_user.model_dump()
+    assert set(data) == {"user", "access_token", "refresh_token", "token_type"}

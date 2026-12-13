@@ -10,9 +10,9 @@ from app.models.inbox import (
     InboxSelectionForm,
     InboxSummary,
 )
-from app.models.user import UserResponse
 from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
 from app.services.inbox import InboxService
+from app.usecases.contracts.account import UserResponse
 
 router = APIRouter()
 

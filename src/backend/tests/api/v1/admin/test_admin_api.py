@@ -14,9 +14,9 @@ from app.common.config.runtime import (
 from app.core.observability import health
 from app.deps import get_current_user
 from app.main import register_exception_handlers
-from app.models.user import UserRole
 from app.routers.v1.admin import router
 from app.services.admin import AdminService
+from app.usecases.contracts.account import UserRole
 
 pytestmark = pytest.mark.api_test
 

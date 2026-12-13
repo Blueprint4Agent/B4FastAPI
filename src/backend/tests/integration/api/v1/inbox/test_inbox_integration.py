@@ -16,22 +16,28 @@ pytestmark = pytest.mark.primary_data
 @pytest.mark.parametrize("provider", ["email", "google"])
 def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, provider):
     # Given: isolated persistence and a configured project identity.
-    from app.models.user import SignupForm, UserRepository
-    from app.services.auth import AuthService
+    from app.models.user import UserRepository
+    from app.usecases import registration
 
     monkeypatch.setattr(mail_config, "EMAIL_BRAND_NAME", "Acme")
 
     async def create_and_read():
         repository = UserRepository()
         if provider == "email":
-            user = await AuthService().signup(
-                SignupForm(email="brand@example.com", name="Example", password="Password123!")
+            user = await registration.signup(
+                registration.SignupInput(
+                    language="en",
+                    email="brand@example.com",
+                    name="Example",
+                    password="Password123!",
+                )
             )
         else:
             from app.common.notifications import welcome_message
 
             user = await repository.create_oauth_user(
-                welcome=welcome_message(),
+                welcome_title=welcome_message().title,
+                welcome_body=welcome_message().body,
                 email="brand@example.com",
                 name="Example",
                 provider=provider,

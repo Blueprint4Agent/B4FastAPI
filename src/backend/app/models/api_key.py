@@ -1,6 +1,5 @@
 from datetime import UTC, datetime
 
-from pydantic import BaseModel, Field
 from sqlalchemy import (
     BigInteger,
     DateTime,
@@ -35,35 +34,3 @@ class APIKey(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user = relationship("User", back_populates="api_keys")
-
-
-class APIKeyCreateForm(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    expires_at: datetime | None = None
-
-
-class APIKeyResponse(BaseModel):
-    id: int
-    name: str
-    key_prefix: str
-    created_at: datetime
-    request_count: int
-    last_used_at: datetime | None = None
-    expires_at: datetime | None = None
-    revoked_at: datetime | None = None
-
-    class Config:
-        from_attributes = True
-
-
-class APIKeyCreateResponse(BaseModel):
-    api_key: str
-    key: APIKeyResponse
-
-
-class APIKeysResponse(BaseModel):
-    items: list[APIKeyResponse]
-
-
-class APIKeyStatusUpdateForm(BaseModel):
-    enabled: bool

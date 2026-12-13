@@ -77,7 +77,7 @@ Compose 시작 성공이 worker 준비 완료를 뜻하지는 않습니다. work
 
 ## 인증 메일 처리
 
-AuthService는 core/mail/queue.py의 async 메서드를 호출하고 실제 SMTP 전송은
+알림 어댑터는 core/mail/queue.py의 async 메서드를 호출하고 실제 SMTP 전송은
 b4fastapi.mail.send task가 담당합니다. API의 BRPOP worker는 제거했습니다.
 EMAIL_ENABLED=false이면 발행과 소비 모두 건너뜁니다. 기존
 EMAIL_QUEUE_MAX_RETRIES=3, EMAIL_QUEUE_RETRY_DELAY_SECONDS=2를 유지하며
