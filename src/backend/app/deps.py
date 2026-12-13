@@ -4,16 +4,11 @@ from fastapi import Depends, Request
 from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
 
 from app.core.config.settings import SETTINGS
-from app.core.error import (
-    APIKeyErrorCode,
-    APIKeyException,
-    AuthErrorCode,
-    AuthException,
-)
+from app.core.error import AuthErrorCode, AuthException
 from app.core.object_storage import ObjectStorage
-from app.models.user import UserResponse, UserRole, Users
+from app.models.user import UserResponse, Users
 from app.services.api_key import APIKeyService
-from app.services.authentication import authenticate_user
+from app.services.authentication import authenticate_user, authorize_user, verify_credential_owners
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", auto_error=False)
 api_key_security = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -56,8 +51,8 @@ async def get_current_user(
             message="Bearer token or API key is required.",
         )
 
-    if token_user is not None and api_key_user is not None and token_user.id != api_key_user.id:
-        raise APIKeyException(code=APIKeyErrorCode.API_KEY_USER_MISMATCH)
+    if token_user is not None and api_key_user is not None:
+        await verify_credential_owners(token_user_id=token_user.id, api_key_user_id=api_key_user.id)
 
     user = token_user or api_key_user
     if api_key_user is not None:
@@ -70,35 +65,17 @@ async def reject_production_bootstrap(user: UserResponse) -> None:
         raise AuthException(code=AuthErrorCode.INSUFFICIENT_ROLE)
 
 
-def require_roles(*roles: UserRole):
-    allowed_roles = {role.value for role in roles}
-
-    async def _role_guard(
-        current_user: Annotated[UserResponse, Depends(get_current_user)],
-    ) -> UserResponse:
-        if current_user.role.value not in allowed_roles:
-            raise AuthException(
-                code=AuthErrorCode.INSUFFICIENT_ROLE,
-                details={
-                    "required_roles": sorted(allowed_roles),
-                    "current_role": current_user.role.value,
-                },
-            )
-        return current_user
-
-    return _role_guard
-
-
 async def get_current_admin_user(
-    current_user: Annotated[UserResponse, Depends(require_roles(UserRole.ADMIN))],
+    current_user: Annotated[UserResponse, Depends(get_current_user)],
 ) -> UserResponse:
+    await authorize_user(role=current_user.role.value, permission="admin_access")
     return current_user
 
 
 async def get_current_directory_user(
-    current_user: Annotated[UserResponse, Depends(require_roles(UserRole.ADMIN, UserRole.MANAGER))],
+    current_user: Annotated[UserResponse, Depends(get_current_user)],
 ) -> UserResponse:
-    """Read-only directory permission; does not grant other administrator privileges."""
+    await authorize_user(role=current_user.role.value, permission="directory_read")
     return current_user
 
 

@@ -319,6 +319,9 @@ specialization of the repository boundary. Other paths still follow the existing
   Invalid tokens retain the bearer 401 response. Missing or inactive users return 404.
   The dependency still handles absent credentials and the existing production bootstrap
   guard. API key, mixed-credential and role policies remain separate.
+- When both credentials authenticate, VerifyCredentialOwners passes their user IDs
+  to the Authorization module. Different owners return 403 API_KEY_USER_MISMATCH.
+  The comparison uses no storage and runs before role checks.
 - API key creation, listing, status changes, deletion and authentication each use
   a transactional use case. NewAPIKey.issue applies the prefix and visible length.
   SecureAPIKeyGenerator supplies the random suffix through APIKeyGenerator.
@@ -388,7 +391,11 @@ call or framework type alone is not evidence that another service is needed.
   generation, cookie helpers, language/header parsing, URL construction, logging
   and error-response builders. Do not add forwarding services just to wrap these.
   Core imports are reviewed by their responsibility, not prohibited by directory.
-- Authentication/role guards stay in `app/deps.py`. Feature-specific decisions such
+- Route guards in `app/deps.py` pass the authenticated role and requested permission
+  to `AuthorizeUser` through the authentication service. The Authorization module
+  grants `admin_access` to administrators and `directory_read` to administrators
+  and managers. It denies unknown permissions without querying storage.
+- Feature-specific decisions such
   as allowing an administrator to read/reply to another user's inquiry belong in
   the feature service or a shared authorization dependency. Pass the authenticated
   actor rather than deciding privileged access in the router. Fixed own/admin list

@@ -1,0 +1,6 @@
+from typing import Protocol
+
+
+class AuthorizationModule(Protocol):
+    def authorize(self, role: str, permission: str) -> None: ...
+    def verify_credential_owners(self, token_user_id: int, api_key_user_id: int) -> None: ...
