@@ -17,3 +17,12 @@ class AuthorizationPolicy:
     def require_same_owner(token_user_id: int, api_key_user_id: int) -> None:
         if token_user_id != api_key_user_id:
             raise CredentialOwnerMismatch()
+
+    @staticmethod
+    def requires_bootstrap_check(app_mode: str) -> bool:
+        return app_mode == "production"
+
+    @staticmethod
+    def require_non_bootstrap_account(*, is_bootstrap: bool) -> None:
+        if is_bootstrap:
+            raise InsufficientRole()

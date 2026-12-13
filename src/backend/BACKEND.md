@@ -317,8 +317,12 @@ specialization of the repository boundary. Other paths still follow the existing
   User resolves the active account, Credential reads password presence without loading
   a digest and Identity lists connected providers. These reads share one transaction.
   Invalid tokens retain the bearer 401 response. Missing or inactive users return 404.
-  The dependency still handles absent credentials and the existing production bootstrap
-  guard. API key, mixed-credential and role policies remain separate.
+  The dependency handles absent credentials.
+- The authentication service asks Authorization whether the runtime requires a
+  bootstrap check. Development skips the extra transaction. In production,
+  AuthorizeAccount asks Identity for the bootstrap provider and Authorization
+  rejects bootstrap accounts with 403 INSUFFICIENT_ROLE. Bearer access is checked
+  immediately after authentication and API key access after mixed owner validation.
 - When both credentials authenticate, VerifyCredentialOwners passes their user IDs
   to the Authorization module. Different owners return 403 API_KEY_USER_MISMATCH.
   The comparison uses no storage and runs before role checks.
