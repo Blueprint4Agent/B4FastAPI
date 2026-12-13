@@ -1,4 +1,4 @@
-from app.modules.authorization.exceptions import InsufficientRole
+from app.modules.authorization.exceptions import CredentialOwnerMismatch, InsufficientRole
 
 
 class AuthorizationPolicy:
@@ -12,3 +12,8 @@ class AuthorizationPolicy:
         allowed = cls._ALLOWED_ROLES.get(permission, ())
         if role not in allowed:
             raise InsufficientRole(required_roles=sorted(allowed), current_role=role)
+
+    @staticmethod
+    def require_same_owner(token_user_id: int, api_key_user_id: int) -> None:
+        if token_user_id != api_key_user_id:
+            raise CredentialOwnerMismatch()

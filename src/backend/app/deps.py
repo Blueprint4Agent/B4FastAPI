@@ -4,16 +4,11 @@ from fastapi import Depends, Request
 from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
 
 from app.core.config.settings import SETTINGS
-from app.core.error import (
-    APIKeyErrorCode,
-    APIKeyException,
-    AuthErrorCode,
-    AuthException,
-)
+from app.core.error import AuthErrorCode, AuthException
 from app.core.object_storage import ObjectStorage
 from app.models.user import UserResponse, Users
 from app.services.api_key import APIKeyService
-from app.services.authentication import authenticate_user, authorize_user
+from app.services.authentication import authenticate_user, authorize_user, verify_credential_owners
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", auto_error=False)
 api_key_security = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -56,8 +51,8 @@ async def get_current_user(
             message="Bearer token or API key is required.",
         )
 
-    if token_user is not None and api_key_user is not None and token_user.id != api_key_user.id:
-        raise APIKeyException(code=APIKeyErrorCode.API_KEY_USER_MISMATCH)
+    if token_user is not None and api_key_user is not None:
+        await verify_credential_owners(token_user_id=token_user.id, api_key_user_id=api_key_user.id)
 
     user = token_user or api_key_user
     if api_key_user is not None:

@@ -312,6 +312,9 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
   세 모듈은 같은 트랜잭션에서 조회한다. 유효하지 않은 토큰은 401, 없거나 비활성화된 계정은
   404를 반환한다. 토큰이 없는 요청과 운영 환경의 Bootstrap 계정 차단은 기존 의존성에서
   처리하며 API 키, 복수 인증 수단, 역할 검사는 기존 정책을 유지한다.
+- Bearer 토큰과 API 키가 모두 인증되면 VerifyCredentialOwners가 두 사용자 ID를
+  Authorization 모듈에 전달한다. 역할 검사 전에 추가 조회 없이 ID를 비교하고
+  소유자가 다르면 403 API_KEY_USER_MISMATCH를 반환한다.
 - API 키 발급, 목록 조회, 상태 변경, 삭제, 인증은 각각 별도 유즈케이스에서 처리한다.
   NewAPIKey.issue에서 접두사와 공개할 길이를 적용한다. APIKeyGenerator 구현체인
   SecureAPIKeyGenerator가 난수를 생성한다. 발급과 인증에는 APIKeyHasher 구현체인

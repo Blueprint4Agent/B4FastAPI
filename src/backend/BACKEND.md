@@ -319,6 +319,9 @@ specialization of the repository boundary. Other paths still follow the existing
   Invalid tokens retain the bearer 401 response. Missing or inactive users return 404.
   The dependency still handles absent credentials and the existing production bootstrap
   guard. API key, mixed-credential and role policies remain separate.
+- When both credentials authenticate, VerifyCredentialOwners passes their user IDs
+  to the Authorization module. Different owners return 403 API_KEY_USER_MISMATCH.
+  The comparison uses no storage and runs before role checks.
 - API key creation, listing, status changes, deletion and authentication each use
   a transactional use case. NewAPIKey.issue applies the prefix and visible length.
   SecureAPIKeyGenerator supplies the random suffix through APIKeyGenerator.

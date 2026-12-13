@@ -13,6 +13,7 @@ from app.core.error import (
 from app.core.observability.error_logging import exception_log_level
 from app.core.observability.logging import get_logger
 from app.modules.api_key.exceptions import APIKeyError
+from app.modules.authorization.exceptions import CredentialOwnerMismatch
 from app.modules.session.exceptions import InvalidAccessToken, MissingRefreshCredentials
 from app.modules.verification.exceptions import InvalidEmailLink, InvalidResetLink
 
@@ -40,8 +41,11 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
         return JSONResponse(status_code=http_exc.status_code, content={"detail": http_exc.detail})
 
+    @app.exception_handler(CredentialOwnerMismatch)
     @app.exception_handler(APIKeyError)
-    async def api_key_exception_handler(request: Request, exc: APIKeyError):
+    async def api_key_exception_handler(
+        request: Request, exc: APIKeyError | CredentialOwnerMismatch
+    ):
         error = APIKeyException(APIKeyErrorCode[exc.code], details=exc.details)
         return await service_exception_handler(request, error)
 

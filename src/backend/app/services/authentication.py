@@ -17,6 +17,10 @@ from app.modules.user.infrastructure.repository import SqlUserRepository
 from app.modules.user.module import UserModuleImpl
 from app.usecases.authenticate_user import AuthenticateUser, Input
 from app.usecases.authorize_user import AuthorizeUser, Input as AuthorizationInput
+from app.usecases.verify_credential_owners import (
+    Input as CredentialOwnersInput,
+    VerifyCredentialOwners,
+)
 
 
 async def authenticate_user(access_token: str) -> UserResponse:
@@ -38,3 +42,8 @@ async def authenticate_user(access_token: str) -> UserResponse:
 async def authorize_user(role: str, permission: str) -> None:
     operation = AuthorizeUser(AuthorizationModuleImpl())
     await operation.execute(AuthorizationInput(role=role, permission=permission))
+
+
+async def verify_credential_owners(token_user_id: int, api_key_user_id: int) -> None:
+    operation = VerifyCredentialOwners(AuthorizationModuleImpl())
+    await operation.execute(CredentialOwnersInput(token_user_id, api_key_user_id))
