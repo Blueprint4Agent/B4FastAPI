@@ -388,7 +388,11 @@ call or framework type alone is not evidence that another service is needed.
   generation, cookie helpers, language/header parsing, URL construction, logging
   and error-response builders. Do not add forwarding services just to wrap these.
   Core imports are reviewed by their responsibility, not prohibited by directory.
-- Authentication/role guards stay in `app/deps.py`. Feature-specific decisions such
+- Route guards in `app/deps.py` pass the authenticated role and requested permission
+  to `AuthorizeUser` through the authentication service. The Authorization module
+  grants `admin_access` to administrators and `directory_read` to administrators
+  and managers. It denies unknown permissions without querying storage.
+- Feature-specific decisions such
   as allowing an administrator to read/reply to another user's inquiry belong in
   the feature service or a shared authorization dependency. Pass the authenticated
   actor rather than deciding privileged access in the router. Fixed own/admin list

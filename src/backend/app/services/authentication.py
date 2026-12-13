@@ -1,9 +1,10 @@
-"""Resolve a bearer principal without constructing unrelated login or photo services."""
+"""Authenticate bearer tokens and authorize authenticated users."""
 
 from app.common.database import transactions
 from app.common.redis import redis_manager
 from app.core.config.settings import SETTINGS
 from app.models.user import UserResponse
+from app.modules.authorization.module import AuthorizationModuleImpl
 from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
 from app.modules.credential.infrastructure.repository import SqlCredentialRepository
 from app.modules.credential.module import CredentialModuleImpl
@@ -15,6 +16,7 @@ from app.modules.session.module import SessionModuleImpl
 from app.modules.user.infrastructure.repository import SqlUserRepository
 from app.modules.user.module import UserModuleImpl
 from app.usecases.authenticate_user import AuthenticateUser, Input
+from app.usecases.authorize_user import AuthorizeUser, Input as AuthorizationInput
 
 
 async def authenticate_user(access_token: str) -> UserResponse:
@@ -31,3 +33,8 @@ async def authenticate_user(access_token: str) -> UserResponse:
     )
     result = await transactions.execute(operation, Input(access_token))
     return UserResponse.model_validate(result)
+
+
+async def authorize_user(role: str, permission: str) -> None:
+    operation = AuthorizeUser(AuthorizationModuleImpl())
+    await operation.execute(AuthorizationInput(role=role, permission=permission))

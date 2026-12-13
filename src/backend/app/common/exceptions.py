@@ -3,6 +3,6 @@ class DomainError(Exception):
 
     code: str
 
-    def __init__(self, **details: int):
+    def __init__(self, **details: int | str | list[str]):
         super().__init__(self.code)
         self.details = details or None

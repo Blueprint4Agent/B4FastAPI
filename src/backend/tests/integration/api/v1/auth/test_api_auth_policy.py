@@ -65,6 +65,10 @@ def test_admin_routes_accept_keys_but_enforce_owner_role(integration_client, cre
     response = integration_client.get(path, headers=key)
     assert response.status_code == 403
     assert response.json()["detail"]["error"] == "INSUFFICIENT_ROLE"
+    assert response.json()["detail"]["details"] == {
+        "required_roles": ["admin", "manager"],
+        "current_role": "user",
+    }
     # When: the database role changes without reissuing the key.
     asyncio.run(Users.update_user_role(user_id=user_id, role=UserRole.ADMIN))
     # Then: role is read from the current owner, not embedded in the key.
@@ -235,3 +239,27 @@ def test_billing_api_key_guards(integration_client, credentials, method, path, b
     operation = client.app.openapi()["paths"][template][method.lower()]
     assert operation["security"] == [{"OAuth2PasswordBearer": []}, {"APIKeyHeader": []}]
     assert "403" in operation["responses"]
+
+
+def test_manager_can_read_directory_but_cannot_use_admin_routes(integration_client, credentials):
+    """Scenario: both authentication methods enforce the same manager privileges."""
+    # Given: credentials issued before the owner became a manager.
+    bearer, key, user_id = credentials
+    asyncio.run(Users.update_user_role(user_id=user_id, role=UserRole.MANAGER))
+    for headers in (bearer, key):
+        # When: a manager reads the directory and requests administrator operations.
+        for path in ADMIN_PATHS:
+            assert integration_client.get(path, headers=headers).status_code == 200
+        for method, path in (
+            ("GET", "/api/v1/admin/status"),
+            ("GET", "/api/v1/inquiries/admin"),
+            ("PATCH", "/api/v1/inquiries/1/status"),
+        ):
+            response = integration_client.request(method, path, headers=headers)
+            # Then: the administrator guard rejects the request before resource access.
+            assert response.status_code == 403
+            assert response.json()["detail"]["error"] == "INSUFFICIENT_ROLE"
+            assert response.json()["detail"]["details"] == {
+                "required_roles": ["admin"],
+                "current_role": "manager",
+            }
