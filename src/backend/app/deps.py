@@ -1,6 +1,3 @@
-import hashlib
-import hmac
-from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -14,8 +11,8 @@ from app.core.error import (
     AuthException,
 )
 from app.core.object_storage import ObjectStorage
-from app.models.api_key import APIKey, APIKeys
 from app.models.user import UserResponse, UserRole, Users
+from app.services.api_key import APIKeyService
 from app.services.authentication import authenticate_user
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", auto_error=False)
@@ -43,37 +40,16 @@ async def get_current_session_user(
 
 async def get_current_api_key(
     api_key: Annotated[str | None, Depends(api_key_security)],
-) -> APIKey | None:
+) -> UserResponse | None:
     if api_key is None:
         return None
-
-    normalized = api_key.strip()
-    if not normalized:
-        raise APIKeyException(code=APIKeyErrorCode.API_KEY_INVALID)
-
-    key_hash = hmac.new(
-        SETTINGS.SECRET_KEY.encode("utf-8"),
-        normalized.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-
-    valid_key = await APIKeys.record_valid_key_use(key_hash=key_hash, now=datetime.now(UTC))
-    if valid_key is None:
-        raise APIKeyException(code=APIKeyErrorCode.API_KEY_INVALID)
-    return valid_key
+    return await APIKeyService().authenticate(api_key)
 
 
 async def get_current_user(
     token_user: Annotated[UserResponse | None, Depends(get_current_token_user)],
-    current_api_key: Annotated[APIKey | None, Depends(get_current_api_key)],
+    api_key_user: Annotated[UserResponse | None, Depends(get_current_api_key)],
 ) -> UserResponse:
-    api_key_user: UserResponse | None = None
-
-    if current_api_key is not None:
-        api_key_user = await Users.get_user_response_by_id(current_api_key.user_id)
-        if api_key_user is None:
-            raise AuthException(code=AuthErrorCode.USER_NOT_FOUND)
-
     if token_user is None and api_key_user is None:
         raise AuthException(
             code=AuthErrorCode.INVALID_TOKEN,

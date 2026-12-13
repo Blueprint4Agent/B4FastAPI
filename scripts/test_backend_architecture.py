@@ -86,6 +86,16 @@ class ModuleBoundaryTests(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertFalse(checker.modular_import_allowed(module, target))
 
+    def test_api_key_contracts(self):
+        allowed = checker.modular_import_allowed
+        self.assertTrue(allowed("app.usecases.authenticate_api_key", "app.modules.user.interface.UserInfo"))
+        self.assertTrue(allowed("app.usecases.create_api_key", "app.modules.api_key.interface.APIKeyInfo"))
+        self.assertTrue(allowed("app.modules.api_key.infrastructure.repository", "app.models.api_key.APIKey"))
+        self.assertFalse(allowed("app.usecases.login", "app.modules.api_key.interface.APIKeyInfo"))
+        self.assertFalse(allowed("app.usecases.create_api_key", "app.modules.api_key.domain.entity.NewAPIKey"))
+        self.assertFalse(allowed("app.modules.api_key.infrastructure.repository", "app.models.user.User"))
+        self.assertFalse(allowed("app.modules.api_key.module", "app.modules.user.repository.UserRepository"))
+
     def test_only_module_contracts_and_owned_adapters(self):
         for module, target in [
             ("app.usecases.login", "app.modules.user.repository.UserRepository"),

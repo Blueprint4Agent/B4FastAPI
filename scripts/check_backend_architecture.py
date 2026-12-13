@@ -54,6 +54,7 @@ def qualified(node: ast.expr, bindings: dict[str, str]) -> str:
 
 # The phased migration reuses only the exact legacy row belonging to each adapter.
 ADAPTER_IMPORTS = {
+    "api_key": {"app.models.api_key.APIKey"},
     "billing": {"app.models.billing.BillingCheckout"},
     "user": {"app.models.user.User"},
     "credential": {"app.models.user.Credential"},
@@ -69,6 +70,14 @@ def modular_import_allowed(module: str, target: str) -> bool:
     dependency = target.split(".")
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
     if within(module, "app.usecases"):
+        # Only public, immutable result types used in these operations may cross the boundary.
+        if module == "app.usecases.authenticate_api_key" and target == "app.modules.user.interface.UserInfo":
+            return True
+        if module in {
+            "app.usecases.create_api_key", "app.usecases.list_api_keys",
+            "app.usecases.update_api_key_status", "app.usecases.delete_api_key",
+        } and target == "app.modules.api_key.interface.APIKeyInfo":
+            return True
         return standard or target in {
             "app.common.usecase.BaseInput", "app.common.usecase.BaseOutput",
             "app.common.usecase.BaseUseCase", "app.common.transaction.transactional",

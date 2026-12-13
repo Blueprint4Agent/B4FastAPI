@@ -1,6 +1,18 @@
+import asyncio
+import hashlib
+import hmac
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
+from app.common.database import get_db
+from app.core.config.settings import SETTINGS
+from app.models.api_key import APIKey
+from app.models.user import User
+from app.services.api_key import APIKeyService
+from app.services.realtime import RealtimeService
 from tests.fixtures.api_contract_data import API_KEY_CREATE_PAYLOAD
 from tests.fixtures.payload_data import (
     VALID_PASSWORD,
@@ -94,3 +106,128 @@ def test_api_key_can_access_protected_route(integration_client: TestClient):
     # Then: request counter has incremented.
     assert list_response.status_code == 200
     assert list_response.json()["items"][0]["request_count"] >= 1
+
+
+def test_legacy_key_counts_parallel_uses_and_rejects_expiry(integration_client):
+    """Existing digests remain valid and every concurrent request counts once."""
+    owner = _signup_and_login(integration_client, "legacy@example.com", VALID_PASSWORD)["user"][
+        "id"
+    ]
+    raw = "sk_live_legacy-key-fixture"
+    digest = hmac.new(SETTINGS.SECRET_KEY.encode(), raw.encode(), hashlib.sha256).hexdigest()
+
+    async def scenario():
+        async with get_db() as db:
+            row = APIKey(user_id=owner, name="legacy", key_prefix=raw[:12], key_hash=digest)
+            db.add(row)
+            await db.commit()
+            key_id = row.id
+
+        service = APIKeyService()
+        users = await asyncio.gather(*(service.authenticate(f" {raw} ") for _ in range(6)))
+        assert all(user.id == owner and user.has_password for user in users)
+        async with get_db() as db:
+            row = await db.get(APIKey, key_id)
+            assert row.request_count == 6 and row.last_used_at is not None
+            row.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+            await db.commit()
+
+    asyncio.run(scenario())
+    for invalid in (raw, "  "):
+        result = integration_client.get("/api/v1/auth/me", headers={"X-API-Key": invalid})
+        assert result.status_code == 401
+        assert result.json()["detail"]["error"] == "API_KEY_INVALID"
+
+    async def count():
+        async with get_db() as db:
+            return await db.scalar(select(APIKey.request_count).where(APIKey.key_hash == digest))
+
+    assert asyncio.run(count()) == 6
+
+
+def test_key_events_follow_commit_and_exclude_secrets(integration_client, monkeypatch):
+    """Only the create response can carry the secret. Failed writes publish nothing."""
+    client = integration_client
+    login = _signup_and_login(client, "events@example.com", VALID_PASSWORD)
+    headers = {"Authorization": "Bearer " + login["access_token"]}
+    events = []
+
+    async def publish(*, user_id, event_type, payload):
+        assert user_id == login["user"]["id"]
+        key = payload["api_key"]
+        async with get_db() as db:
+            stored = await db.get(APIKey, key["id"])
+            if event_type == "api_key.deleted":
+                assert stored is None
+            else:
+                assert stored is not None
+                assert bool(stored.revoked_at) == bool(key["revoked_at"])
+        events.append((event_type, key))
+
+    monkeypatch.setattr(RealtimeService, "publish_user_notification", staticmethod(publish))
+    path = "/api/v1/api-keys"
+    result = client.post(path, headers=headers, json={"name": " event-key "})
+    assert result.status_code == 200
+    raw = result.json()["api_key"]
+    key = result.json()["key"]
+    assert key["key_prefix"] == raw[:12]
+    assert key["name"] == "event-key"
+    expected = hmac.new(SETTINGS.SECRET_KEY.encode(), raw.encode(), hashlib.sha256).hexdigest()
+
+    async def verify_storage():
+        async with get_db() as db:
+            row = await db.get(APIKey, key["id"])
+            assert row.key_hash == expected
+
+    asyncio.run(verify_storage())
+    duplicate = client.post(path, headers=headers, json={"name": "event-key"})
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["error"] == "API_KEY_NAME_ALREADY_EXISTS"
+    target = f"{path}/{key['id']}"
+    other = _signup_and_login(client, "other-key-owner@example.com", VALID_PASSWORD)
+    other_headers = {"Authorization": "Bearer " + other["access_token"]}
+    assert (
+        client.patch(target + "/status", headers=other_headers, json={"enabled": False}).status_code
+        == 404
+    )
+    assert client.delete(target, headers=other_headers).status_code == 404
+    disabled = client.patch(target + "/status", headers=headers, json={"enabled": False}).json()
+    repeated = client.patch(target + "/status", headers=headers, json={"enabled": False}).json()
+    assert disabled["revoked_at"] and disabled["revoked_at"] == repeated["revoked_at"]
+    assert client.delete(target, headers=headers).status_code == 200
+    assert [event for event, _ in events] == [
+        "api_key.created",
+        "api_key.status_updated",
+        "api_key.status_updated",
+        "api_key.deleted",
+    ]
+    for _, metadata in events:
+        assert set(metadata) == set(key)
+        assert raw not in str(metadata) and expected not in str(metadata)
+
+
+def test_disabled_owner_rolls_back_key_use(integration_client):
+    """Key usage and the active-account check share the transaction."""
+    client = integration_client
+    login = _signup_and_login(client, "disabled-owner@example.com", VALID_PASSWORD)
+    headers = {"Authorization": "Bearer " + login["access_token"]}
+    created = client.post(
+        "/api/v1/api-keys", headers=headers, json={"name": "disabled-owner"}
+    ).json()
+
+    async def disable():
+        async with get_db() as db:
+            owner = await db.get(User, login["user"]["id"])
+            owner.is_active = False
+            await db.commit()
+
+    asyncio.run(disable())
+    result = client.get("/api/v1/auth/me", headers={"X-API-Key": created["api_key"]})
+    assert result.status_code == 404 and result.json()["detail"]["error"] == "USER_NOT_FOUND"
+
+    async def verify():
+        async with get_db() as db:
+            row = await db.get(APIKey, created["key"]["id"])
+            assert row.request_count == 0 and row.last_used_at is None
+
+    asyncio.run(verify())

@@ -1,71 +1,94 @@
-import hashlib
-import hmac
-import secrets
-
+from app.common.database import transactions
 from app.core.config.settings import SETTINGS
-from app.core.error import APIKeyErrorCode, APIKeyException
-from app.core.observability.logging import get_logger
 from app.core.observability.service import observe_service
 from app.core.realtime import APIKeyRealtimeEventType
 from app.models.api_key import (
     APIKeyCreateForm,
     APIKeyCreateResponse,
     APIKeyResponse,
-    APIKeys,
     APIKeysResponse,
     APIKeyStatusUpdateForm,
 )
+from app.models.user import UserResponse
+from app.modules.api_key.exceptions import KeyCreationFailed
+from app.modules.api_key.infrastructure.key_generator import SecureAPIKeyGenerator
+from app.modules.api_key.infrastructure.key_hasher import HMACAPIKeyHasher
+from app.modules.api_key.infrastructure.repository import SqlAPIKeyRepository
+from app.modules.api_key.interface import APIKeyInfo, APIKeyModule
+from app.modules.api_key.module import APIKeyModuleImpl
+from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
+from app.modules.credential.infrastructure.repository import SqlCredentialRepository
+from app.modules.credential.module import CredentialModuleImpl
+from app.modules.identity.infrastructure.repository import SqlIdentityRepository
+from app.modules.identity.module import IdentityModuleImpl
+from app.modules.user.infrastructure.repository import SqlUserRepository
+from app.modules.user.module import UserModuleImpl
 from app.services.realtime import RealtimeService
-
-API_KEY_PREFIX = "sk_live_"
-API_KEY_SECRET_BYTES = 32
-API_KEY_VISIBLE_PREFIX_LENGTH = 12
-logger = get_logger("app.service.api_key")
+from app.usecases import (
+    authenticate_api_key,
+    create_api_key,
+    delete_api_key,
+    list_api_keys,
+    update_api_key_status,
+)
 
 
 class APIKeyService:
     def __init__(self):
+        self._keys: APIKeyModule = APIKeyModuleImpl(
+            repository=SqlAPIKeyRepository(transactions.current_session),
+            generator=SecureAPIKeyGenerator(),
+            hasher=HMACAPIKeyHasher(SETTINGS.SECRET_KEY),
+        )
         self._realtime = RealtimeService()
+
+    async def authenticate(self, api_key: str) -> UserResponse:
+        operation = authenticate_api_key.AuthenticateAPIKey(
+            keys=self._keys,
+            user=UserModuleImpl(SqlUserRepository(transactions.current_session)),
+            credential=CredentialModuleImpl(
+                SqlCredentialRepository(transactions.current_session), StoredPasswordHasher()
+            ),
+            identity=IdentityModuleImpl(SqlIdentityRepository(transactions.current_session)),
+        )
+        result = await transactions.execute(operation, authenticate_api_key.Input(api_key))
+        user = UserResponse.model_validate(result.user)
+        user.has_password = result.has_password
+        user.oauth_providers = list(result.oauth_providers)
+        return user
+
+    async def _publish(
+        self, user_id: int, event: APIKeyRealtimeEventType, key: APIKeyInfo
+    ) -> APIKeyResponse:
+        response = APIKeyResponse.model_validate(key)
+        await self._realtime.publish_user_notification(
+            user_id=user_id, event_type=event, payload={"api_key": response.model_dump(mode="json")}
+        )
+        return response
 
     @observe_service("api_key.create")
     async def create_api_key(self, *, user_id: int, form: APIKeyCreateForm) -> APIKeyCreateResponse:
-        raw_api_key = self._generate_api_key()
-        key_hash = self._hash_api_key(raw_api_key)
-        key_prefix = raw_api_key[:API_KEY_VISIBLE_PREFIX_LENGTH]
-        created = await APIKeys.create_api_key(
-            user_id=user_id,
-            name=form.name.strip(),
-            key_prefix=key_prefix,
-            key_hash=key_hash,
-            expires_at=form.expires_at,
+        result = await transactions.execute(
+            create_api_key.CreateAPIKey(self._keys),
+            create_api_key.Input(user_id, form.name, form.expires_at),
+            integrity_error=KeyCreationFailed,
         )
-
-        await self._realtime.publish_user_notification(
-            user_id=user_id,
-            event_type=APIKeyRealtimeEventType.CREATED,
-            payload={"api_key": created.model_dump(mode="json")},
-        )
-        return APIKeyCreateResponse(api_key=raw_api_key, key=created)
+        key = await self._publish(user_id, APIKeyRealtimeEventType.CREATED, result.key)
+        return APIKeyCreateResponse(api_key=result.api_key, key=key)
 
     @observe_service("api_key.list")
     async def list_api_keys(self, *, user_id: int) -> APIKeysResponse:
-        keys = await APIKeys.list_api_keys(user_id=user_id)
-        return APIKeysResponse(items=keys)
+        result = await transactions.execute(
+            list_api_keys.ListAPIKeys(self._keys), list_api_keys.Input(user_id)
+        )
+        return APIKeysResponse(items=[APIKeyResponse.model_validate(key) for key in result.items])
 
     @observe_service("api_key.delete")
     async def delete_api_key(self, *, user_id: int, api_key_id: int) -> APIKeyResponse:
-        deleted = await APIKeys.delete_api_key(user_id=user_id, api_key_id=api_key_id)
-        if deleted is None:
-            logger.debug(
-                "API key delete failed: not found (user_id=%s, api_key_id=%s).", user_id, api_key_id
-            )
-            raise APIKeyException(code=APIKeyErrorCode.API_KEY_NOT_FOUND)
-        await self._realtime.publish_user_notification(
-            user_id=user_id,
-            event_type=APIKeyRealtimeEventType.DELETED,
-            payload={"api_key": deleted.model_dump(mode="json")},
+        result = await transactions.execute(
+            delete_api_key.DeleteAPIKey(self._keys), delete_api_key.Input(user_id, api_key_id)
         )
-        return deleted
+        return await self._publish(user_id, APIKeyRealtimeEventType.DELETED, result.key)
 
     @observe_service("api_key.update_status")
     async def update_api_key_status(
@@ -75,33 +98,8 @@ class APIKeyService:
         api_key_id: int,
         form: APIKeyStatusUpdateForm,
     ) -> APIKeyResponse:
-        updated = await APIKeys.set_api_key_enabled(
-            user_id=user_id,
-            api_key_id=api_key_id,
-            enabled=form.enabled,
+        result = await transactions.execute(
+            update_api_key_status.UpdateAPIKeyStatus(self._keys),
+            update_api_key_status.Input(user_id, api_key_id, form.enabled),
         )
-        if updated is None:
-            logger.debug(
-                "API key status update failed: not found (user_id=%s, api_key_id=%s).",
-                user_id,
-                api_key_id,
-            )
-            raise APIKeyException(code=APIKeyErrorCode.API_KEY_NOT_FOUND)
-        await self._realtime.publish_user_notification(
-            user_id=user_id,
-            event_type=APIKeyRealtimeEventType.STATUS_UPDATED,
-            payload={"api_key": updated.model_dump(mode="json")},
-        )
-        return updated
-
-    def _generate_api_key(self) -> str:
-        secret = secrets.token_urlsafe(API_KEY_SECRET_BYTES)
-        return f"{API_KEY_PREFIX}{secret}"
-
-    def _hash_api_key(self, api_key: str) -> str:
-        # Persist only a keyed digest so raw API keys cannot be recovered from DB.
-        return hmac.new(
-            SETTINGS.SECRET_KEY.encode("utf-8"),
-            api_key.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
+        return await self._publish(user_id, APIKeyRealtimeEventType.STATUS_UPDATED, result.key)

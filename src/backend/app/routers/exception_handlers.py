@@ -2,9 +2,17 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 
 from app.common.exceptions import DomainError
-from app.core.error import AuthErrorCode, AuthException, ServiceException, service_exception_to_http
+from app.core.error import (
+    APIKeyErrorCode,
+    APIKeyException,
+    AuthErrorCode,
+    AuthException,
+    ServiceException,
+    service_exception_to_http,
+)
 from app.core.observability.error_logging import exception_log_level
 from app.core.observability.logging import get_logger
+from app.modules.api_key.exceptions import APIKeyError
 from app.modules.session.exceptions import InvalidAccessToken, MissingRefreshCredentials
 from app.modules.verification.exceptions import InvalidEmailLink, InvalidResetLink
 
@@ -31,6 +39,11 @@ def register_exception_handlers(app: FastAPI) -> None:
             exc.code.error,
         )
         return JSONResponse(status_code=http_exc.status_code, content={"detail": http_exc.detail})
+
+    @app.exception_handler(APIKeyError)
+    async def api_key_exception_handler(request: Request, exc: APIKeyError):
+        error = APIKeyException(APIKeyErrorCode[exc.code], details=exc.details)
+        return await service_exception_handler(request, error)
 
     @app.exception_handler(DomainError)
     async def domain_exception_handler(request: Request, exc: DomainError):
