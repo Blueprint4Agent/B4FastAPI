@@ -185,7 +185,7 @@ async def oauth_callback(
 
     refresh_session_id = tokens.session_id()
     try:
-        token_payload = await service.oauth_callback_login(
+        refresh_token = await service.oauth_callback_login(
             provider=provider,
             code=code_value,
             state=state_value,
@@ -222,7 +222,7 @@ async def oauth_callback(
     set_refresh_cookies(
         response=response,
         request=request,
-        refresh_token=token_payload.refresh_token,
+        refresh_token=refresh_token,
         refresh_session_id=refresh_session_id,
         remember_me=True,
     )

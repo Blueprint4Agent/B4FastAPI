@@ -36,7 +36,6 @@ def test_login_disabled_blocks_entry_operations(monkeypatch, operation):
     monkeypatch.setattr(auth.transactions, "execute", forbidden)
     monkeypatch.setattr(auth.redis_manager, "get_client", forbidden)
     service = AuthService()
-    monkeypatch.setattr(service, "consume_oauth_state", forbidden)
     operations = {
         "signup": lambda: service.signup(
             SignupForm(email="fixture@example.com", name="Fixture", password="Password123!")
@@ -81,8 +80,12 @@ def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
     service = AuthService()
     consume = AsyncMock()
     exchange = AsyncMock()
-    monkeypatch.setattr(service, "consume_oauth_state", consume)
-    monkeypatch.setattr(service, "_exchange_oauth_code", exchange)
+    monkeypatch.setattr(
+        "app.modules.oauth.infrastructure.repository.RedisOAuthStateRepository.consume", consume
+    )
+    monkeypatch.setattr(
+        "app.modules.oauth.infrastructure.provider.HttpOAuthProvider.fetch_identity", exchange
+    )
     # When/Then: a previously issued callback cannot start a provider exchange.
     with pytest.raises(AuthException) as error:
         asyncio.run(

@@ -20,12 +20,8 @@ class SessionModuleImpl(SessionModule):
     async def revoke_all(self, user_id: int) -> None:
         await self._repository.revoke_all(user_id)
 
-    async def create(
-        self, user_id: int, email: str, session_id: str, remember: bool
-    ) -> tuple[str, str]:
-        access, refresh = self.issue(user_id, email)
-        await self.store(user_id, session_id, refresh, remember)
-        return access, refresh
+    def issue_refresh(self) -> str:
+        return self._tokens.refresh_token()
 
     async def _verified(self, session_id: str, token: str | None, user_id: int | None) -> Session:
         if not session_id or not token:

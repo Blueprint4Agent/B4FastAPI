@@ -283,7 +283,7 @@ sequenceDiagram
 
 ### Modular auth workflows
 
-For signup, email verification and resend, password login (both transports),
+For OAuth login, signup, email verification and resend, password login (both transports),
 password change and recovery, account code requests and checks, account deletion, session refresh, logout and account token cleanup, use this
 specialization of the repository boundary. Other paths still follow the existing rules.
 
@@ -304,6 +304,14 @@ specialization of the repository boundary. Other paths still follow the existing
   own checkout history. Notification stages the encrypted notice in the same transaction
   as deletion. Only after commit does AuthService clean the final photo through the
   ProfilePhotoModule contract, clear tokens and wake delivery. Rollback cannot restore the code.
+- StartOAuthLogin uses the shared Redis client without opening a SQL session.
+  CompleteOAuthLogin consumes provider-bound state once with GETDEL before provider I/O.
+  The HTTP adapter exchanges the code and reads the profile. OAuth requires a verified
+  address and prefers the verified primary GitHub address. Identity resolves the provider
+  identifier first. User falls back to an active email match or creates a verified account.
+  A new identity, login metadata and optional welcome inbox item commit together.
+  Only new accounts receive a welcome email. Session stores the renewal after commit.
+  Callback failures preserve the redirect contract. A failed login needs a fresh state.
 - The Session token provider implements signing, bearer verification and session ID
   generation. JWT code stays in the Session adapter.
 - RefreshToken authenticates the session, looks up an active user and renews the

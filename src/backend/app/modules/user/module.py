@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Callable
 
-from .domain.entity import Registration, User
+from .domain.entity import OAuthRegistration, Registration, User
 from .exceptions import DuplicateEmail, InvalidCredentials, UserNotFound
 from .interface import UserInfo, UserModule
 from .repository import UserRepository
@@ -101,3 +101,15 @@ class UserModuleImpl(UserModule):
             return await self._repository.delete(user.id)
 
         return remove
+
+    async def oauth_account(
+        self, linked_id: int | None, email: str, name: str
+    ) -> tuple[UserInfo, bool]:
+        if linked_id is not None:
+            return await self.get_by_id(linked_id), False
+        existing = await self._repository.find_by_email(email)
+        if existing is not None:
+            existing.ensure_active()
+            return _info(existing), False
+        registration = OAuthRegistration(email, name)
+        return _info(await self._repository.create(registration)), True

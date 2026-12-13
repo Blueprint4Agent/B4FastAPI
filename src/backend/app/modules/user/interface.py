@@ -36,3 +36,6 @@ class UserModule(Protocol):
     async def prepare_deletion(
         self, user_id: int, email: str
     ) -> Callable[[], Awaitable[dict | None]]: ...
+    async def oauth_account(
+        self, linked_id: int | None, email: str, name: str
+    ) -> tuple[UserInfo, bool]: ...

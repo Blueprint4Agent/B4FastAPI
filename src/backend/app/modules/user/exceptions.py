@@ -27,3 +27,7 @@ class ConfirmationRequired(DomainError):
 
 class LastAdminRequired(DomainError):
     code = "LAST_ADMIN_REQUIRED"
+
+
+class OAuthSignupFailed(DomainError):
+    code = "OAUTH_SIGNUP_FAILED"

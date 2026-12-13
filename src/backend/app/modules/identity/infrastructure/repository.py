@@ -2,10 +2,12 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import AuthIdentity as Row
 
+from ..exceptions import IdentityConflict
 from ..repository import IdentityRepository
 
 
@@ -20,17 +22,37 @@ class SqlIdentityRepository(IdentityRepository):
     async def register_email(self, user_id: int, email: str) -> None:
         self._db.add(Row(user_id=user_id, provider="email", identifier=email))
 
-    async def resolve_email(self, email: str) -> int | None:
+    async def resolve(self, provider: str, identifier: str) -> int | None:
         return await self._db.scalar(
-            select(Row.user_id).where(Row.provider == "email", Row.identifier == email)
+            select(Row.user_id).where(Row.provider == provider, Row.identifier == identifier)
         )
 
     async def record_login(
-        self, user_id: int, email: str, ip: str, agent: str | None
-    ) -> tuple[str, ...]:
-        await self._db.execute(
+        self, user_id: int, provider: str, identifier: str, ip: str, agent: str | None
+    ) -> bool:
+        result = await self._db.execute(
             update(Row)
-            .where(Row.user_id == user_id, Row.provider == "email", Row.identifier == email)
+            .where(Row.user_id == user_id, Row.provider == provider, Row.identifier == identifier)
             .values(last_login_at=datetime.now(UTC), last_login_ip=ip, last_login_user_agent=agent)
         )
+        return result.rowcount == 1
+
+    async def providers(self, user_id: int) -> tuple[str, ...]:
         return tuple(await self._db.scalars(select(Row.provider).where(Row.user_id == user_id)))
+
+    async def link(
+        self, user_id: int, provider: str, identifier: str, ip: str, agent: str | None
+    ) -> None:
+        row = Row(
+            user_id=user_id,
+            provider=provider,
+            identifier=identifier,
+            last_login_at=datetime.now(UTC),
+            last_login_ip=ip,
+            last_login_user_agent=agent,
+        )
+        self._db.add(row)
+        try:
+            await self._db.flush([row])
+        except IntegrityError as error:
+            raise IdentityConflict() from error

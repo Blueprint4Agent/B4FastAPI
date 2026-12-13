@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User as Row
 
-from ..domain.entity import Registration, User
+from ..domain.entity import OAuthRegistration, Registration, User
 from ..repository import UserRepository
 
 
@@ -37,7 +37,7 @@ class SqlUserRepository(UserRepository):
     async def exists_by_email(self, email: str) -> bool:
         return await self._db.scalar(select(Row.id).where(Row.email == email)) is not None
 
-    async def create(self, registration: Registration) -> User:
+    async def create(self, registration: Registration | OAuthRegistration) -> User:
         row = Row(
             email=registration.email, name=registration.name, is_verified=registration.verified
         )
@@ -88,3 +88,7 @@ class SqlUserRepository(UserRepository):
         photo = row.profile_photo
         await self._db.delete(row)
         return photo
+
+    async def find_by_email(self, email: str) -> User | None:
+        row = await self._db.scalar(select(Row).where(Row.email == email))
+        return snapshot(row) if row else None
