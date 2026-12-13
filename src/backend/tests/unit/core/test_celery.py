@@ -5,8 +5,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from celery.contrib.testing.worker import start_worker
 
-from app.core.celery.app import create_celery_app
-from app.core.celery.publisher import publish_task
+from app.common.celery import create_celery_app, task_publisher
 from app.core.observability.request_context import reset_request_context, set_request_context
 from app.core.observability.task_context import get_task_context
 from app.infrastructure.celery.config import CeleryConfig
@@ -55,11 +54,11 @@ def test_publish_runs_off_event_loop_and_propagates_trace(monkeypatch) -> None:
     def send_task(name, **kwargs):
         calls.append((name, kwargs, threading.get_ident()))
 
-    monkeypatch.setattr("app.core.celery.publisher.celery_app.send_task", send_task)
+    monkeypatch.setattr("app.common.celery.celery_app.send_task", send_task)
     tokens = set_request_context(request_id="request", trace_id="origin-trace")
     try:
         # When: publishing from async code.
-        task_id = asyncio.run(publish_task("b4fastapi.probe", payload={}))
+        task_id = asyncio.run(task_publisher.publish("b4fastapi.probe", payload={}))
     finally:
         reset_request_context(tokens)
     # Then: synchronous broker I/O ran elsewhere with explicit correlation.
@@ -75,19 +74,19 @@ def test_publish_failure_is_not_reported_as_success(monkeypatch) -> None:
     """Scenario: broker failure propagates to the calling service."""
     # Given: an unavailable broker.
     monkeypatch.setattr(
-        "app.core.celery.publisher.celery_app.send_task",
+        "app.common.celery.celery_app.send_task",
         Mock(side_effect=ConnectionError("broker unavailable")),
     )
     # When: publishing a task.
     # Then: callers can normalize the failure rather than receiving a false receipt.
     with pytest.raises(ConnectionError):
-        asyncio.run(publish_task("b4fastapi.probe", payload={}))
+        asyncio.run(task_publisher.publish("b4fastapi.probe", payload={}))
 
 
 def test_worker_consumes_messages_and_clears_context(monkeypatch) -> None:
     """Scenario: a real worker consumes serialized messages and isolates task context."""
     # Given: isolated transports and SMTP startup (never use developer credentials).
-    monkeypatch.setattr("app.core.celery.mail.MAIL_SERVICE.initialize", AsyncMock())
+    monkeypatch.setattr("app.core.celery.mail.mail_transport.initialize", AsyncMock())
     app = create_celery_app(
         CeleryConfig(
             REDIS_URL="redis://localhost:6379/0",

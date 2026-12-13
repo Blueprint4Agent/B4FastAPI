@@ -37,6 +37,9 @@ src/backend/
         base_path.py
       database.py
       redis.py
+      mail.py
+      celery.py
+      notifications.py
       transaction.py
       usecase.py
     modules/
@@ -68,6 +71,16 @@ src/backend/
       redis/
         config.py
         client.py
+        interface.py
+        hash_writer.py
+      mail/
+        config.py
+        interface.py
+        smtp.py
+      celery/
+        config.py
+        interface.py
+        client.py
       transaction.py
     core/
       observability/
@@ -76,13 +89,9 @@ src/backend/
         metrics.py
         health.py
         tracing.py
-      mail/
-        service.py
-        templates.py
-        queue.py
       celery/
         app.py
-        publisher.py
+        context.py
         tasks.py
         mail.py
       realtime/
@@ -138,10 +147,12 @@ src/backend/
 1. 애플리케이션 전역 인프라와 횡단 관심사
 2. 엔드포인트별 비즈니스 규칙 금지
 3. `app/core/observability/`는 logging, request correlation, metrics, tracing, health check를 담당
-4. `app/core/mail/`은 mail provider/service와 email template을 담당
+4. `app/common/mail.py`와 `app/common/celery.py`가 인프라 설정으로 공용 전송 객체를 구성한다.
+   `app/common/notifications.py`는 알림 어댑터에 `MailTransport`와 `TaskPublisher`를 주입한다.
+   모듈은 활성화 여부, 기본 URL, 브랜드명과 만료 시간만 받으며 SMTP나 브로커 설정을 읽지 않는다.
 5. `app/core/error/`는 공통 도메인 에러 기반과 에러 응답 빌더를 담당
 6. `app/core/realtime/`은 SSE 전송 프리미티브, broker fan-out, realtime event schema를 담당
-7. `app/core/celery/`는 별도 worker 실행, `app/core/mail/queue.py`는 메일 발행을 담당
+7. `app/core/celery/`는 워커 실행을, `app/modules/notification/infrastructure/`는 작업 구성과 메일 렌더링을 담당한다.
 8. router/service/utils 전역에 `os.getenv(...)` 직접 사용 분산 금지
 
 - 공통 자원과 초기화

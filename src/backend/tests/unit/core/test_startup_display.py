@@ -246,7 +246,7 @@ def test_lifespan_failure_closes_storage_and_does_not_migrate(settings, monkeypa
         "app.core.object_storage.create_object_storage", AsyncMock(return_value=storage)
     )
     monkeypatch.setattr(
-        lifecycle.MAIL_SERVICE, "initialize", AsyncMock(side_effect=RuntimeError("SMTP failed"))
+        lifecycle.mail_transport, "initialize", AsyncMock(side_effect=RuntimeError("SMTP failed"))
     )
     migrate = AsyncMock()
     monkeypatch.setattr(lifecycle, "run_startup_schema_migrations", migrate)
@@ -300,7 +300,7 @@ def test_shutdown_closes_resources_before_farewell(
     monkeypatch.setattr(
         "app.core.object_storage.create_object_storage", AsyncMock(return_value=storage)
     )
-    monkeypatch.setattr(lifecycle.MAIL_SERVICE, "initialize", AsyncMock())
+    monkeypatch.setattr(lifecycle.mail_transport, "initialize", AsyncMock())
     monkeypatch.setattr(lifecycle.BillingService, "initialize", AsyncMock())
     monkeypatch.setattr(lifecycle, "run_startup_schema_migrations", AsyncMock())
     monkeypatch.setattr(lifecycle, "init_db", AsyncMock())
@@ -378,7 +378,7 @@ def test_cache_failure_aborts_before_integrations_and_closes_storage(
         "app.core.object_storage.create_object_storage", AsyncMock(return_value=storage)
     )
     mail = AsyncMock()
-    monkeypatch.setattr(lifecycle.MAIL_SERVICE, "initialize", mail)
+    monkeypatch.setattr(lifecycle.mail_transport, "initialize", mail)
     monkeypatch.setattr(lifecycle, "dispose_db", AsyncMock())
 
     # When: startup tries to connect to Redis.

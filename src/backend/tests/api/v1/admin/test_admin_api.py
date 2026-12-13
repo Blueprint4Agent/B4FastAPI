@@ -29,7 +29,7 @@ def isolated_provider_checks(monkeypatch):
         return None
 
     monkeypatch.setattr("app.services.admin.INTEGRATION_HEALTH", IntegrationHealth())
-    monkeypatch.setattr("app.services.admin.MAIL_SERVICE.check_connection", healthy)
+    monkeypatch.setattr("app.services.admin.mail_transport.check_connection", healthy)
 
 
 @pytest.mark.parametrize("role,expected", [("admin", 200), ("manager", 403), ("user", 403)])

@@ -177,7 +177,7 @@ def test_lifespan_waits_for_stripe_before_migrations(configured, transport, monk
     # Given: isolated application dependencies and the actual Stripe SDK probe.
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
     monkeypatch.setattr(oauth_config, "OAUTH_ENABLED", False)
-    monkeypatch.setattr(lifecycle.MAIL_SERVICE, "initialize", AsyncMock())
+    monkeypatch.setattr(lifecycle.mail_transport, "initialize", AsyncMock())
     migrations = AsyncMock()
     monkeypatch.setattr(lifecycle, "run_startup_schema_migrations", migrations)
     monkeypatch.setattr(lifecycle, "init_db", AsyncMock())

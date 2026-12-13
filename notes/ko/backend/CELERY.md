@@ -77,7 +77,7 @@ Compose 시작 성공이 worker 준비 완료를 뜻하지는 않습니다. work
 
 ## 인증 메일 처리
 
-알림 어댑터는 core/mail/queue.py의 async 메서드를 호출하고 실제 SMTP 전송은
+`modules/notification/infrastructure/queue.py`는 공용 `TaskPublisher`로 작업을 발행하고 실제 SMTP 전송은
 b4fastapi.mail.send task가 담당합니다. API의 BRPOP worker는 제거했습니다.
 EMAIL_ENABLED=false이면 발행과 소비 모두 건너뜁니다. 기존
 EMAIL_QUEUE_MAX_RETRIES=3, EMAIL_QUEUE_RETRY_DELAY_SECONDS=2를 유지하며
@@ -88,6 +88,10 @@ EMAIL_QUEUE_BLOCK_TIMEOUT_SECONDS는 제거했으며 기존 로컬 값은 env �
 작업은 토큰 TTL에 따른 생성·만료 시각을 포함합니다. 만료되거나 잘못된 작업은
 SMTP를 호출하지 않고 실패 보관합니다. 실제 토큰 검증은 API가 계속 담당합니다.
 토큰 재발급·사용으로 TTL 전에 무효화된 링크까지 worker가 확인하지는 않습니다.
+
+워커는 실패 기록을 `MailFailureArchive`에 위임합니다. 알림 어댑터가 키와 JSON을 구성하고
+`common/redis.py`에서 공급하는 동기식 `HashWriter`가 브로커 DB에 저장합니다.
+API 캐시가 메모리 모드여도 실패 기록은 같은 브로커 DB를 사용합니다.
 
 최종 실패는 Celery Redis의 `<CELERY_KEY_PREFIX>mail:failures` hash에 task ID를
 키로 저장합니다. 원래 메시지, trace ID, 이유, 시도 횟수, 실패 시각이 포함됩니다.

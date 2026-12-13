@@ -26,6 +26,20 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.usecases.sign_in.login", "app.common.access.users"))
         self.assertFalse(allowed("app.modules.user.infrastructure.accounts", "app.models.api_key.APIKey"))
 
+    def test_notification_adapters_depend_only_on_transport_interfaces(self):
+        allowed = checker.modular_import_allowed
+        adapter = "app.modules.notification.infrastructure.delivery"
+        self.assertTrue(allowed(adapter, "app.infrastructure.mail.interface.MailTransport"))
+        self.assertTrue(allowed(adapter, "app.infrastructure.celery.interface.TaskPublisher"))
+        self.assertTrue(allowed(adapter, "app.infrastructure.redis.interface.HashWriter"))
+        for target in (
+            "app.infrastructure.redis.hash_writer.RedisHashWriter",
+            "app.infrastructure.mail.smtp.SMTPMailTransport", "app.common.mail.mail_transport",
+            "app.infrastructure.celery.client.CeleryPublisher", "app.common.celery.task_publisher",
+            "app.infrastructure.mail.config.MailConfig", "celery.Celery", "smtplib.SMTP", "redis.Redis",
+        ):
+            self.assertFalse(allowed(adapter, target), target)
+
     def test_session_workflow_imports(self):
         for name in ("oauth", "sign_in", "session"):
             package = f"app.usecases.{name}"

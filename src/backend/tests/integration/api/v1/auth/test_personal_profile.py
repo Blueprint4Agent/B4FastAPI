@@ -58,7 +58,7 @@ def test_password_change_requires_own_single_use_email_code(integration_client, 
     other, _ = login(client, "other@example.com")
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     sender = AsyncMock()
-    monkeypatch.setattr("app.core.mail.queue.MAIL_QUEUE_SERVICE.enqueue_password_change", sender)
+    monkeypatch.setattr("app.common.notifications.mail_queue.enqueue_password_change", sender)
     # Given: issuance only uses the authenticated account's registered address.
     assert client.post("/api/v1/auth/me/password/code", headers=headers).status_code == 200
     assert sender.call_args.kwargs["to_email"] == "profile@example.com"
@@ -69,7 +69,7 @@ def test_password_change_requires_own_single_use_email_code(integration_client, 
     assert client.post("/api/v1/auth/me/password", headers=other, json=body).status_code == 400
     deletion_sender = AsyncMock()
     monkeypatch.setattr(
-        "app.core.mail.queue.MAIL_QUEUE_SERVICE.enqueue_account_deletion", deletion_sender
+        "app.common.notifications.mail_queue.enqueue_account_deletion", deletion_sender
     )
     assert client.post("/api/v1/auth/me/deletion-code", headers=headers).status_code == 200
     deletion = deletion_sender.call_args.kwargs["code"]
@@ -148,7 +148,7 @@ def test_password_code_transport_rejects_anonymous_api_keys_and_mail_failure(
     # Given: email is enabled but publication fails.
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     monkeypatch.setattr(
-        "app.core.mail.queue.MAIL_QUEUE_SERVICE.enqueue_password_change",
+        "app.common.notifications.mail_queue.enqueue_password_change",
         AsyncMock(side_effect=OSError("down")),
     )
     # When/Then: anonymous and key-only requests are unauthorized.

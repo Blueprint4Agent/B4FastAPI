@@ -1,31 +1,27 @@
-"""Authentication mail producers; SMTP execution belongs to standalone Celery."""
-
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
 
-from app.common.config.runtime import mail_config, verification_config
-from app.core.celery.publisher import publish_task
 from app.core.observability.logging import get_logger, mask_email
-from app.infrastructure.mail.config import MailConfig
+from app.infrastructure.celery.interface import TaskPublisher
 
-logger = get_logger("app.core.mail.queue")
-MailKind = Literal[
-    "signup_verification", "password_reset", "welcome", "account_deletion", "password_change"
-]
+from ..domain.mail import MailKind, MailOptions, MailQueue
+
+logger = get_logger(__name__)
 MAIL_TASK_NAME = "b4fastapi.mail.send"
 
 
 @dataclass
-class MailQueueService:
-    settings: MailConfig
-    verification_minutes: int = verification_config.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES
-    reset_minutes: int = verification_config.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
+class NotificationQueue(MailQueue):
+    options: Callable[[], MailOptions]
+    publisher: TaskPublisher
+    verification_minutes: int
+    reset_minutes: int
 
     async def wake_lifecycle(self) -> None:
         """Wake the durable outbox without placing recipient data in the broker."""
-        if self.settings.EMAIL_ENABLED:
-            await publish_task("b4fastapi.notifications.drain", payload={})
+        if self.options().enabled:
+            await self.publisher.publish("b4fastapi.notifications.drain", payload={})
 
     async def enqueue_signup_verification(
         self, *, to_email: str, user_name: str, link: str, language: str
@@ -56,7 +52,7 @@ class MailQueueService:
             "welcome",
             to_email=to_email,
             user_name=user_name,
-            link=self.settings.APP_BASE_URL.rstrip("/") + "/",
+            link=self.options().base_url.rstrip("/") + "/",
             language=language,
             ttl_minutes=24 * 60,
         )
@@ -98,10 +94,10 @@ class MailQueueService:
         ttl_minutes: int,
         code: str | None = None,
     ) -> None:
-        if not self.settings.EMAIL_ENABLED:
+        if not self.options().enabled:
             return
         now = datetime.now(UTC).timestamp()
-        await publish_task(
+        await self.publisher.publish(
             MAIL_TASK_NAME,
             payload={
                 "message": {
@@ -117,6 +113,3 @@ class MailQueueService:
             },
         )
         logger.info("Email job queued (type=%s, to=%s).", kind, mask_email(to_email))
-
-
-MAIL_QUEUE_SERVICE = MailQueueService(mail_config)
