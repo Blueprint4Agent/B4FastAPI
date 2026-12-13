@@ -9,7 +9,6 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from starlette.concurrency import run_in_threadpool
 
-from app.core.config.settings import Settings
 from app.core.object_storage.base import (
     ObjectMetadata,
     ObjectStorage,
@@ -19,11 +18,12 @@ from app.core.object_storage.base import (
     validate_content_type,
     validate_key,
 )
+from app.infrastructure.object_storage.config import StorageConfig
 
 T = TypeVar("T")
 
 
-def create_s3_client(settings: Settings) -> BaseClient:
+def create_s3_client(settings: StorageConfig) -> BaseClient:
     """Credential chain is used for AWS when explicit keys are absent."""
     provider = settings.OBJECT_STORAGE_PROVIDER
     region = "auto" if provider == "r2" else settings.OBJECT_STORAGE_S3_REGION

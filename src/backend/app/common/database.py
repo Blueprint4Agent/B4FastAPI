@@ -4,7 +4,7 @@ from contextlib import AbstractAsyncContextManager
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import database_config
 from app.core.observability.tracing import instrument_sqlalchemy_engine
 from app.infrastructure.database.config import DatabaseConfig
 from app.infrastructure.database.session import Database
@@ -16,7 +16,7 @@ _database: Database | None = None
 def get_database() -> Database:
     global _database
     if _database is None:
-        database = Database(DatabaseConfig.from_url(SETTINGS.DATABASE_URL))
+        database = Database(DatabaseConfig.from_url(database_config.DATABASE_URL))
         instrument_sqlalchemy_engine(database.engine)
         _database = database
     return _database

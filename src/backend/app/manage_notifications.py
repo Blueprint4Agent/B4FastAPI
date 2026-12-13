@@ -8,8 +8,8 @@ import re
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.common.config.runtime import mail_config
 from app.common.database import dispose_db
-from app.core.config.settings import SETTINGS
 from app.core.observability.logging import get_logger
 from app.models.notification import Notifications
 
@@ -19,7 +19,7 @@ logger = get_logger("app.operator.notifications")
 async def retry_notification(key: str) -> bool:
     if not re.fullmatch(r"[0-9a-f]{64}", key):
         raise ValueError("Use a 64-character notification ID from the failure list.")
-    if not SETTINGS.EMAIL_ENABLED:
+    if not mail_config.EMAIL_ENABLED:
         raise ValueError("Email must be enabled before retrying a notification.")
     changed = await Notifications.retry(key)
     logger.warning(

@@ -8,8 +8,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.common.database as database
+from app.common.config.runtime import (
+    application_config,
+    billing_config,
+    database_config,
+    mail_config,
+    redis_config,
+    storage_config,
+)
 from app.common.redis import redis_manager
-from app.core.config.settings import SETTINGS
 from app.core.mail.service import MAIL_SERVICE, NullMailProvider
 from app.models.user import AuthIdentity, Credential, User, UserResponse, UserRole
 from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
@@ -22,8 +29,8 @@ from tests.fixtures.scenario_seed_data import (
 @pytest.fixture(autouse=True)
 def isolate_object_storage(monkeypatch, tmp_path):
     """Tests never use a developer's local files or remote storage credentials."""
-    monkeypatch.setattr(SETTINGS, "OBJECT_STORAGE_PROVIDER", "local")
-    monkeypatch.setattr(SETTINGS, "OBJECT_STORAGE_LOCAL_ROOT", tmp_path / "objects")
+    monkeypatch.setattr(storage_config, "OBJECT_STORAGE_PROVIDER", "local")
+    monkeypatch.setattr(storage_config, "OBJECT_STORAGE_LOCAL_ROOT", tmp_path / "objects")
 
 
 @pytest.fixture(autouse=True)
@@ -35,24 +42,28 @@ def isolate_lifecycle_notification_publication(monkeypatch):
 @pytest.fixture(autouse=True)
 def stripe_disabled_by_default(monkeypatch):
     """Tests opt in with a mocked provider; never probe a developer's Stripe account."""
-    monkeypatch.setattr(SETTINGS, "STRIPE_ENABLED", False)
-    monkeypatch.setattr(SETTINGS, "STRIPE_PORTAL_CONFIGURATION_ID", "")
-    monkeypatch.setattr(SETTINGS, "STRIPE_PUBLISHABLE_KEY", "")
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
+    monkeypatch.setattr(billing_config, "STRIPE_PORTAL_CONFIGURATION_ID", "")
+    monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "")
     monkeypatch.setattr(
-        SETTINGS,
+        billing_config,
         "STRIPE_CHECKOUT_SUCCESS_URL",
         "http://localhost:5173/settings?checkout={CHECKOUT_SESSION_ID}",
     )
-    monkeypatch.setattr(SETTINGS, "STRIPE_CHECKOUT_CANCEL_URL", "http://localhost:5173/plans")
+    monkeypatch.setattr(billing_config, "STRIPE_CHECKOUT_CANCEL_URL", "http://localhost:5173/plans")
     for interval in ("MONTHLY", "ANNUAL"):
         for currency in ("KRW", "USD"):
             monkeypatch.setattr(
-                SETTINGS, f"STRIPE_{interval}_{currency}_PRICE_ID", f"price_{interval}_{currency}"
+                billing_config,
+                f"STRIPE_{interval}_{currency}_PRICE_ID",
+                f"price_{interval}_{currency}",
             )
     for tier in ("PLUS", "PRO"):
         for interval in ("MONTHLY", "ANNUAL"):
             for currency in ("KRW", "USD"):
-                monkeypatch.setattr(SETTINGS, f"STRIPE_{tier}_{interval}_{currency}_PRICE_ID", "")
+                monkeypatch.setattr(
+                    billing_config, f"STRIPE_{tier}_{interval}_{currency}_PRICE_ID", ""
+                )
 
 
 @pytest.fixture
@@ -86,15 +97,15 @@ def sample_admin_user() -> UserResponse:
 @pytest.fixture
 def integration_client(tmp_path: Path):
     """Integration harness with deterministic auth defaults (email disabled)."""
-    original_database_url = SETTINGS.DATABASE_URL
-    original_email_enabled = SETTINGS.EMAIL_ENABLED
-    original_login_enabled = SETTINGS.LOGIN_ENABLED
+    original_database_url = database_config.DATABASE_URL
+    original_email_enabled = mail_config.EMAIL_ENABLED
+    original_login_enabled = application_config.LOGIN_ENABLED
     original_provider = MAIL_SERVICE._provider
     test_db_url = f"sqlite+aiosqlite:///{(tmp_path / 'integration.db').as_posix()}"
 
-    object.__setattr__(SETTINGS, "DATABASE_URL", test_db_url)
-    object.__setattr__(SETTINGS, "LOGIN_ENABLED", True)
-    object.__setattr__(SETTINGS, "EMAIL_ENABLED", False)
+    object.__setattr__(database_config, "DATABASE_URL", test_db_url)
+    object.__setattr__(application_config, "LOGIN_ENABLED", True)
+    object.__setattr__(mail_config, "EMAIL_ENABLED", False)
     object.__setattr__(MAIL_SERVICE, "_provider", NullMailProvider())
 
     asyncio.run(database.dispose_db())
@@ -108,9 +119,9 @@ def integration_client(tmp_path: Path):
             yield client
     finally:
         asyncio.run(redis_manager.close())
-        object.__setattr__(SETTINGS, "DATABASE_URL", original_database_url)
-        object.__setattr__(SETTINGS, "EMAIL_ENABLED", original_email_enabled)
-        object.__setattr__(SETTINGS, "LOGIN_ENABLED", original_login_enabled)
+        object.__setattr__(database_config, "DATABASE_URL", original_database_url)
+        object.__setattr__(mail_config, "EMAIL_ENABLED", original_email_enabled)
+        object.__setattr__(application_config, "LOGIN_ENABLED", original_login_enabled)
         object.__setattr__(MAIL_SERVICE, "_provider", original_provider)
         asyncio.run(database.dispose_db())
 
@@ -126,15 +137,15 @@ def email_enabled_integration_client(tmp_path: Path, monkeypatch):
         return "test-mail-task"
 
     monkeypatch.setattr("app.core.mail.queue.publish_task", capture_publish)
-    original_database_url = SETTINGS.DATABASE_URL
-    original_email_enabled = SETTINGS.EMAIL_ENABLED
-    original_login_enabled = SETTINGS.LOGIN_ENABLED
+    original_database_url = database_config.DATABASE_URL
+    original_email_enabled = mail_config.EMAIL_ENABLED
+    original_login_enabled = application_config.LOGIN_ENABLED
     original_provider = MAIL_SERVICE._provider
     test_db_url = f"sqlite+aiosqlite:///{(tmp_path / 'integration-email-enabled.db').as_posix()}"
 
-    object.__setattr__(SETTINGS, "DATABASE_URL", test_db_url)
-    object.__setattr__(SETTINGS, "LOGIN_ENABLED", True)
-    object.__setattr__(SETTINGS, "EMAIL_ENABLED", True)
+    object.__setattr__(database_config, "DATABASE_URL", test_db_url)
+    object.__setattr__(application_config, "LOGIN_ENABLED", True)
+    object.__setattr__(mail_config, "EMAIL_ENABLED", True)
     object.__setattr__(MAIL_SERVICE, "_provider", NullMailProvider())
 
     asyncio.run(database.dispose_db())
@@ -149,9 +160,9 @@ def email_enabled_integration_client(tmp_path: Path, monkeypatch):
             yield client
     finally:
         asyncio.run(redis_manager.close())
-        object.__setattr__(SETTINGS, "DATABASE_URL", original_database_url)
-        object.__setattr__(SETTINGS, "EMAIL_ENABLED", original_email_enabled)
-        object.__setattr__(SETTINGS, "LOGIN_ENABLED", original_login_enabled)
+        object.__setattr__(database_config, "DATABASE_URL", original_database_url)
+        object.__setattr__(mail_config, "EMAIL_ENABLED", original_email_enabled)
+        object.__setattr__(application_config, "LOGIN_ENABLED", original_login_enabled)
         object.__setattr__(MAIL_SERVICE, "_provider", original_provider)
         asyncio.run(database.dispose_db())
 
@@ -214,4 +225,4 @@ def seeded_primary_client(integration_client: TestClient):
 @pytest.fixture
 def isolated_account_codes(monkeypatch):
     """Match Redis challenge lifetime to each disposable account database."""
-    monkeypatch.setattr(SETTINGS, "REDIS_IN_MEMORY", True)
+    monkeypatch.setattr(redis_config, "REDIS_IN_MEMORY", True)

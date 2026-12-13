@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import application_config, billing_config, mail_config, oauth_config
 from app.core.error import AuthException
 from app.core.error.billing_exception import BillingException
 from app.main import create_app
@@ -18,7 +18,7 @@ from app.services.billing import BillingService
 
 @pytest.mark.parametrize("billing", [False, True])
 def test_public_config_single_billing_flag(monkeypatch, billing):
-    monkeypatch.setattr(SETTINGS, "STRIPE_ENABLED", billing)
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", billing)
     data = TestClient(create_app()).get("/config").json()
     assert data["billing_enabled"] is billing
     assert "subscriptions_enabled" not in data
@@ -31,10 +31,12 @@ def test_login_disabled_blocks_entry_operations(monkeypatch, operation):
     # Given: disabled login and repository/token/provider tripwires.
     import app.services.auth as auth
 
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     forbidden = AsyncMock(side_effect=AssertionError("Disabled operation reached I/O"))
     monkeypatch.setattr(auth.transactions, "execute", forbidden)
-    monkeypatch.setattr(auth.redis_manager, "get_client", forbidden)
+    from app.common.redis import redis_manager
+
+    monkeypatch.setattr(redis_manager, "get_client", forbidden)
     service = AuthService()
     operations = {
         "signup": lambda: service.signup(
@@ -62,8 +64,8 @@ def test_email_disabled_preserves_verification_token(monkeypatch):
     import app.services.auth as auth
 
     # Given: email is off but ordinary login remains available.
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", False)
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     consume = AsyncMock()
     monkeypatch.setattr(auth.transactions, "execute", consume)
     # When/Then: direct verification cannot consume a token or change a user.
@@ -75,8 +77,8 @@ def test_email_disabled_preserves_verification_token(monkeypatch):
 
 def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
     # Given: OAuth is off independently of password login.
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "OAUTH_ENABLED", False)
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
+    monkeypatch.setattr(oauth_config, "OAUTH_ENABLED", False)
     service = AuthService()
     consume = AsyncMock()
     exchange = AsyncMock()
@@ -101,7 +103,7 @@ def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
 @pytest.mark.parametrize("operation", ["subscription", "checkout_status"])
 def test_billing_disabled_skips_provider(monkeypatch, operation):
     # Given: one switch disables all payment and subscription operations.
-    monkeypatch.setattr(SETTINGS, "STRIPE_ENABLED", False)
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
     service = BillingService()
     provider = Mock(side_effect=AssertionError("Provider must not be constructed"))
     monkeypatch.setattr(service, "_provider", provider)

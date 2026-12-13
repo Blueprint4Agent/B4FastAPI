@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator
 
 from fastapi import Request
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import realtime_config
 from app.core.observability.logging import get_logger
 from app.core.realtime.broker import RealtimeBroker
 from app.core.realtime.events import RealtimeEventType, build_realtime_event, encode_sse_event
@@ -18,8 +18,8 @@ async def stream_user_events(
     current_user: UserResponse,
     last_event_id: str | None,
 ) -> AsyncIterator[str]:
-    heartbeat_seconds = max(5, SETTINGS.SSE_HEARTBEAT_SECONDS)
-    retry_millis = max(1000, SETTINGS.SSE_RETRY_MILLIS)
+    heartbeat_seconds = max(5, realtime_config.SSE_HEARTBEAT_SECONDS)
+    retry_millis = max(1000, realtime_config.SSE_RETRY_MILLIS)
     poll_seconds = 1.0
 
     if last_event_id:

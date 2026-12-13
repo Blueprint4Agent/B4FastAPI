@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.common.config.runtime import oauth_config, redis_config
 from app.common.database import get_db
-from app.core.config.settings import SETTINGS
 from app.models.inbox import InboxNotification
 from app.models.user import AuthIdentity, User
 from app.modules.inbox.infrastructure.repository import SqlInboxRepository
@@ -22,12 +22,12 @@ pytestmark = pytest.mark.primary_data
 
 @pytest.fixture(autouse=True)
 def oauth(monkeypatch):
-    monkeypatch.setattr(SETTINGS, "REDIS_IN_MEMORY", True)
-    monkeypatch.setattr(SETTINGS, "OAUTH_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "OAUTH_ALLOWED_PROVIDERS", "google,github")
+    monkeypatch.setattr(redis_config, "REDIS_IN_MEMORY", True)
+    monkeypatch.setattr(oauth_config, "OAUTH_ENABLED", True)
+    monkeypatch.setattr(oauth_config, "OAUTH_ALLOWED_PROVIDERS", "google,github")
     for provider in ("GOOGLE", "GITHUB"):
-        monkeypatch.setattr(SETTINGS, f"OAUTH_{provider}_CLIENT_ID", "client")
-        monkeypatch.setattr(SETTINGS, f"OAUTH_{provider}_CLIENT_SECRET", "secret")
+        monkeypatch.setattr(oauth_config, f"OAUTH_{provider}_CLIENT_ID", "client")
+        monkeypatch.setattr(oauth_config, f"OAUTH_{provider}_CLIENT_SECRET", "secret")
     http, welcome = Mock(), AsyncMock()
     monkeypatch.setattr("app.modules.oauth.infrastructure.provider.urlopen", http)
     monkeypatch.setattr("app.core.mail.queue.MAIL_QUEUE_SERVICE.enqueue_welcome", welcome)
@@ -90,7 +90,7 @@ def test_oauth_greeting_is_only_queued_for_new_identity(integration_client, oaut
         state = start(client)
         result = callback(client, state)
         assert urlsplit(result.headers["location"]).path.endswith(
-            SETTINGS.OAUTH_FRONTEND_SUCCESS_PATH
+            oauth_config.OAUTH_FRONTEND_SUCCESS_PATH
         )
         assert all(key in result.cookies for key in refresh_cookie_names())
         failed(callback(client, state), "INVALID_TOKEN")

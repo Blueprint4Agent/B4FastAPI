@@ -7,14 +7,14 @@ import os
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.common.config.runtime import application_config
 from app.common.database import dispose_db
-from app.core.config.settings import SETTINGS
 from app.models import api_key  # noqa: F401 - register User.api_keys in standalone CLI processes
 from app.models.user import UserRole, Users
 
 
 async def change_role(email: str, role: UserRole) -> tuple[int, str, str]:
-    if not SETTINGS.LOGIN_ENABLED:
+    if not application_config.LOGIN_ENABLED:
         raise ValueError(
             "Role management requires LOGIN_ENABLED=true; disabled login uses a bootstrap admin."
         )

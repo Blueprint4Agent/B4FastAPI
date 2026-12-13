@@ -251,11 +251,11 @@ class Deployment:
         )
 
     def validate_image(self):
-        # Validate with the shipped Settings class, without host uv or exposing errors' input values.
+        # Validate with the shipped configuration, without host uv or exposing errors' input values.
         code = """import sys
 try:
- from app.core.config import SETTINGS
- errors = SETTINGS.get_smtp_validation_errors() + SETTINGS.get_oauth_validation_errors()
+ from app.common.config.runtime import mail_config, oauth_config
+ errors = mail_config.get_smtp_validation_errors() + oauth_config.get_oauth_validation_errors()
  if errors:
   print("Enabled email/OAuth settings are incomplete; review the deployment environment.", file=sys.stderr)
   sys.exit(1)

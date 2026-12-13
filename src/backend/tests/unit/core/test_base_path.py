@@ -7,8 +7,9 @@ from fastapi import Request, Response
 from fastapi.testclient import TestClient
 
 import app.main as main_module
-from app.core.config.base_path import normalize_base_path, validate_frontend_path
-from app.core.config.settings import SETTINGS
+from app.common.config.base_path import normalize_base_path
+from app.common.config.runtime import application_config
+from app.routers.frontend import validate_frontend_path
 from app.utils.cookies import clear_refresh_cookies, get_refresh_cookie_value, set_refresh_cookies
 
 
@@ -36,8 +37,8 @@ def test_monolithic_prefix_routes_and_redirects(tmp_path, monkeypatch):
     (dist / "about").mkdir()
     (dist / "about" / "index.html").write_text("public document")
     monkeypatch.setattr(main_module, "__file__", str(fake_main))
-    monkeypatch.setattr(SETTINGS, "APP_BASE_PATH", "/demos/alpha")
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
+    monkeypatch.setattr(application_config, "APP_BASE_PATH", "/demos/alpha")
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
     app = main_module.create_app()
     client = TestClient(app)
     # The reverse proxy removes the public prefix before forwarding.
@@ -72,7 +73,7 @@ def test_cookie_isolation_and_matching_deletion(monkeypatch):
     issued = {}
     request = Request({"type": "http", "scheme": "https", "path": "/", "headers": []})
     for path in ("", "/demos/alpha", "/demos/beta"):
-        monkeypatch.setattr(SETTINGS, "APP_BASE_PATH", path)
+        monkeypatch.setattr(application_config, "APP_BASE_PATH", path)
         response = Response()
         set_refresh_cookies(response, request, "token", "session")
         cookies = response.headers.getlist("set-cookie")
@@ -117,8 +118,8 @@ def test_same_artifact_runtime_documents(tmp_path, monkeypatch, prefix):
         json.dumps({"origin": "https://build.test", "pages": {"https://build.test/about/": "hash"}})
     )
     monkeypatch.setattr(main_module, "__file__", str(fake_main))
-    monkeypatch.setattr(SETTINGS, "APP_BASE_PATH", prefix)
-    monkeypatch.setattr(SETTINGS, "APP_BASE_URL", "https://runtime.test" + prefix)
+    monkeypatch.setattr(application_config, "APP_BASE_PATH", prefix)
+    monkeypatch.setattr(application_config, "APP_BASE_URL", "https://runtime.test" + prefix)
     validate_frontend_path(dist, prefix)
     client = TestClient(main_module.create_app())
     for path in ("/", "/home/nested", "/about/"):
@@ -148,7 +149,7 @@ def test_same_artifact_runtime_documents(tmp_path, monkeypatch, prefix):
 
 
 def test_static_discovery_keeps_fragment_links_document_local(tmp_path):
-    from app.core.config.frontend import RuntimeStaticFiles
+    from app.routers.frontend import RuntimeStaticFiles
 
     (tmp_path / "deployment-path.json").write_text(json.dumps({"version": 2, "mode": "runtime"}))
     document = tmp_path / "index.html"

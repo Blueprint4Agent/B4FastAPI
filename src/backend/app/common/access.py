@@ -1,0 +1,54 @@
+"""Supply policy values without exposing environment objects to request handlers."""
+
+import hashlib
+import hmac
+
+from app.common.config.runtime import (
+    application_config,
+    attempts_config,
+    billing_config,
+    mail_config,
+    oauth_config,
+    session_config,
+)
+from app.common.redis import get_redis_client
+from app.modules.api_key.domain.key_hasher import APIKeyHasher
+from app.modules.api_key.infrastructure.key_hasher import HMACAPIKeyHasher
+from app.modules.authorization.domain.policy import AccessPolicy
+from app.modules.login_attempt.domain.policy import LoginAttemptPolicy
+from app.modules.login_attempt.infrastructure.repository import RedisLoginAttemptRepository
+from app.modules.login_attempt.repository import LoginAttemptRepository
+
+
+def access_policy() -> AccessPolicy:
+    return AccessPolicy(
+        mode=application_config.APP_MODE,
+        login=application_config.LOGIN_ENABLED,
+        demo=application_config.DEMO_ENABLED,
+        email=mail_config.EMAIL_ENABLED,
+        oauth=oauth_config.OAUTH_ENABLED,
+        billing=billing_config.STRIPE_ENABLED,
+    )
+
+
+def login_attempt_policy() -> LoginAttemptPolicy:
+    return LoginAttemptPolicy(limit=attempts_config.LOGIN_FAILED_LIMIT)
+
+
+login_attempts: LoginAttemptRepository = RedisLoginAttemptRepository(
+    get_redis_client, attempts_config.LOGIN_LOCKED_MINUTES
+)
+api_key_hasher: APIKeyHasher = HMACAPIKeyHasher(session_config.SECRET_KEY)
+
+
+def demo_user_token(user_id: int) -> str:
+    return hmac.new(
+        session_config.SECRET_KEY.encode(), f"admin-demo-user:{user_id}".encode(), hashlib.sha256
+    ).hexdigest()[:12]
+
+
+def bootstrap_profile() -> tuple[str, str]:
+    return (
+        application_config.BOOTSTRAP_USER_EMAIL.strip().lower(),
+        application_config.BOOTSTRAP_USER_NAME.strip(),
+    )

@@ -2,7 +2,7 @@
 
 `OBJECT_STORAGE_PROVIDER=local|s3|r2|supabase`로 저장소를 선택합니다.
 사용자가 고르는 제공자는 네 가지이며, 원격 세 가지는 공통 S3 구현을 사용합니다.
-설정은 중앙 `SETTINGS`에서 관리하고 `src/backend/.env.example`,
+설정은 `app/infrastructure/object_storage/config.py`에서 관리하고 `src/backend/.env.example`,
 `docker/.env.example`에 선택지와 설명을 제공합니다. 기존 실제 `.env`는 변경하지 않습니다.
 프로필 사진의 기존 Base64 저장은 아직 유지되며, 이번 단계는 #108의 백엔드 기반입니다.
 
@@ -47,7 +47,7 @@ Supabase는 `supabase`를 선택하고 Storage 설정에서 S3 엔드포인트·
 `core/object_storage/`에서 공통 `ObjectStorage`, `ObjectMetadata`, `StoredObject`,
 `StorageError`를 제공합니다. 앱 lifespan이 인스턴스를 생성/종료하며 후속 시작 단계
 실패 시에도 정리합니다. `app/deps.py`의 `get_object_storage`로 도메인 서비스에 주입합니다.
-워커는 `create_object_storage(SETTINGS)`와 `finally: close()`로 수명주기를 관리합니다.
+워커는 `create_object_storage(storage_config)`와 `finally: close()`로 수명주기를 관리합니다.
 라우터/모델에서 SDK를 직접 호출하지 않습니다.
 
 - put: 바이트와 MIME type을 저장하고 키·크기·콘텐츠 타입을 반환합니다. 동일 키는 교체합니다.

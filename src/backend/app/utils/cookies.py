@@ -1,9 +1,8 @@
 import hashlib
-from datetime import timedelta
 
 from fastapi import Request, Response
 
-from app.core.config.settings import SETTINGS
+from app.common.session import cookie_lifetime, cookie_path
 
 REFRESH_COOKIE_NAME = "template_refresh_token"
 REFRESH_SID_COOKIE_NAME = "template_refresh_sid"
@@ -11,11 +10,8 @@ REFRESH_SID_COOKIE_NAME = "template_refresh_sid"
 
 def refresh_cookie_names() -> tuple[str, str]:
     # Root keeps existing names. Prefix-specific names also avoid collisions with a root app.
-    suffix = (
-        "_" + hashlib.sha256(SETTINGS.APP_BASE_PATH.encode()).hexdigest()[:16]
-        if SETTINGS.APP_BASE_PATH
-        else ""
-    )
+    base_path = cookie_path().rstrip("/")
+    suffix = "_" + hashlib.sha256(base_path.encode()).hexdigest()[:16] if base_path else ""
     return REFRESH_COOKIE_NAME + suffix, REFRESH_SID_COOKIE_NAME + suffix
 
 
@@ -45,11 +41,11 @@ def set_refresh_cookies(
         "httponly": True,
         "secure": secure,
         "samesite": "none" if secure else "lax",
-        "path": SETTINGS.APP_BASE_PATH + "/",
+        "path": cookie_path(),
     }
 
     if remember_me:
-        ttl_seconds = int(timedelta(days=SETTINGS.REFRESH_TOKEN_EXPIRE_DAYS).total_seconds())
+        ttl_seconds = cookie_lifetime()
         cookie_params["max_age"] = ttl_seconds
         cookie_params["expires"] = ttl_seconds
 
@@ -60,4 +56,4 @@ def set_refresh_cookies(
 
 def clear_refresh_cookies(response: Response) -> None:
     for name in refresh_cookie_names():
-        response.delete_cookie(name, path=SETTINGS.APP_BASE_PATH + "/")
+        response.delete_cookie(name, path=cookie_path())

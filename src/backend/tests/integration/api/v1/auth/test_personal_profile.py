@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import mail_config, redis_config
 from app.models.user import Users
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
@@ -12,7 +12,7 @@ pytestmark = pytest.mark.primary_data
 
 @pytest.fixture(autouse=True)
 def isolated_cache(monkeypatch):
-    monkeypatch.setattr(SETTINGS, "REDIS_IN_MEMORY", True)
+    monkeypatch.setattr(redis_config, "REDIS_IN_MEMORY", True)
 
 
 def login(client, email="profile@example.com"):
@@ -56,7 +56,7 @@ def test_password_change_requires_own_single_use_email_code(integration_client, 
     client = integration_client
     headers, user_id = login(client)
     other, _ = login(client, "other@example.com")
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     sender = AsyncMock()
     monkeypatch.setattr("app.core.mail.queue.MAIL_QUEUE_SERVICE.enqueue_password_change", sender)
     # Given: issuance only uses the authenticated account's registered address.
@@ -99,7 +99,7 @@ def test_password_change_requires_own_single_use_email_code(integration_client, 
     )
     assert client.post("/api/v1/auth/me/password", headers=headers, json=body).status_code == 200
     assert client.post("/api/v1/auth/me/password", headers=headers, json=body).status_code == 400
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", False)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     assert (
         client.post(
             "/api/v1/auth/login", json=build_login_payload(email="profile@example.com")
@@ -146,7 +146,7 @@ def test_password_code_transport_rejects_anonymous_api_keys_and_mail_failure(
     headers, user_id = login(client)
     key = client.post("/api/v1/api-keys", headers=headers, json={"name": "Profile test"})
     # Given: email is enabled but publication fails.
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     monkeypatch.setattr(
         "app.core.mail.queue.MAIL_QUEUE_SERVICE.enqueue_password_change",
         AsyncMock(side_effect=OSError("down")),

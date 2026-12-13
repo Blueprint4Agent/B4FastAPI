@@ -2,7 +2,7 @@
 
 Select **local**, **s3**, **r2** or **supabase** with `OBJECT_STORAGE_PROVIDER`.
 The three remote choices share an S3 transport, with different defaults and required
-settings. Configuration lives in `app/core/config/settings.py`; `.env.example` in
+settings. Configuration lives in `app/infrastructure/object_storage/config.py`; `.env.example` in
 `src/backend` and `docker` contains every key. Existing `.env` files are not rewritten.
 This implements the backend foundation for #108. Profile photos still use the
 existing API/Base64 storage until domain integration; no new public file API exists.
@@ -93,7 +93,7 @@ in development for local emulators. TLS verification remains enabled.
 `core/object_storage/base.py` defines `ObjectStorage`, immutable `ObjectMetadata`
 (key, byte size, content type), `StoredObject`, and sanitized `StorageError` codes.
 Domain service construction can receive `Depends(get_object_storage)`; non-HTTP
-workers can use `await create_object_storage(SETTINGS)` with `try/finally close()`.
+workers can use `await create_object_storage(storage_config)` with `try/finally close()`.
 Do not instantiate provider SDKs in routers or models.
 
 - `put(key, bytes, content_type)` returns metadata and replaces a same-key object.

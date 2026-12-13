@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select, update
 
+from app.common.config.runtime import mail_config
 from app.common.database import get_db
-from app.core.config.settings import SETTINGS
 from app.manage_notifications import retry_notification
 from app.models.notification import Notification, Notifications
 from app.services import notifications
@@ -64,7 +64,7 @@ def test_abandoned_worker_claims_exhaust_budget_and_reject_stale_completion(inte
 
 def test_smtp_budget_manual_retry_and_success_erasure(integration_client, monkeypatch, caplog):
     """Scenario: five SMTP failures persist, explicit operator retry keeps expiry and can recover."""
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     send = AsyncMock(side_effect=RuntimeError("SMTP includes private@example.com"))
     monkeypatch.setattr(notifications.MAIL_SERVICE, "send_lifecycle_email", send)
 
@@ -108,12 +108,12 @@ def test_expiry_and_disabled_mode_prevent_recovery(integration_client, monkeypat
             await db.execute(update(Notification).values(state="failed"))
             await db.commit()
         # When/Then: disabled email and invalid identifiers reject before mutation.
-        monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", False)
+        monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
         with pytest.raises(ValueError):
             await retry_notification(row.id)
         with pytest.raises(ValueError):
             await retry_notification("invalid")
-        monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
+        monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
         async with get_db() as db:
             await db.execute(
                 update(Notification).values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
@@ -132,7 +132,7 @@ def test_expiry_and_disabled_mode_prevent_recovery(integration_client, monkeypat
 
 def test_disabled_delivery_erases_without_smtp(integration_client, monkeypatch):
     """Scenario: disabling email after reservation preserves domain success and erases recipients."""
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", False)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     send = AsyncMock()
     monkeypatch.setattr(notifications.MAIL_SERVICE, "send_lifecycle_email", send)
 
@@ -161,7 +161,7 @@ def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
     # Given: a real account with a validated deletion proof, no outbound broker.
     headers = login(integration_client)
     user = integration_client.get("/api/v1/auth/me", headers=headers).json()
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     monkeypatch.setattr(
         "app.modules.verification.module.VerificationModuleImpl.consume_deletion_code",
         AsyncMock(return_value=None),
@@ -201,7 +201,7 @@ def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
 
 def test_previous_dedupe_key_survives_event_key_upgrade(integration_client, monkeypatch):
     """Scenario: delivery records written by the previous version suppress historical event replay."""
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
 
     async def scenario():
         # Given: a notification from the previous timestamp/price-key release.

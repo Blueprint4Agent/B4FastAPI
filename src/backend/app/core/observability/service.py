@@ -11,8 +11,8 @@ from typing import Any, ParamSpec, TypeVar
 from opentelemetry import trace
 from opentelemetry.trace import StatusCode
 
+from app.common.config.runtime import telemetry_config
 from app.common.exceptions import DomainError
-from app.core.config.settings import SETTINGS
 from app.core.error.error import ServiceException
 from app.core.observability.logging import get_logger
 
@@ -42,7 +42,7 @@ def observe_service(
                 trace.get_tracer(__name__).start_as_current_span(
                     operation, record_exception=False, set_status_on_exception=False
                 )
-                if SETTINGS.TRACING_ENABLED
+                if telemetry_config.TRACING_ENABLED
                 else nullcontext(trace.INVALID_SPAN)
             )
             with context as span:

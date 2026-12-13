@@ -2,13 +2,13 @@ from fastapi import FastAPI
 from prometheus_client import CollectorRegistry
 from prometheus_fastapi_instrumentator import Instrumentator
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import telemetry_config
 
 METRICS_PATH = "/metrics"
 
 
 def setup_metrics(app: FastAPI) -> None:
-    if not SETTINGS.METRICS_ENABLED:
+    if not telemetry_config.METRICS_ENABLED:
         return
 
     instrumentator = Instrumentator(

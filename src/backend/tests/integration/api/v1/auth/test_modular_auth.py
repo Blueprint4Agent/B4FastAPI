@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.common.config.runtime import attempts_config, mail_config, redis_config
 from app.common.database import get_db
-from app.core.config.settings import SETTINGS
 from app.models.user import User, Users
 from app.modules.inbox.infrastructure.repository import SqlInboxRepository
 from app.modules.session.infrastructure.repository import RedisSessionRepository
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.primary_data
 @pytest.fixture(autouse=True)
 def isolated_cache(monkeypatch):
     """Reset IP and per-user challenge counters with each isolated test database."""
-    monkeypatch.setattr(SETTINGS, "REDIS_IN_MEMORY", True)
+    monkeypatch.setattr(redis_config, "REDIS_IN_MEMORY", True)
 
 
 @pytest.mark.email_enabled
@@ -51,7 +51,7 @@ def test_signup_rolls_back_before_mail(email_enabled_integration_client, monkeyp
 def test_login_transports_share_attempts(integration_client, monkeypatch):
     """Scenario: missing identity and bad password share the login attempt budget."""
     client = integration_client
-    monkeypatch.setattr(SETTINGS, "LOGIN_FAILED_LIMIT", 2)
+    monkeypatch.setattr(attempts_config, "LOGIN_FAILED_LIMIT", 2)
     assert client.post("/api/v1/auth/signup", json=build_signup_payload()).status_code == 200
     first = client.post("/api/v1/auth/login", json=build_login_payload(email="absent@example.com"))
     assert first.status_code == 401
@@ -70,7 +70,7 @@ def test_revoke_failure_prevents_password_write(integration_client, monkeypatch)
     login = client.post("/api/v1/auth/login", json=build_login_payload()).json()
     headers = {"Authorization": "Bearer " + login["access_token"]}
     before = asyncio.run(Users.get_auth_user_by_id(user_id)).password_hash
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     sender = AsyncMock()
     monkeypatch.setattr("app.core.mail.queue.MAIL_QUEUE_SERVICE.enqueue_password_change", sender)
     assert client.post("/api/v1/auth/me/password/code", headers=headers).status_code == 200

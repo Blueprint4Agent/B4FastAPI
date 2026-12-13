@@ -4,11 +4,12 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from app.common.config.application import ApplicationConfig
+from app.common.config.runtime import application_config, session_config
 from app.common.database import get_db
-from app.core.config.settings import SETTINGS, Settings
+from app.common.session import tokens
 from app.manage_user_role import change_role
 from app.models.user import RoleChangeAudit, UserRole, Users
-from app.modules.session.infrastructure.token_provider import tokens
 from app.services.bootstrap import BootstrapService
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
@@ -16,14 +17,13 @@ from tests.fixtures.payload_data import build_login_payload, build_signup_payloa
 def test_production_requires_login_and_known_mode():
     """Configuration cannot enable login-free production or accept a misspelled mode."""
     with pytest.raises(ValueError, match="requires LOGIN_ENABLED"):
-        Settings(APP_MODE="production", LOGIN_ENABLED=False)
+        ApplicationConfig(APP_MODE="production", LOGIN_ENABLED=False)
     with pytest.raises(ValidationError):
-        Settings(APP_MODE="prod")
+        ApplicationConfig(APP_MODE="prod")
     assert (
-        Settings(
+        ApplicationConfig(
             APP_MODE="production",
             LOGIN_ENABLED=True,
-            SECRET_KEY="test-only-production-key-32-bytes!",
         ).APP_MODE
         == "production"
     )
@@ -34,9 +34,9 @@ def test_bootstrap_never_promotes_existing_account(integration_client, monkeypat
     """A matching normal email must not become a password-free administrator."""
     email = "existing@example.com"
     integration_client.post("/api/v1/auth/signup", json=build_signup_payload(email=email))
-    monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
-    monkeypatch.setattr(SETTINGS, "BOOTSTRAP_USER_EMAIL", email)
+    monkeypatch.setattr(application_config, "APP_MODE", "development")
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
+    monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", email)
     with pytest.raises(ValueError, match="identity conflict"):
         asyncio.run(BootstrapService().initialize())
     user = asyncio.run(Users.get_user_response_by_email(email))
@@ -46,9 +46,9 @@ def test_bootstrap_never_promotes_existing_account(integration_client, monkeypat
 @pytest.mark.primary_data
 def test_bootstrap_is_dedicated_and_blocked_in_production(integration_client, monkeypatch):
     """Mode transition rejects old bootstrap sessions and application API keys."""
-    monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
-    monkeypatch.setattr(SETTINGS, "BOOTSTRAP_USER_EMAIL", "dev-only@example.com")
+    monkeypatch.setattr(application_config, "APP_MODE", "development")
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
+    monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", "dev-only@example.com")
     user = asyncio.run(BootstrapService().initialize())
     assert asyncio.run(BootstrapService().initialize()).id == user.id
     identity = asyncio.run(Users.get_auth_user_by_identity("bootstrap", user.email))
@@ -63,8 +63,8 @@ def test_bootstrap_is_dedicated_and_blocked_in_production(integration_client, mo
     key_headers = {"X-API-Key": issued.json()["api_key"]}
     assert integration_client.get("/api/v1/auth/me", headers=key_headers).status_code == 200
     # Production public config cannot expose a development identity/token.
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "APP_MODE", "production")
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
+    monkeypatch.setattr(application_config, "APP_MODE", "production")
     for credentials in (headers, key_headers, {**headers, **key_headers}):
         denied = integration_client.get("/api/v1/auth/me", headers=credentials)
         assert denied.status_code == 403
@@ -133,9 +133,9 @@ def test_config_renews_bootstrap_token_after_time_passes(integration_client, mon
     from jose import jwt
 
     token_module = importlib.import_module("app.modules.session.infrastructure.token_provider")
-    monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
-    monkeypatch.setattr(SETTINGS, "BOOTSTRAP_USER_EMAIL", "renewal@example.com")
+    monkeypatch.setattr(application_config, "APP_MODE", "development")
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
+    monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", "renewal@example.com")
     user = asyncio.run(BootstrapService().initialize())
     monkeypatch.setattr(integration_client.app.state, "bootstrap_user", user)
     now = datetime.now(UTC)
@@ -143,7 +143,7 @@ def test_config_renews_bootstrap_token_after_time_passes(integration_client, mon
     class EarlierClock:
         @staticmethod
         def now(tz):
-            return now - timedelta(minutes=SETTINGS.ACCESS_TOKEN_EXPIRE_MINUTES + 1)
+            return now - timedelta(minutes=session_config.ACCESS_TOKEN_EXPIRE_MINUTES + 1)
 
     monkeypatch.setattr(token_module, "datetime", EarlierClock)
     old = integration_client.get("/config").json()["bootstrap_access_token"]
@@ -166,9 +166,9 @@ def test_config_reads_updated_bootstrap_shortcuts(integration_client, monkeypatc
     """Scenario: login-free reload reads current DB shortcuts rather than the startup snapshot."""
 
     # Given: the dedicated development bootstrap account.
-    monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
-    monkeypatch.setattr(SETTINGS, "BOOTSTRAP_USER_EMAIL", "shortcuts@example.com")
+    monkeypatch.setattr(application_config, "APP_MODE", "development")
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
+    monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", "shortcuts@example.com")
     user = asyncio.run(BootstrapService().initialize())
     monkeypatch.setattr(integration_client.app.state, "bootstrap_user", user)
     config = integration_client.get("/config").json()
@@ -195,13 +195,13 @@ def test_production_checks_bearer_before_key_owner_and_key_after_match(
     """A bootstrap bearer is blocked first, while a conflicting key fails owner matching first."""
     # Given: a regular account and a dedicated development account each have a token and a key.
     client = integration_client
-    monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
+    monkeypatch.setattr(application_config, "APP_MODE", "development")
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
     assert client.post("/api/v1/auth/signup", json=build_signup_payload()).status_code == 200
     login = client.post("/api/v1/auth/login", json=build_login_payload()).json()
     regular = {"Authorization": f"Bearer {login['access_token']}"}
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", False)
-    monkeypatch.setattr(SETTINGS, "BOOTSTRAP_USER_EMAIL", "local-only@example.com")
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
+    monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", "local-only@example.com")
     user = asyncio.run(BootstrapService().initialize())
     token = tokens.access_token(subject=str(user.id), email=user.email)
     bootstrap = {"Authorization": f"Bearer {token}"}
@@ -214,8 +214,8 @@ def test_production_checks_bearer_before_key_owner_and_key_after_match(
     regular_key = issue_key(regular)
     bootstrap_key = issue_key(bootstrap)
     # When: the same credentials are presented in production.
-    monkeypatch.setattr(SETTINGS, "LOGIN_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "APP_MODE", "production")
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
+    monkeypatch.setattr(application_config, "APP_MODE", "production")
     # Then: only the bootstrap identity is restricted and error precedence stays stable.
     for headers in (regular, regular_key, {**regular, **regular_key}):
         assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
@@ -234,7 +234,7 @@ def test_development_account_access_skips_database(monkeypatch):
 
     from app.services import authentication
 
-    monkeypatch.setattr(SETTINGS, "APP_MODE", "development")
+    monkeypatch.setattr(application_config, "APP_MODE", "development")
     execute = AsyncMock()
     monkeypatch.setattr(authentication.transactions, "execute", execute)
     asyncio.run(authentication.authorize_account(user_id=17))

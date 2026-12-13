@@ -4,10 +4,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.common.config.runtime import session_config
 from app.common.database import get_db
-from app.core.config.settings import SETTINGS
+from app.common.session import tokens
 from app.models.user import AuthIdentity, User, Users
-from app.modules.session.infrastructure.token_provider import JwtTokenProvider, tokens
+from app.modules.session.infrastructure.token_provider import JwtTokenProvider
 from app.modules.user.infrastructure.repository import SqlUserRepository
 from app.usecases.authenticate_user import Input
 from tests.fixtures.payload_data import build_signup_payload
@@ -23,7 +24,9 @@ def test_invalid_bearer_stops_before_user_lookup(integration_client, monkeypatch
     """Expired or malformed tokens keep the bearer error contract and do not query users."""
     lookup = AsyncMock(side_effect=AssertionError("Unexpected account lookup"))
     monkeypatch.setattr(SqlUserRepository, "find_by_id", lookup)
-    expired = JwtTokenProvider(SETTINGS.SECRET_KEY, SETTINGS.ALGORITHM, timedelta(minutes=-1))
+    expired = JwtTokenProvider(
+        session_config.SECRET_KEY, session_config.ALGORITHM, timedelta(minutes=-1)
+    )
     for token in ("invalid", expired.access_token("1", "test@example.com")):
         assert token not in repr(Input(token))
         response = me(integration_client, token)

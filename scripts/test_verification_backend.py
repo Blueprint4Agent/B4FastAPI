@@ -287,7 +287,7 @@ class BackendSelectionTests(unittest.TestCase):
     def test_shared_auth_migrations_fixtures_dynamic_and_missing_coverage_broaden(self):
         for path, text in [
             ("app/services/auth.py", "pass\n"),
-            ("app/core/config/settings.py", "pass\n"),
+            ("app/common/config/runtime.py", "pass\n"),
             ("alembic/versions/new.py", "pass\n"),
             ("tests/conftest.py", "pass\n"),
             ("app/services/dynamic.py", "import importlib\n"),

@@ -14,7 +14,7 @@ from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
 
-from app.core.config.settings import Settings
+from app.common.display import DisplayOptions
 from app.core.observability.logging import get_logger
 
 logger = get_logger("startup")
@@ -28,7 +28,7 @@ _LOGO = """██████╗ ██╗  ██╗ █████╗
 
 
 class StartupPreludeFilter(logging.Filter):
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: DisplayOptions):
         super().__init__()
         self.settings = settings
 
@@ -51,7 +51,7 @@ class StartupPreludeFilter(logging.Filter):
         }
 
 
-def configure_startup_console(settings: Settings) -> None:
+def configure_startup_console(settings: DisplayOptions) -> None:
     for name in ("uvicorn", "uvicorn.error"):
         for handler in logging.getLogger(name).handlers:
             if isinstance(handler, logging.StreamHandler) and not isinstance(
@@ -74,8 +74,8 @@ class StartupRow:
     running: bool = False
 
 
-def _rows(settings: Settings) -> dict[str, StartupRow]:
-    database_scheme = settings.DATABASE_URL.partition(":")[0].partition("+")[0]
+def _rows(settings: DisplayOptions) -> dict[str, StartupRow]:
+    database_scheme = settings.DATABASE_SCHEME
     database = {"postgresql": "PostgreSQL", "postgres": "PostgreSQL", "sqlite": "SQLite"}.get(
         database_scheme, "Database"
     )
@@ -83,11 +83,7 @@ def _rows(settings: Settings) -> dict[str, StartupRow]:
         settings.OBJECT_STORAGE_PROVIDER
     ]
     smtp = "Gmail SMTP" if settings.SMTP_HOST.lower() == "smtp.gmail.com" else "SMTP"
-    stripe_mode = (
-        "Live"
-        if settings.STRIPE_SECRET_KEY.strip().startswith(("sk_live_", "rk_live_"))
-        else "Test"
-    )
+    stripe_mode = "Live" if settings.stripe_live else "Test"
     providers = (
         " · ".join(
             {"google": "Google", "github": "GitHub"}.get(provider, "Other")
@@ -137,7 +133,7 @@ class StartupConsoleFilter(logging.Filter):
 class StartupDisplay:
     title = "Startup"
 
-    def __init__(self, settings: Settings, *, console: Console | None = None):
+    def __init__(self, settings: DisplayOptions, *, console: Console | None = None):
         self.settings = settings
         self.console = console or Console(stderr=True)
         self.rows = _rows(settings)
@@ -336,7 +332,9 @@ def startup_phase(name: str, phase: str) -> None:
 class ShutdownDisplay(StartupDisplay):
     title = "Shutdown"
 
-    def __init__(self, settings: Settings, *, redis_open: bool, console: Console | None = None):
+    def __init__(
+        self, settings: DisplayOptions, *, redis_open: bool, console: Console | None = None
+    ):
         super().__init__(settings, console=console)
         self.rows = {
             "database": self.rows["database"],
@@ -363,7 +361,7 @@ def shutdown_step(name: str) -> Iterator[None]:
             yield
 
 
-def show_shutdown_farewell(settings: Settings) -> None:
+def show_shutdown_farewell(settings: DisplayOptions) -> None:
     """Called only after normal lifespan exit and successful resource cleanup."""
     if settings.STARTUP_DISPLAY == "off" or not logger.isEnabledFor(logging.INFO):
         return

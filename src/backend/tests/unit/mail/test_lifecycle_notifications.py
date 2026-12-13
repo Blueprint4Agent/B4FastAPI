@@ -11,8 +11,8 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
+from app.common.config.runtime import billing_config, mail_config
 from app.common.database import get_db
-from app.core.config.settings import SETTINGS
 from app.core.error.billing_exception import BillingException
 from app.models.notification import Notification, Notifications
 from app.services import notifications
@@ -20,7 +20,7 @@ from app.services.billing_notifications import BillingNotificationService
 
 
 def test_outbox_deduplicates_encrypts_and_erases_after_delivery(integration_client, monkeypatch):
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     publish = AsyncMock(side_effect=RuntimeError("offline"))
     send = AsyncMock()
     monkeypatch.setattr(notifications.MAIL_QUEUE_SERVICE, "wake_lifecycle", publish)
@@ -70,7 +70,7 @@ def test_claim_excludes_other_workers_and_expired_payloads(integration_client):
 
 
 def test_disabled_mail_has_no_publication(monkeypatch):
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", False)
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     publish = AsyncMock()
     monkeypatch.setattr(notifications.MAIL_QUEUE_SERVICE, "wake_lifecycle", publish)
     asyncio.run(
@@ -82,10 +82,10 @@ def test_disabled_mail_has_no_publication(monkeypatch):
 
 
 def test_signed_webhook_rejects_tampering_and_ignores_failure_renewal(monkeypatch, sample_user):
-    monkeypatch.setattr(SETTINGS, "STRIPE_ENABLED", True)
-    monkeypatch.setattr(SETTINGS, "STRIPE_SECRET_KEY", "sk_test_fixture")
-    monkeypatch.setattr(SETTINGS, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
-    monkeypatch.setattr(SETTINGS, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     monkeypatch.setattr(
         "app.services.billing_notifications.BillingService.sync_subscription", AsyncMock()
     )

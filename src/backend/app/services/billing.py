@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import stripe
 
-from app.core.config.settings import SETTINGS
+from app.common.billing import payments
 from app.core.error.billing_exception import BillingErrorCode, BillingException
 from app.core.observability.logging import get_logger
 from app.core.observability.service import observe_service
@@ -48,45 +48,11 @@ logger = get_logger("app.service.billing")
 
 
 class BillingService:
-    def _configuration_errors(self) -> list[str]:
-        key = SETTINGS.STRIPE_SECRET_KEY.strip()
-        prefixes = ("sk_test_", "rk_test_", "sk_live_", "rk_live_")
-        livemode = key.startswith(("sk_live_", "rk_live_"))
-        errors = []
-        if not any(key.startswith(prefix) and len(key) > len(prefix) for prefix in prefixes):
-            errors.append("STRIPE_SECRET_KEY must be a Stripe secret or restricted API key.")
-        for name, url in (
-            ("STRIPE_SETUP_SUCCESS_URL", SETTINGS.STRIPE_SETUP_SUCCESS_URL),
-            ("STRIPE_SETUP_CANCEL_URL", SETTINGS.STRIPE_SETUP_CANCEL_URL),
-        ):
-            if not self._valid_url(url, livemode):
-                errors.append(
-                    f"{name} must be an absolute HTTP(S) URL without credentials or a fragment; "
-                    "live mode requires HTTPS."
-                )
-        if SETTINGS.STRIPE_ENABLED:
-            for name in ("STRIPE_CHECKOUT_SUCCESS_URL", "STRIPE_CHECKOUT_CANCEL_URL"):
-                if not self._valid_url(getattr(SETTINGS, name), livemode):
-                    errors.append(f"{name} must be a valid absolute return URL.")
-            if "{CHECKOUT_SESSION_ID}" not in SETTINGS.STRIPE_CHECKOUT_SUCCESS_URL:
-                errors.append("STRIPE_CHECKOUT_SUCCESS_URL must contain {CHECKOUT_SESSION_ID}.")
-            for price in self._price_ids().values():
-                if not price.startswith("price_"):
-                    errors.append("All subscription Price IDs must be configured.")
-        if "{CHECKOUT_SESSION_ID}" not in SETTINGS.STRIPE_SETUP_SUCCESS_URL:
-            errors.append("STRIPE_SETUP_SUCCESS_URL must contain {CHECKOUT_SESSION_ID}.")
-        public_key = SETTINGS.STRIPE_PUBLISHABLE_KEY.strip()
-        if public_key and not public_key.startswith("pk_live_" if livemode else "pk_test_"):
-            errors.append(
-                "STRIPE_PUBLISHABLE_KEY must be a public key matching the secret key mode."
-            )
-        return errors
-
     def config(self) -> BillingConfigResponse:
         return BillingConfigResponse(
-            enabled=SETTINGS.STRIPE_ENABLED and not self._configuration_errors(),
-            livemode=SETTINGS.STRIPE_SECRET_KEY.strip().startswith(("sk_live_", "rk_live_")),
-            publishable_key=SETTINGS.STRIPE_PUBLISHABLE_KEY.strip() or None,
+            enabled=payments.enabled and not payments.configuration_errors(),
+            livemode=payments.livemode,
+            publishable_key=payments.publishable_key,
         )
 
     async def confirmed_notification_plan(
@@ -110,7 +76,7 @@ class BillingService:
             or (reject_pending_update and getattr(subscription, "pending_update", None))
         ):
             return None
-        known = self._known_prices().get(expected_price_id)
+        known = payments.known_prices().get(expected_price_id)
         return ("Pro" if known[0].startswith("pro_") else "Plus") if known else None
 
     async def has_current_subscription(self, customer_id: str) -> bool:
@@ -140,10 +106,10 @@ class BillingService:
             await client.v1.checkout.sessions.list_async(params={"limit": 1})
 
     async def initialize(self) -> None:
-        if not SETTINGS.STRIPE_ENABLED:
+        if not payments.enabled:
             logger.info("Stripe integration is disabled.")
             return
-        errors = self._configuration_errors()
+        errors = payments.configuration_errors()
         if errors:
             raise RuntimeError("Invalid Stripe configuration: " + " ".join(errors))
         mode = "live" if self.config().livemode else "test"
@@ -154,10 +120,10 @@ class BillingService:
                     # Authenticate against the API this integration actually uses.
                     # Read at most one entry; never create resources or log its contents.
                     await client.v1.checkout.sessions.list_async(params={"limit": 1})
-                    if SETTINGS.STRIPE_PORTAL_CONFIGURATION_ID:
+                    if payments.portal_id:
                         await self._portal_configuration(client)
-                    if SETTINGS.STRIPE_ENABLED:
-                        for (plan, currency), price_id in self._price_ids().items():
+                    if payments.enabled:
+                        for (plan, currency), price_id in payments.price_ids().items():
                             await self._price(client, plan, currency, price_id)
                 except stripe.AuthenticationError:
                     raise RuntimeError(
@@ -180,30 +146,12 @@ class BillingService:
             ) from None
         logger.info("Stripe startup verification succeeded (mode=%s).", mode)
 
-    @staticmethod
-    def _valid_url(url: str, livemode: bool) -> bool:
-        try:
-            parsed = urlsplit(url)
-            _ = parsed.port  # Reject malformed/out-of-range ports during configuration validation.
-            return bool(
-                parsed.scheme in ("http", "https")
-                and parsed.hostname
-                and not parsed.username
-                and not parsed.password
-                and not parsed.fragment
-                and (not livemode or parsed.scheme == "https")
-            )
-        except ValueError:
-            return False
-
     @asynccontextmanager
     async def _provider(self) -> AsyncIterator[stripe.StripeClient]:
         if not self.config().enabled:
             raise BillingException(BillingErrorCode.BILLING_DISABLED)
         http = stripe.HTTPXClient(timeout=5)
-        client = stripe.StripeClient(
-            SETTINGS.STRIPE_SECRET_KEY.strip(), http_client=http, max_network_retries=1
-        )
+        client = payments.client(http)
         try:
             async with asyncio.timeout(20):
                 yield client
@@ -240,8 +188,7 @@ class BillingService:
                     "customer": customer_id,
                     "client_reference_id": str(user_id),
                     "payment_method_types": ["card", "link"],
-                    "success_url": SETTINGS.STRIPE_SETUP_SUCCESS_URL,
-                    "cancel_url": SETTINGS.STRIPE_SETUP_CANCEL_URL,
+                    **payments.setup_urls(),
                     "setup_intent_data": {"metadata": {"user_id": str(user_id)}},
                 },
                 options={"idempotency_key": f"billing-setup:{customer_id}:{form.request_id}"},
@@ -322,40 +269,6 @@ class BillingService:
                 next_cursor=items[-1].id if methods.has_more and items else None,
             )
 
-    @staticmethod
-    def _price_ids() -> dict[tuple[str, str], str]:
-        prices = {}
-        for tier in ("plus", "pro"):
-            for interval in ("monthly", "annual"):
-                plan = interval if tier == "plus" else f"pro_{interval}"
-                for currency in ("krw", "usd"):
-                    price = getattr(
-                        SETTINGS,
-                        f"STRIPE_{tier.upper()}_{interval.upper()}_{currency.upper()}_PRICE_ID",
-                    ).strip()
-                    if tier == "plus" and not price:
-                        price = getattr(
-                            SETTINGS, f"STRIPE_{interval.upper()}_{currency.upper()}_PRICE_ID"
-                        ).strip()
-                    if price or tier == "plus":
-                        prices[(plan, currency)] = price
-        return prices
-
-    @classmethod
-    def _known_prices(cls) -> dict[str, tuple[str, str]]:
-        # Preserve existing subscriptions when new purchase prices change.
-        legacy = {
-            getattr(SETTINGS, f"STRIPE_{interval.upper()}_{currency.upper()}_PRICE_ID").strip(): (
-                interval,
-                currency,
-            )
-            for interval in ("monthly", "annual")
-            for currency in ("krw", "usd")
-        }
-        legacy.update({value: key for key, value in cls._price_ids().items() if value})
-        legacy.pop("", None)
-        return legacy
-
     async def _price(
         self, client: stripe.StripeClient, plan: str, currency: str, price_id: str
     ) -> BillingPriceResponse:
@@ -384,7 +297,7 @@ class BillingService:
         async with self._provider() as client:
             prices = [
                 await self._price(client, plan, currency, price_id)
-                for (plan, currency), price_id in self._price_ids().items()
+                for (plan, currency), price_id in payments.price_ids().items()
             ]
         return BillingPlansResponse(enabled=True, livemode=config.livemode, prices=prices)
 
@@ -411,7 +324,7 @@ class BillingService:
         self, subscription: stripe.Subscription
     ) -> BillingSubscriptionResponse:
         items = subscription["items"].data
-        mapped = self._known_prices()
+        mapped = payments.known_prices()
         match = mapped.get(items[0].price.id) if len(items) == 1 else None
         return BillingSubscriptionResponse(
             plan=match[0] if match else "unknown",
@@ -427,7 +340,7 @@ class BillingService:
     async def sync_subscription(
         self, user_id: int, *, only_missing: bool = False
     ) -> BillingSubscriptionResponse:
-        if not SETTINGS.STRIPE_ENABLED:
+        if not payments.enabled:
             raise BillingException(BillingErrorCode.BILLING_DISABLED)
         async with BillingCustomers.locked(user_id, self.config().livemode) as row:
             if row is None or row.stripe_customer_id is None:
@@ -453,7 +366,7 @@ class BillingService:
 
     @observe_service("billing.subscription")
     async def subscription(self, user_id: int) -> BillingSubscriptionResponse:
-        if not SETTINGS.STRIPE_ENABLED:
+        if not payments.enabled:
             raise BillingException(BillingErrorCode.BILLING_DISABLED)
         row = await BillingCustomers.get(user_id, self.config().livemode)
         if row is None or row.stripe_customer_id is None:
@@ -467,10 +380,10 @@ class BillingService:
     async def create_checkout(
         self, user_id: int, form: BillingCheckoutForm
     ) -> BillingSetupResponse:
-        if not SETTINGS.STRIPE_ENABLED:
+        if not payments.enabled:
             raise BillingException(BillingErrorCode.BILLING_DISABLED)
         async with self._provider() as client:
-            price_id = self._price_ids().get((form.plan, form.currency))
+            price_id = payments.price_ids().get((form.plan, form.currency))
             if not price_id:
                 raise BillingException(BillingErrorCode.BILLING_PLAN_UNAVAILABLE)
             await self._price(client, form.plan, form.currency, price_id)
@@ -493,8 +406,7 @@ class BillingService:
                     "client_reference_id": str(user_id),
                     "line_items": [{"price": price_id, "quantity": 1}],
                     "payment_method_types": ["card", "link"],
-                    "success_url": SETTINGS.STRIPE_CHECKOUT_SUCCESS_URL,
-                    "cancel_url": SETTINGS.STRIPE_CHECKOUT_CANCEL_URL,
+                    **payments.checkout_urls(),
                     "expires_at": expires_at,
                     "subscription_data": {"metadata": {"user_id": str(user_id)}},
                 },
@@ -508,7 +420,7 @@ class BillingService:
 
     @observe_service("billing.checkout_status")
     async def checkout_status(self, user_id: int, session_id: str) -> BillingCheckoutStatusResponse:
-        if not SETTINGS.STRIPE_ENABLED:
+        if not payments.enabled:
             raise BillingException(BillingErrorCode.BILLING_DISABLED)
         async with self._provider() as client:
             row = await BillingCustomers.get(user_id, self.config().livemode)
@@ -581,7 +493,7 @@ class BillingService:
             and schedule.customer == subscription.customer
         )
         result.can_manage = bool(
-            SETTINGS.STRIPE_ENABLED
+            payments.enabled
             and subscription.status == "active"
             and not pending_update
             and result.plan in ("monthly", "annual", "pro_monthly", "pro_annual")
@@ -616,7 +528,7 @@ class BillingService:
             if owned and future:
                 phase = future[0]
                 price = phase["items"][0].price if len(phase["items"]) == 1 else None
-                mapped = self._known_prices()
+                mapped = payments.known_prices()
                 match = mapped.get(price if isinstance(price, str) else getattr(price, "id", None))
                 if match:
                     result.pending_plan = match[0]
@@ -657,7 +569,7 @@ class BillingService:
     async def _change_subscription(
         self, user_id: int, form: BillingChangeForm
     ) -> BillingSubscriptionResponse:
-        if not SETTINGS.STRIPE_ENABLED:
+        if not payments.enabled:
             raise BillingException(BillingErrorCode.BILLING_DISABLED)
         async with (
             self._provider() as client,
@@ -682,7 +594,7 @@ class BillingService:
                 # An unrelated request key cannot create a second schedule on this subscription.
                 snapshot = subscription.to_dict()
                 snapshot["schedule"] = None
-                original = stripe.Subscription.construct_from(snapshot, SETTINGS.STRIPE_SECRET_KEY)
+                original = payments.subscription(snapshot)
                 original_state = await self._managed_response(client, original)
                 phases = list(schedule.phases)
                 unchanged = len(phases) <= 1 and not schedule.to_dict().get("metadata", {})
@@ -734,7 +646,7 @@ class BillingService:
                     options={"idempotency_key": prefix + ":cancel"},
                 )
             else:
-                price_id = self._price_ids().get((target, current.currency))
+                price_id = payments.price_ids().get((target, current.currency))
                 if not price_id:
                     raise BillingException(BillingErrorCode.BILLING_PLAN_UNAVAILABLE)
                 await self._price(client, target, current.currency, price_id)
@@ -813,9 +725,7 @@ class BillingService:
         async with self._provider() as client:
             row = await BillingCustomers.get(user_id, self.config().livemode)
             if not row or not row.stripe_customer_id:
-                return BillingProfileResponse(
-                    portal_enabled=bool(SETTINGS.STRIPE_PORTAL_CONFIGURATION_ID)
-                )
+                return BillingProfileResponse(portal_enabled=bool(payments.portal_id))
             customer = await client.v1.customers.retrieve_async(row.stripe_customer_id)
             if getattr(customer, "deleted", False):
                 raise BillingException(BillingErrorCode.BILLING_RECONCILIATION_REQUIRED)
@@ -841,7 +751,7 @@ class BillingService:
                 default_payment_method=default
                 if isinstance(default, str)
                 else getattr(default, "id", None),
-                portal_enabled=bool(SETTINGS.STRIPE_PORTAL_CONFIGURATION_ID),
+                portal_enabled=bool(payments.portal_id),
             )
 
     @observe_service("billing.update_profile")
@@ -1017,13 +927,13 @@ class BillingService:
 
     @observe_service("billing.portal")
     async def portal(self, user_id: int, form: BillingPortalForm) -> BillingSetupResponse:
-        if not SETTINGS.STRIPE_PORTAL_CONFIGURATION_ID:
+        if not payments.portal_id:
             raise BillingException(BillingErrorCode.BILLING_PLAN_UNAVAILABLE)
         async with self._provider() as client:
             # Restrict portal editing to profile/cards/invoices; plan policy stays in this service.
             config = await self._portal_configuration(client)
             customer_id = await self._customer(client, user_id)
-            parts = urlsplit(SETTINGS.STRIPE_SETUP_CANCEL_URL)
+            parts = urlsplit(payments.setup_cancel_url)
             query = [
                 (k, v)
                 for k, v in parse_qsl(parts.query)
@@ -1047,9 +957,7 @@ class BillingService:
             return BillingSetupResponse(id=session.id, url=session.url)
 
     async def _portal_configuration(self, client: stripe.StripeClient):
-        config = await client.v1.billing_portal.configurations.retrieve_async(
-            SETTINGS.STRIPE_PORTAL_CONFIGURATION_ID
-        )
+        config = await client.v1.billing_portal.configurations.retrieve_async(payments.portal_id)
         features = config.features
         if (
             not config.active

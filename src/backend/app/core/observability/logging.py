@@ -6,7 +6,7 @@ from rich.console import Console
 from rich.style import Style
 from uvicorn.logging import AccessFormatter, DefaultFormatter
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import application_config
 from app.core.observability.request_context import get_request_id, get_trace_id
 from app.core.observability.task_context import get_task_context
 
@@ -51,7 +51,7 @@ _STATUS_STYLES = {
 }
 _ORIGINAL_LOG_RECORD_FACTORY = logging.getLogRecordFactory()
 _REQUEST_CONTEXT_RECORD_FACTORY_CONFIGURED = False
-_REQUEST_CONTEXT_LOG_ENABLED = SETTINGS.LOG_LEVEL.upper() == "DEBUG"
+_REQUEST_CONTEXT_LOG_ENABLED = application_config.LOG_LEVEL.upper() == "DEBUG"
 
 
 def _build_logger_name(name: str) -> str:

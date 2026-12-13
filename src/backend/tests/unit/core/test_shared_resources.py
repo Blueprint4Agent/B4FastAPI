@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import text
 
 from app.common import database
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import database_config
 from app.infrastructure.database.config import DatabaseConfig
 from app.infrastructure.database.exceptions import DatabaseConfigurationError
 from app.infrastructure.redis import client as redis_adapter
@@ -17,7 +17,9 @@ from app.infrastructure.redis.exceptions import RedisConfigurationError
 def test_session_scope_and_reopening_database(monkeypatch, tmp_path):
     """Scenario: reuse the engine but never share a session between units of work."""
     monkeypatch.setattr(database, "_database", None)
-    monkeypatch.setattr(SETTINGS, "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'scope.db'}")
+    monkeypatch.setattr(
+        database_config, "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'scope.db'}"
+    )
 
     async def exercise():
         engine = database.get_engine()

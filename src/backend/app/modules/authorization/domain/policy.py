@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from app.modules.authorization.exceptions import CredentialOwnerMismatch, InsufficientRole
 
 
@@ -19,10 +21,24 @@ class AuthorizationPolicy:
             raise CredentialOwnerMismatch()
 
     @staticmethod
-    def requires_bootstrap_check(app_mode: str) -> bool:
-        return app_mode == "production"
-
-    @staticmethod
     def require_non_bootstrap_account(*, is_bootstrap: bool) -> None:
         if is_bootstrap:
             raise InsufficientRole()
+
+
+@dataclass(frozen=True, slots=True)
+class AccessPolicy:
+    mode: str
+    login: bool
+    demo: bool
+    email: bool
+    oauth: bool
+    billing: bool
+
+    @property
+    def requires_bootstrap_check(self) -> bool:
+        return self.mode == "production"
+
+    @property
+    def allows_bootstrap(self) -> bool:
+        return self.mode == "development" and not self.login

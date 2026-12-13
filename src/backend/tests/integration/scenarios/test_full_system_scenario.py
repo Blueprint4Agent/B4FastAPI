@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import mail_config
 from app.utils.cookies import REFRESH_SID_COOKIE_NAME
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 from tests.fixtures.scenario_flow_data import DEFAULT_FULL_SYSTEM_SCENARIO
@@ -161,7 +161,7 @@ def test_seeded_auth_domain_main_flow(seeded_integration_client: TestClient):
         json={"email": scenario.login_email},
     )
     # Then: behavior follows email feature toggle.
-    if SETTINGS.EMAIL_ENABLED:
+    if mail_config.EMAIL_ENABLED:
         assert forgot_password_response.status_code == 200
     else:
         assert forgot_password_response.status_code == 403

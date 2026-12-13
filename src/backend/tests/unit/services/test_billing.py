@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 import stripe
 
-from app.core.config.settings import SETTINGS
+from app.common.config.runtime import billing_config
 from app.core.error.billing_exception import BillingException
 from app.models.billing import BillingCustomers, BillingSetupForm
 from app.services.billing import BillingService
@@ -21,7 +21,7 @@ def provider(monkeypatch):
         "STRIPE_SETUP_SUCCESS_URL": "http://localhost:5173/settings?setup={CHECKOUT_SESSION_ID}",
         "STRIPE_SETUP_CANCEL_URL": "http://localhost:5173/settings",
     }.items():
-        monkeypatch.setattr(SETTINGS, key, value)
+        monkeypatch.setattr(billing_config, key, value)
     client = provider_stub()
     monkeypatch.setattr(stripe, "StripeClient", lambda *args, **kwargs: client)
     row = SimpleNamespace(
@@ -190,7 +190,7 @@ def test_link_summary_does_not_assume_card_shape(provider):
 def test_invalid_configuration_disables_billing(provider, monkeypatch, setting, value):
     """Scenario: incomplete or unsafe configuration prevents provider traffic."""
     # Given: one invalid configuration value.
-    monkeypatch.setattr(SETTINGS, setting, value)
+    monkeypatch.setattr(billing_config, setting, value)
     # When/Then: all mutation traffic fails closed.
     assert BillingService().config().enabled is False
     with pytest.raises(BillingException) as exc:
