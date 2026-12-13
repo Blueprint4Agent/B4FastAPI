@@ -3,8 +3,8 @@ from fastapi.responses import StreamingResponse
 
 from app.core.error.response_contracts import current_user_error_responses
 from app.deps import get_current_user
-from app.models.user import UserResponse
 from app.services.realtime import RealtimeService
+from app.usecases.contracts.account import UserResponse
 
 router = APIRouter()
 

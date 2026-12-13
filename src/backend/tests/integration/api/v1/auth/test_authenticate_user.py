@@ -10,7 +10,7 @@ from app.common.session import tokens
 from app.models.user import AuthIdentity, User, Users
 from app.modules.session.infrastructure.token_provider import JwtTokenProvider
 from app.modules.user.infrastructure.repository import SqlUserRepository
-from app.usecases.authenticate_user import Input
+from app.usecases.request_access.authenticate_user import Input
 from tests.fixtures.payload_data import build_signup_payload
 
 pytestmark = pytest.mark.primary_data

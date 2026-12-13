@@ -1,7 +1,19 @@
-from ..exceptions import IncompleteProfile, InvalidState, UnverifiedEmail
+from ..exceptions import (
+    IncompleteProfile,
+    InvalidConfiguration,
+    InvalidState,
+    MissingCallbackParameters,
+    ProviderDisabled,
+    UnverifiedEmail,
+)
 
 
 class OAuthPolicy:
+    @staticmethod
+    def require_callback(provider: str, code: str, state: str) -> None:
+        if not code or not state:
+            raise MissingCallbackParameters(provider=provider)
+
     @staticmethod
     def require_state(expected: str, actual: str | None) -> None:
         if expected != actual or expected not in ("google", "github"):
@@ -23,3 +35,16 @@ class OAuthPolicy:
                     return email
                 fallback = fallback or email
         return fallback
+
+    @staticmethod
+    def available(enabled: bool, providers: list[str], errors: list[str]) -> list[str]:
+        if not enabled:
+            return []
+        if errors:
+            raise InvalidConfiguration(errors=errors)
+        return providers
+
+    @staticmethod
+    def require_provider(provider: str, available: list[str]) -> None:
+        if provider not in available:
+            raise ProviderDisabled(provider=provider)

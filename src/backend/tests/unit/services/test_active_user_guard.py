@@ -13,7 +13,7 @@ from app.modules.user.infrastructure.repository import SqlUserRepository
 from app.modules.user.interface import UserInfo
 from app.modules.user.module import UserModuleImpl
 from app.modules.user.repository import UserRepository
-from app.usecases.change_password import ChangePassword, Input
+from app.usecases.my_account.change_password import ChangePassword, Input
 
 
 def account(*, active: bool) -> User:

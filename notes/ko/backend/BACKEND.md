@@ -48,6 +48,17 @@ src/backend/
         domain/
         infrastructure/
     usecases/
+      registration/
+      sign_in/
+      oauth/
+      session/
+      account_recovery/
+      my_account/
+      user_directory/
+      developer_access/
+      request_access/
+      startup/
+      contracts/
     infrastructure/
       database/
         base.py
@@ -91,12 +102,17 @@ src/backend/
     routers/
       exception_handlers.py
       v1/
-        auth.py
-        api_key.py
+        registration.py
+        sign_in.py
+        oauth.py
+        session.py
+        account_recovery.py
+        my_account.py
+        user_directory.py
+        developer_access.py
         events.py
     services/
-      auth.py
-      api_key.py
+      billing.py
       realtime.py
     utils/
       billing.py
@@ -214,6 +230,20 @@ flowchart TD
 - 운영 참고:
 1. `app/static/dist`에 프론트 빌드 결과가 없으면 static 마운트/fallback을 건너뜀
 
+### 계정 요청 경계
+
+`routers/v1/<작업>.py`는 `usecases/<작업>`의 공개 함수와 `usecases/contracts`의
+입출력만 사용합니다. 가입, 비밀번호 로그인, OAuth, 세션 관리, 계정 복구, 내 계정, 사용자 조회, API 키 관리가
+각 경계입니다. `sign_in`, `oauth`, `session` 패키지의 `__init__.py`는 공개 입력과
+함수만 노출합니다. 개별 함수가 필요한 모듈을 유즈케이스에 주입합니다. 세션 모듈이
+세션 ID를 발급하며 갱신 정보 중 하나라도 쿠키를 사용하면 CSRF 검증을 요구합니다.
+인증 가드는 `request_access`, 개발 계정 초기화는 `startup`을 사용합니다.
+이 경계에서는 아래 기존 서비스 규칙 대신 유즈케이스가 흐름을 조율합니다.
+저장소, 서비스, 모듈, 앱 상태와 ORM을 라우터가 직접 참조하지 않습니다.
+Pydantic은 유즈케이스 결과에서 공개 필드만 읽습니다. 유즈케이스가 `@errors`로 선언한
+코드와 인증 의존성의 코드를 `@errors_from`으로 연결합니다. Swagger는
+`/docs/openapi.json`에서 상태별 예시를 보여 주고 생성용 `/openapi.json` 계약은 유지합니다.
+
 ## 0.3) Router-Service-Util-DB 관계
 
 ```mermaid
@@ -306,7 +336,7 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
   트랜잭션 완료 후 발급·발송한다. 사전 검증은 SQL 트랜잭션 없이 Verification에서 처리한다.
 - DeleteAccount는 이메일 확인 후 코드를 소비한다. User는 역할 변경과 같은 잠금을 획득해
   이메일을 다시 확인하고 마지막 활성 관리자를 보호한다. Billing은 자체 결제 이력을 조회한다.
-  Notification은 계정 삭제와 같은 트랜잭션에 암호화된 알림을 저장한다. 커밋 후 AuthService가
+  Notification은 계정 삭제와 같은 트랜잭션에 암호화된 알림을 저장한다. 커밋 후 my_account 유즈케이스가
   ProfilePhotoModule을 통해 최종 사진을 정리하고 토큰을 폐기한 뒤 알림 발송을 요청한다.
   DB 롤백으로 이미 사용한 인증 코드를 복원할 수 없다.
 - StartOAuthLogin은 DB 세션 없이 공통 Redis를 사용한다. CompleteOAuthLogin은 외부 요청 전에
@@ -316,12 +346,12 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
   계정을 찾거나 인증된 계정을 만든다. 소셜 계정 연결, 로그인 기록, 신규 가입자의 환영 알림은
   함께 커밋한다. 이후 신규 가입자에게만 환영 메일을 요청하고 갱신 세션을 저장한다.
   콜백 실패 시 기존 리다이렉트를 유지하며 다시 로그인하려면 새 state가 필요하다.
-- Bearer 토큰이 있으면 get_current_token_user가 인증 서비스를 통해 AuthenticateUser를 실행한다.
+- Bearer 토큰이 있으면 get_current_token_user가 request_access를 통해 AuthenticateUser를 실행한다.
   Session은 첫 SQL 조회 전에 JWT를 검증한다. User가 활성 계정을 조회하고 Credential은
   해시를 불러오지 않고 비밀번호 등록 여부를 확인한다. Identity는 연결된 공급자 목록을 반환한다.
   세 모듈은 같은 트랜잭션에서 조회한다. 유효하지 않은 토큰은 401, 없거나 비활성화된 계정은
   404를 반환한다. 토큰이 없는 요청은 의존성에서 처리한다.
-- 인증 서비스는 Authorization 모듈에 실행 환경별 Bootstrap 검사 여부를 묻는다.
+- request_access는 Authorization 모듈에 실행 환경별 Bootstrap 검사 여부를 묻는다.
   개발 환경에서는 추가 트랜잭션을 열지 않는다. 운영 환경에서는 AuthorizeAccount가
   Identity 모듈을 통해 Bootstrap 계정 여부를 조회하고 Authorization 모듈이 해당 계정을
   403 INSUFFICIENT_ROLE로 차단한다. Bearer 토큰은 인증 직후에, API 키는 복수 인증
@@ -359,7 +389,7 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
 - login_attempt는 계정·세션과 별개로 IP별 비밀번호 로그인 실패를 제한한다.
   Redis는 첫 실패부터의 유효 시간과 횟수를 저장하고 도메인 정책은 남은 시도 횟수를 계산한다.
   로그인에 성공하면 카운터를 초기화한다.
-- AuthService 생성자에서 모듈과 어댑터를 연결하고 각 호출 지점에서 유즈케이스에 필요한 모듈을 직접 전달한다.
+- 공통 공급자가 모듈과 어댑터를 연결하고 각 유즈케이스 패키지가 필요한 모듈을 주입한다.
   트랜잭션 실행기는 유즈케이스와 입력값을 받아 실행한다. SQL 리포지토리는 주입된 current_session을
   호출해 같은 작업의 세션을 공유한다. 실행기는 after_commit 전에 세션 연결을 해제한다.
   Bootstrap은 앱 시작과 종료만 담당한다.
@@ -387,11 +417,11 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
 ### 필수 책임 경계
 
 - `app/main.py`를 포함한 모든 요청 진입점을 확인합니다. 사용자 조회·인증/세션 발급·
-  외부 연동 판단을 조합하는 업무 흐름은 서비스가, HTTP 파싱과 응답 구성은 핸들러가 담당합니다.
+  외부 연동 판단을 조합하는 업무 흐름은 유즈케이스 또는 기존 서비스가, HTTP 파싱과 응답 구성은 핸들러가 담당합니다.
 - 라우터는 난수 세션 ID 생성, 쿠키, 언어/헤더 파싱, URL 구성, 로깅, 에러 응답 빌더처럼
   순수 기술/전송 유틸을 직접 사용할 수 있습니다. 이를 감싸기 위한 전달 서비스는 만들지
   않습니다. core import 여부는 디렉터리 이름이 아니라 수행하는 책임으로 판단합니다.
-- `app/deps.py`의 가드는 인증된 사용자의 역할과 필요한 권한을 인증 서비스를 통해
+- `app/deps.py`의 가드는 인증된 사용자의 역할과 필요한 권한을 request_access를 통해
   `AuthorizeUser`에 전달합니다. Authorization 모듈은 관리자에게 `admin_access`를,
   관리자와 매니저에게 `directory_read`를 허용합니다. 저장소 조회 없이 판정하며
   등록되지 않은 권한은 거부합니다.
@@ -402,11 +432,10 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
 - 다른 서비스의 기능은 공개 유스케이스 메서드 또는 공통 기술 유틸/어댑터로 재사용합니다.
   다른 서비스의 private 메서드/provider client를 직접 호출하지 않습니다. provider의
   timeout·오류 변환·현재 상태/소유권 확인을 해당 연산에 유지하며 SDK client 노출로 대신하지 않습니다.
-- HTTP 인증을 담당하는 AuthService는 IP·User-Agent·쿠키를 읽기 위해 Request를 받을 수
-  있습니다. 허용된 어댑터 경계이며 DTO나 별도 서비스를 강제할 위반이 아닙니다. 재사용이나
-  구체적인 테스트 필요가 생길 때 입력값을 분리합니다. SSE 연결 종료 감지의 Request도 허용합니다.
-- 도메인 예외는 전역 핸들러에 전파하며 라우터 catch는 OAuth redirect·쿠키 정리 등
-  명시적인 전송 처리에 한정합니다. 같은 status의 여러 에러 모델을 보존합니다. 시작/worker
+- 계정과 API 키 라우터는 같은 이름의 유즈케이스 패키지와 공개 데이터 계약만 사용합니다.
+  요청에서 쿠키와 헤더를 읽고 유즈케이스 입력으로 전달합니다. 모듈에서 예외를 발생시키고
+  공통 핸들러에서 HTTP 오류와 OAuth 실패 리다이렉트를 처리합니다.
+  시작/worker
   인프라 실패를 무조건 HTTP 도메인 실패로 바꾸지 않습니다. 관계형 저장은 위의 별도 필수
   리포지토리 경계를 따르며 Redis는 해당 경계에서 제외합니다.
 
@@ -437,7 +466,7 @@ flowchart LR
     end
 
     subgraph Service["Service Layer"]
-        AS["api_key.py"]
+        AS["key_events.py"]
         RS["realtime.py"]
     end
 

@@ -10,7 +10,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.common.config.runtime import application_config
 from app.common.database import dispose_db
 from app.models import api_key  # noqa: F401 - register User.api_keys in standalone CLI processes
-from app.models.user import UserRole, Users
+from app.models.user import Users
+from app.usecases.contracts.account import UserRole
 
 
 async def change_role(email: str, role: UserRole) -> tuple[int, str, str]:

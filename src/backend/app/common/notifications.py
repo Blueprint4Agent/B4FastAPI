@@ -12,6 +12,9 @@ from app.common.database import transactions
 from app.common.redis import get_redis_client
 from app.models.notification import Notification
 from app.modules.inbox.domain.welcome import Welcome
+from app.modules.inbox.infrastructure.repository import SqlInboxRepository
+from app.modules.inbox.interface import InboxModule
+from app.modules.inbox.module import InboxModuleImpl
 from app.modules.notification.domain.publisher import MailJobPublisher
 from app.modules.notification.infrastructure.publisher import QueuedMailPublisher
 from app.modules.notification.infrastructure.repository import (
@@ -20,8 +23,12 @@ from app.modules.notification.infrastructure.repository import (
     build_notification,
     outbox_cipher,
 )
+from app.modules.notification.interface import NotificationModule
+from app.modules.notification.module import NotificationModuleImpl
 from app.modules.notification.repository import NotificationRepository
+from app.modules.verification.domain.policy import EmailCodePolicy
 from app.modules.verification.infrastructure.repository import RedisVerificationRepository
+from app.modules.verification.module import VerificationModuleImpl
 from app.modules.verification.repository import VerificationRepository
 
 
@@ -50,3 +57,18 @@ verification_tokens: VerificationRepository = RedisVerificationRepository(
     verification_config.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES,
     secret=session_config.SECRET_KEY,
 )
+
+
+verification = VerificationModuleImpl(verification_tokens)
+
+
+def notifications() -> NotificationModule:
+    return NotificationModuleImpl(mail_publisher(), outbox)
+
+
+def inbox() -> InboxModule:
+    return InboxModuleImpl(SqlInboxRepository(transactions.current_session), welcome_message())
+
+
+def code_window() -> tuple[int, int]:
+    return EmailCodePolicy.TTL_SECONDS, EmailCodePolicy.COOLDOWN_SECONDS

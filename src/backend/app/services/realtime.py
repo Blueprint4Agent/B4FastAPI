@@ -10,7 +10,7 @@ from app.core.observability.logging import get_logger
 from app.core.realtime.broker import RealtimeBroker
 from app.core.realtime.events import build_realtime_event
 from app.core.realtime.sse import stream_user_events
-from app.models.user import UserResponse
+from app.usecases.contracts.account import UserResponse
 
 logger = get_logger("service.realtime")
 NOTIFICATION_TIMEOUT_SECONDS = 2

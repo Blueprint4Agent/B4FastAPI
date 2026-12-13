@@ -25,8 +25,8 @@ from app.models.billing import (
     BillingSetupStatusResponse,
     BillingSubscriptionResponse,
 )
-from app.models.user import UserResponse
 from app.services.billing import BillingService
+from app.usecases.contracts.account import UserResponse
 
 
 def no_store(response: Response) -> None:

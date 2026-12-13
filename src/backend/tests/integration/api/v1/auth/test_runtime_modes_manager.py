@@ -9,8 +9,9 @@ from app.common.config.runtime import application_config, session_config
 from app.common.database import get_db
 from app.common.session import tokens
 from app.manage_user_role import change_role
-from app.models.user import RoleChangeAudit, UserRole, Users
-from app.services.bootstrap import BootstrapService
+from app.models.user import RoleChangeAudit, Users
+from app.usecases import startup
+from app.usecases.contracts.account import UserResponse, UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 
@@ -38,7 +39,7 @@ def test_bootstrap_never_promotes_existing_account(integration_client, monkeypat
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", email)
     with pytest.raises(ValueError, match="identity conflict"):
-        asyncio.run(BootstrapService().initialize())
+        UserResponse.model_validate(asyncio.run(startup.initialize()))
     user = asyncio.run(Users.get_user_response_by_email(email))
     assert user.role == UserRole.USER
 
@@ -49,8 +50,8 @@ def test_bootstrap_is_dedicated_and_blocked_in_production(integration_client, mo
     monkeypatch.setattr(application_config, "APP_MODE", "development")
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", "dev-only@example.com")
-    user = asyncio.run(BootstrapService().initialize())
-    assert asyncio.run(BootstrapService().initialize()).id == user.id
+    user = UserResponse.model_validate(asyncio.run(startup.initialize()))
+    assert UserResponse.model_validate(asyncio.run(startup.initialize())).id == user.id
     identity = asyncio.run(Users.get_auth_user_by_identity("bootstrap", user.email))
     assert identity.password_hash is None
     token = tokens.access_token(subject=str(user.id), email=user.email)
@@ -74,7 +75,7 @@ def test_bootstrap_is_dedicated_and_blocked_in_production(integration_client, mo
     assert config["bootstrap_user"] is None
     assert config["bootstrap_access_token"] is None
     with pytest.raises(ValueError, match="requires development"):
-        asyncio.run(BootstrapService().initialize())
+        UserResponse.model_validate(asyncio.run(startup.initialize()))
 
 
 @pytest.mark.primary_data
@@ -136,7 +137,7 @@ def test_config_renews_bootstrap_token_after_time_passes(integration_client, mon
     monkeypatch.setattr(application_config, "APP_MODE", "development")
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", "renewal@example.com")
-    user = asyncio.run(BootstrapService().initialize())
+    user = UserResponse.model_validate(asyncio.run(startup.initialize()))
     monkeypatch.setattr(integration_client.app.state, "bootstrap_user", user)
     now = datetime.now(UTC)
 
@@ -169,7 +170,7 @@ def test_config_reads_updated_bootstrap_shortcuts(integration_client, monkeypatc
     monkeypatch.setattr(application_config, "APP_MODE", "development")
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", "shortcuts@example.com")
-    user = asyncio.run(BootstrapService().initialize())
+    user = UserResponse.model_validate(asyncio.run(startup.initialize()))
     monkeypatch.setattr(integration_client.app.state, "bootstrap_user", user)
     config = integration_client.get("/config").json()
     keys = {
@@ -202,7 +203,7 @@ def test_production_checks_bearer_before_key_owner_and_key_after_match(
     regular = {"Authorization": f"Bearer {login['access_token']}"}
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", "local-only@example.com")
-    user = asyncio.run(BootstrapService().initialize())
+    user = UserResponse.model_validate(asyncio.run(startup.initialize()))
     token = tokens.access_token(subject=str(user.id), email=user.email)
     bootstrap = {"Authorization": f"Bearer {token}"}
 
@@ -232,10 +233,10 @@ def test_development_account_access_skips_database(monkeypatch):
     """Development skips the entire bootstrap lookup transaction."""
     from unittest.mock import AsyncMock
 
-    from app.services import authentication
+    from app.usecases import request_access
 
     monkeypatch.setattr(application_config, "APP_MODE", "development")
     execute = AsyncMock()
-    monkeypatch.setattr(authentication.transactions, "execute", execute)
-    asyncio.run(authentication.authorize_account(user_id=17))
+    monkeypatch.setattr(request_access.transactions, "execute", execute)
+    asyncio.run(request_access.authorize_account(user_id=17))
     execute.assert_not_called()

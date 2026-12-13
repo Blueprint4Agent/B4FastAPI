@@ -56,6 +56,13 @@ def qualified(node: ast.expr, bindings: dict[str, str]) -> str:
 ADAPTER_IMPORTS = {
     "api_key": {"app.models.api_key.APIKey"},
     "billing": {"app.models.billing.BillingCheckout"},
+    "profile_photo": {
+        "app.models.profile_photo.PhotoPersistenceError", "app.models.profile_photo.ProfilePhotos",
+        "app.common.storage.storage_identity", "app.core.observability.logging.get_logger",
+        "app.core.object_storage.ObjectStorage", "app.core.object_storage.StorageError",
+        "app.core.object_storage.StorageErrorCode", "app.core.error.AuthErrorCode",
+        "app.core.error.AuthException",
+    },
     "user": {"app.models.user.User"},
     "credential": {"app.models.user.Credential"},
     "identity": {"app.models.user.AuthIdentity"},
@@ -64,17 +71,79 @@ ADAPTER_IMPORTS = {
 }
 
 
+SESSION_WORKFLOWS = {"sign_in", "oauth", "session"}
+ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
+    "registration", "my_account", "account_recovery", "user_directory", "developer_access",
+}
+
+# Public packages assemble operations from shared ports. Leaf use cases stay injectable.
+WORKFLOW_BINDINGS = {
+    "access": "access_policy accounts attempt_budget authorization bootstrap_profile credentials identities keys users users_for_change",
+    "billing": "billing", "cleanup": "cleanup_deleted_tokens", "database": "transactions",
+    "notifications": "code_window inbox notifications verification welcome_message",
+    "oauth": "callback_destination enabled_providers oauth provider_names require_provider",
+    "session": "session tokens", "web": "public_paths",
+    "profile": "profile_photos", "usecase": "errors", "failures": "operation_failure",
+    "key_events": "APIKeyRealtimeEventType publish_key",
+}
+WORKFLOW_IMPORTS = {
+    f"app.common.{source}.{name}"
+    for source, names in WORKFLOW_BINDINGS.items() for name in names.split()
+} | {
+    "app.modules.user.exceptions.OAuthSignupFailed", "app.modules.user.exceptions.InvalidRegistration",
+    "app.modules.api_key.exceptions.KeyCreationFailed",
+    "app.modules.user.exceptions.AccountDeletionFailed", "app.modules.user.exceptions.DeletionCodeSendFailed",
+    "app.modules.user.exceptions.PasswordChangeFailed", "app.modules.user.exceptions.PasswordCodeSendFailed",
+}
+
+
 def modular_import_allowed(module: str, target: str) -> bool:
     parts = module.split(".")
     dependency = target.split(".")
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
+    if module == "app.deps" or (module.startswith("app.routers.v1.") and parts[3] in ACCOUNT_ROUTES):
+        workflow = "request_access" if module == "app.deps" else parts[3]
+        if within(target, "app.usecases.contracts"):
+            return len(dependency) == 5 and dependency[3] in {"account", workflow}
+        if within(target, "app.usecases"):
+            return target == f"app.usecases.{workflow}"
+        if module == "app.deps" and target == "app.core.object_storage.ObjectStorage":
+            return True
+        if standard or within(target, "fastapi"):
+            return True
+        return target in {
+            "app.common.web.client_ip", "app.core.observability.logging.get_logger",
+            "app.core.observability.service.observe_service", "app.routers.error_contracts.AccountRoute",
+            "app.routers.error_contracts.errors_from", "app.routers.account_http.preferred_language",
+            "app.routers.account_http.REFRESH_COOKIE_HEADERS", "app.routers.account_http.email_language", "app.utils.cookies.get_refresh_cookie_value",
+            "app.utils.cookies.set_refresh_cookies", "app.utils.cookies.clear_refresh_cookies",
+            "app.deps.get_current_user", "app.deps.get_current_directory_user",
+            "app.deps.get_current_session_user",
+        } or within(target, "app.routers.list_query")
+    if module=="app.usecases.contracts.principal":
+        return standard or target in {"app.common.usecase.BaseOutput", "app.modules.user.interface.UserInfo"}
+    if within(module, "app.usecases.contracts"):
+        return standard or within(target,"pydantic") or within(target,"app.usecases.contracts") or target in {
+            "app.common.pagination.PageResponse", "app.common.profile_location.LOCATION_CODES",
+            "app.modules.user.domain.policy.UserPolicy", "app.modules.credential.domain.policy.CredentialPolicy",
+        }
     if within(module, "app.usecases"):
+        if len(parts) == 3 and parts[2] in SESSION_WORKFLOWS:
+            return within(target, module)
+        if len(parts) == 4 and parts[2] in SESSION_WORKFLOWS:
+            if target == "app.common.usecase.errors" or within(target, f"app.usecases.contracts.{parts[2]}"):
+                return True
+        if len(parts) == 3 and parts[2] in ACCOUNT_ROUTES | {"request_access", "startup"}:
+            if within(target,"app.usecases.contracts") and len(dependency)==5 and dependency[3] in {"account",parts[2]}:
+                return True
+            if within(target, module) or target in WORKFLOW_IMPORTS:
+                return True
         # Only public, immutable result types used in these operations may cross the boundary.
-        if module == "app.usecases.authenticate_api_key" and target == "app.modules.user.interface.UserInfo":
+        if module in {"app.usecases.request_access.authenticate_api_key","app.usecases.request_access.authenticate_user","app.usecases.sign_in.login"} and target=="app.usecases.contracts.principal.Principal":
             return True
         if module in {
-            "app.usecases.create_api_key", "app.usecases.list_api_keys",
-            "app.usecases.update_api_key_status", "app.usecases.delete_api_key",
+            "app.usecases.developer_access.create_api_key", "app.usecases.developer_access.list_api_keys",
+            "app.usecases.developer_access.update_api_key_status", "app.usecases.developer_access.delete_api_key",
         } and target == "app.modules.api_key.interface.APIKeyInfo":
             return True
         return standard or target in {
@@ -93,6 +162,11 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return True
     if layer == "exceptions":
         return target == "app.common.exceptions.DomainError"
+    if module == "app.modules.user.infrastructure.accounts" and target in {
+        "app.models.user.Users",
+        "app.core.error.AuthException",
+    }:
+        return True
     if layer == "infrastructure" and dependency[0] != "app":
         return True
     if layer == "infrastructure" and target in ADAPTER_IMPORTS.get(owner, set()):
@@ -106,6 +180,28 @@ def modular_import_allowed(module: str, target: str) -> bool:
         "domain": {"domain", "exceptions"},
         "infrastructure": {"repository", "domain", "exceptions", "infrastructure"},
     }.get(layer, set())
+
+
+# A top-level action may compose its own ports. The injected use case class
+# in the same file must not read them as globals.
+ACTION_PORTS = {
+    "sign_in.login": {"access", "database", "session"},
+    "oauth.start_login": {"oauth"},
+    "oauth.complete_login": {"oauth", "access", "database", "notifications", "session"},
+    "oauth.list_providers": {"oauth"},
+    "session.refresh_token": {"access", "database", "session"},
+    "session.logout": {"session"},
+    "session.bootstrap_csrf": {"access", "session"},
+}
+
+
+def action_port_allowed(module: str, target: str) -> bool:
+    action = module.removeprefix("app.usecases.")
+    if target == "app.modules.user.exceptions.OAuthSignupFailed":
+        return action == "oauth.complete_login"
+    return target in WORKFLOW_IMPORTS and any(
+        within(target, f"app.common.{source}") for source in ACTION_PORTS.get(action, ())
+    )
 
 
 def main() -> int:
@@ -124,7 +220,7 @@ def main() -> int:
     schemas = set(SCHEMA_BASES)
     classes = {}
     for module, tree, refs in files.values():
-        if not within(module, "app.models"):
+        if not (within(module, "app.models") or module == "app.common.pagination"):
             continue
         bindings = {
             local: target if not direct or local != target.split(".")[0] else local
@@ -175,7 +271,16 @@ def main() -> int:
                     "dotenv.load_dotenv", "dotenv.dotenv_values", "pydantic_settings.BaseSettings",
                 }:
                     errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: read environment only in configuration")
-        for node, target, _, direct in refs:
+        if module in {f"app.usecases.{name}" for name in SESSION_WORKFLOWS}:
+            for node in tree.body:
+                if not (isinstance(node, ast.ImportFrom) or (
+                    isinstance(node, ast.Assign) and all(
+                        isinstance(name, ast.Name) and name.id == "__all__" for name in node.targets
+                    ) and isinstance(node.value, (ast.List, ast.Tuple))
+                    and all(isinstance(item, ast.Constant) for item in node.value.elts)
+                )):
+                    errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: only re-export public actions and inputs")
+        for node, target, local, direct in refs:
             reason = None
             if within(module, "app.infrastructure") and target.startswith("app.") and not (
                 within(target, "app.infrastructure") or any(
@@ -189,7 +294,15 @@ def main() -> int:
                 ".infrastructure." in target and "config" in target.split(".") and ".infrastructure." not in module
             )):
                 reason = "inject policies or adapters instead of importing configuration"
-            if not modular_import_allowed(module, target):
+            if action_port_allowed(module, target):
+                for cls in (item for item in tree.body if isinstance(item, ast.ClassDef)):
+                    for method in cls.body:
+                        if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            if any(arg.arg == local for arg in method.args.args):
+                                continue
+                            if any(isinstance(ref, ast.Name) and ref.id == local for ref in ast.walk(method)):
+                                reason = "inject module contracts into use case classes"
+            elif not modular_import_allowed(module, target):
                 reason = "use public module contracts and keep adapters isolated"
 
             if lower and any(
@@ -209,9 +322,12 @@ def main() -> int:
                     f"{path.relative_to(ROOT)}:{node.lineno}: {reason} ({target})"
                 )
         # Dynamic imports hide dependencies from this static contract.
-        if router or lower:
+        if router or lower or module == "app.deps":
             for node in ast.walk(tree):
-                if within(module, "app.usecases") and isinstance(node, (ast.Try, ast.TryStar, ast.Raise)):
+                workflow_route = module.startswith("app.routers.v1.") and module.split(".")[3] in ACCOUNT_ROUTES
+                if workflow_route and isinstance(node, ast.Attribute) and node.attr == "state":
+                    errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: route must not read infrastructure from app state")
+                if (workflow_route or module == "app.deps" or (within(module, "app.usecases") and not within(module, "app.usecases.contracts"))) and isinstance(node, (ast.Try, ast.TryStar, ast.Raise)):
                     errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: modules own domain errors")
                 if isinstance(node, ast.Call) and qualified(node.func, bindings) in {
                     "__import__",

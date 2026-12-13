@@ -12,3 +12,6 @@ class AuthorizationModuleImpl(AuthorizationModule):
 
     def authorize_account(self, *, is_bootstrap: bool) -> None:
         AuthorizationPolicy.require_non_bootstrap_account(is_bootstrap=is_bootstrap)
+
+    def require_principal(self, *, present: bool, session_only: bool) -> None:
+        AuthorizationPolicy.require_principal(present=present, session_only=session_only)

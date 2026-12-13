@@ -1,9 +1,9 @@
 from collections.abc import Awaitable, Callable
 
 from .domain.entity import OAuthRegistration, Registration, User
-from .exceptions import DuplicateEmail, InvalidCredentials, UserNotFound
-from .interface import UserInfo, UserModule
-from .repository import UserRepository
+from .exceptions import DuplicateEmail, InvalidCredentials, ProfileUpdateFailed, UserNotFound
+from .interface import AccountModule, UserInfo, UserModule
+from .repository import AccountRepository, UserRepository
 
 
 def _info(user: User) -> UserInfo:
@@ -113,3 +113,41 @@ class UserModuleImpl(UserModule):
             return _info(existing), False
         registration = OAuthRegistration(email, name)
         return _info(await self._repository.create(registration)), True
+
+
+class AccountModuleImpl(AccountModule):
+    def __init__(self, repository: AccountRepository):
+        self._repository = repository
+
+    async def find_profile(self, user_id: int) -> dict | None:
+        return await self._repository.profile(user_id)
+
+    async def profile(self, user_id: int) -> dict:
+        user = await self._repository.profile(user_id)
+        if user is None:
+            raise UserNotFound()
+        return user
+
+    async def update_profile(self, user_id: int, changes: dict) -> dict:
+        user = await self._repository.update_profile(user_id, changes)
+        if user is None:
+            raise ProfileUpdateFailed()
+        return user
+
+    async def directory(
+        self, page: int, page_size: int, search: str, role: str | None, is_active: bool | None
+    ) -> dict:
+        return await self._repository.directory(page, page_size, search.strip(), role, is_active)
+
+    async def role_stats(self) -> dict[str, int]:
+        return await self._repository.role_stats()
+
+    async def bootstrap(self, email: str, name: str, title: str, body: str) -> dict:
+        if not email or not name:
+            raise ValueError("Bootstrap email and name are required.")
+        account, owner_id, has_password = await self._repository.provision(email, name, title, body)
+        if not account or owner_id != account["id"] or has_password or account["role"] != "admin":
+            raise ValueError(
+                "Bootstrap identity conflict: use a dedicated active development admin account."
+            )
+        return account

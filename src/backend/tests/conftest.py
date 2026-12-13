@@ -18,8 +18,9 @@ from app.common.config.runtime import (
 )
 from app.common.redis import redis_manager
 from app.core.mail.service import MAIL_SERVICE, NullMailProvider
-from app.models.user import AuthIdentity, Credential, User, UserResponse, UserRole
+from app.models.user import AuthIdentity, Credential, User
 from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
+from app.usecases.contracts.account import UserResponse, UserRole
 from tests.fixtures.scenario_seed_data import (
     DEFAULT_SEED_PROFILE,
     SeedProfileSchema,

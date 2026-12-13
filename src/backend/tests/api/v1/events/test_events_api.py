@@ -6,9 +6,9 @@ from app.core.realtime.contracts import RealtimeStreamEvent
 from app.core.realtime.events import build_realtime_event, encode_sse_event
 from app.deps import get_current_user
 from app.main import register_exception_handlers
-from app.models.user import UserResponse
 from app.routers.v1 import events
 from app.services.realtime import RealtimeService
+from app.usecases.contracts.account import UserResponse
 
 pytestmark = pytest.mark.api_test
 

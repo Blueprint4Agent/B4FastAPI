@@ -1,5 +1,7 @@
+from urllib.parse import urlencode
+
 from fastapi import FastAPI, HTTPException, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.common.exceptions import DomainError
 from app.core.error import (
@@ -13,13 +15,28 @@ from app.core.error import (
 from app.core.observability.error_logging import exception_log_level
 from app.core.observability.logging import get_logger
 from app.modules.api_key.exceptions import APIKeyError
-from app.modules.authorization.exceptions import CredentialOwnerMismatch
+from app.modules.authorization.exceptions import CredentialOwnerMismatch, CredentialsRequired
+from app.modules.oauth.exceptions import (
+    IncompleteProfile,
+    InvalidState,
+    MissingCallbackParameters,
+    TokenExchangeFailed,
+    UnverifiedEmail,
+)
 from app.modules.session.exceptions import InvalidAccessToken, MissingRefreshCredentials
 from app.modules.verification.exceptions import InvalidEmailLink, InvalidResetLink
+from app.usecases import oauth
 
 logger = get_logger("app.main")
 
+OAUTH_MESSAGES = {
+    InvalidState: "Invalid OAuth state.",
+    TokenExchangeFailed: "OAuth token exchange failed.",
+    IncompleteProfile: "OAuth profile payload is incomplete.",
+    UnverifiedEmail: "OAuth email is not verified.",
+}
 MESSAGES = {
+    CredentialsRequired: "Bearer token or API key is required.",
     InvalidAccessToken: "Invalid bearer token.",
     MissingRefreshCredentials: "Refresh token, session_id, and user_id are required.",
     InvalidEmailLink: "Invalid or expired email verification token.",
@@ -39,7 +56,15 @@ def register_exception_handlers(app: FastAPI) -> None:
             http_exc.status_code,
             exc.code.error,
         )
-        return JSONResponse(status_code=http_exc.status_code, content={"detail": http_exc.detail})
+        route = getattr(request.scope.get("route"), "name", None)
+        if route == "oauth_callback" and isinstance(exc, AuthException):
+            destination = oauth.failure_destination()
+            query = urlencode({"error": exc.code.error, "message": exc.message})
+            return RedirectResponse(f"{destination}?{query}")
+        response = JSONResponse(
+            status_code=http_exc.status_code, content={"detail": http_exc.detail}
+        )
+        return response
 
     @app.exception_handler(CredentialOwnerMismatch)
     @app.exception_handler(APIKeyError)
@@ -51,9 +76,10 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(DomainError)
     async def domain_exception_handler(request: Request, exc: DomainError):
-        error = AuthException(
-            AuthErrorCode[exc.code], message=MESSAGES.get(type(exc)), details=exc.details
-        )
+        message = MESSAGES.get(type(exc)) or OAUTH_MESSAGES.get(type(exc))
+        if isinstance(exc, MissingCallbackParameters):
+            message = f"OAuth callback requires code and state (provider={request.path_params['provider']})."
+        error = AuthException(AuthErrorCode[exc.code], message=message, details=exc.details)
         return await service_exception_handler(request, error)
 
     @app.exception_handler(Exception)

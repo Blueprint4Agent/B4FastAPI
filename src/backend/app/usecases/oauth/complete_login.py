@@ -1,5 +1,10 @@
 from dataclasses import dataclass, field
 
+from app.common.access import identities, users
+from app.common.database import transactions
+from app.common.notifications import inbox, notifications
+from app.common.oauth import callback_destination, oauth, require_provider
+from app.common.session import session
 from app.common.transaction import transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.identity.interface import IdentityModule
@@ -7,6 +12,7 @@ from app.modules.inbox.interface import InboxModule
 from app.modules.notification.interface import NotificationModule
 from app.modules.oauth.interface import OAuthModule
 from app.modules.session.interface import SessionModule
+from app.modules.user.exceptions import OAuthSignupFailed
 from app.modules.user.interface import UserModule
 
 
@@ -16,7 +22,6 @@ class Input(BaseInput):
     code: str = field(repr=False)
     state: str = field(repr=False)
     redirect_uri: str
-    session_id: str = field(repr=False)
     ip: str
     agent: str | None
     language: str
@@ -28,6 +33,7 @@ class Output(BaseOutput):
     email: str
     name: str
     created: bool
+    session_id: str = field(repr=False)
     refresh_token: str = field(repr=False)
 
 
@@ -60,12 +66,33 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
         )
         if created:
             await self._inbox.welcome(user.id)
-        refresh = self._session.issue_refresh()
-        return Output(user.id, user.email, user.name, created, refresh)
+        issued = self._session.issue_refresh()
+        return Output(
+            user.id, user.email, user.name, created, issued.session_id, issued.refresh_token
+        )
 
     async def after_commit(self, data: Input, result: Output) -> None:
         if result.created:
             await self._notification.welcome(result.email, result.name, data.language)
         await self._session.store(
-            result.user_id, data.session_id, result.refresh_token, remember=True
+            result.user_id, result.session_id, result.refresh_token, remember=True
         )
+
+
+@dataclass(frozen=True, slots=True)
+class Result:
+    session_id: str = field(repr=False)
+    refresh_token: str = field(repr=False)
+    destination: str
+
+
+def failure_destination() -> str:
+    return callback_destination(success=False)
+
+
+async def complete(data: Input) -> Result:
+    oauth.validate_callback(data.provider, data.code, data.state)
+    require_provider(data.provider)
+    operation = CompleteOAuthLogin(oauth, identities, users, inbox(), session, notifications())
+    result = await transactions.execute(operation, data, integrity_error=OAuthSignupFailed)
+    return Result(result.session_id, result.refresh_token, callback_destination(success=True))

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, RootModel
 
 from app.core.realtime.domain_events.api_key import APIKeyRealtimeEventType
 from app.core.realtime.events import RealtimeEvent
-from app.models.api_key import APIKeyResponse
+from app.usecases.contracts.developer_access import APIKeyResponse
 
 
 class ConnectedPayload(BaseModel):

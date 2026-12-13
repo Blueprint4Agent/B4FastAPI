@@ -1,4 +1,6 @@
 from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -6,76 +8,53 @@ from fastapi.testclient import TestClient
 
 from app.deps import get_current_user
 from app.main import register_exception_handlers
-from app.models.api_key import (
-    APIKeyCreateForm,
-    APIKeyCreateResponse,
-    APIKeyResponse,
-    APIKeysResponse,
-    APIKeyStatusUpdateForm,
-)
-from app.models.user import UserResponse
-from app.routers.v1 import api_key
-from app.services.api_key import APIKeyService
+from app.routers.v1 import developer_access
+from app.usecases import developer_access as actions
+from app.usecases.contracts.account import UserResponse
+from app.usecases.contracts.developer_access import APIKeyResponse
 from tests.fixtures.api_contract_data import API_KEY_CREATE_PAYLOAD
 
 pytestmark = pytest.mark.api_test
 
 
-class FakeAPIKeyService:
-    def __init__(self):
-        now = datetime.now(UTC)
-        self._key = APIKeyResponse(
-            id=1,
-            name="local-dev",
-            key_prefix="sk_live_abcd",
-            created_at=now,
-            request_count=0,
-            last_used_at=None,
-            expires_at=None,
-            revoked_at=None,
-        )
-
-    async def create_api_key(self, *, user_id: int, form: APIKeyCreateForm) -> APIKeyCreateResponse:
-        return APIKeyCreateResponse(
-            api_key="sk_live_secret_for_test",
-            key=APIKeyResponse(
-                id=self._key.id,
-                name=form.name,
-                key_prefix=self._key.key_prefix,
-                created_at=self._key.created_at,
-                request_count=self._key.request_count,
-                last_used_at=self._key.last_used_at,
-                expires_at=self._key.expires_at,
-                revoked_at=self._key.revoked_at,
-            ),
-        )
-
-    async def list_api_keys(self, *, user_id: int) -> APIKeysResponse:
-        return APIKeysResponse(items=[self._key])
-
-    async def delete_api_key(self, *, user_id: int, api_key_id: int) -> APIKeyResponse:
-        return self._key
-
-    async def update_api_key_status(
-        self, *, user_id: int, api_key_id: int, form: APIKeyStatusUpdateForm
-    ) -> APIKeyResponse:
-        return APIKeyResponse(
-            id=self._key.id,
-            name=self._key.name,
-            key_prefix=self._key.key_prefix,
-            created_at=self._key.created_at,
-            request_count=self._key.request_count,
-            last_used_at=self._key.last_used_at,
-            expires_at=self._key.expires_at,
-            revoked_at=None if form.enabled else datetime.now(UTC),
-        )
+@pytest.fixture(autouse=True)
+def key_actions(monkeypatch):
+    key = APIKeyResponse(
+        id=1,
+        name="local-dev",
+        key_prefix="sk_live_abcd",
+        created_at=datetime.now(UTC),
+        request_count=0,
+        last_used_at=None,
+        expires_at=None,
+        revoked_at=None,
+    )
+    monkeypatch.setattr(
+        actions,
+        "create",
+        AsyncMock(
+            side_effect=lambda data: SimpleNamespace(
+                api_key="sk_live_secret_for_test", key=key.model_copy(update={"name": data.name})
+            )
+        ),
+    )
+    monkeypatch.setattr(actions, "list_keys", AsyncMock(return_value=SimpleNamespace(items=[key])))
+    monkeypatch.setattr(actions, "delete", AsyncMock(return_value=key))
+    monkeypatch.setattr(
+        actions,
+        "update_status",
+        AsyncMock(
+            side_effect=lambda data: key.model_copy(
+                update={"revoked_at": None if data.enabled else datetime.now(UTC)}
+            )
+        ),
+    )
 
 
 def create_api_key_test_client(user: UserResponse, with_user_auth: bool = True) -> TestClient:
     app = FastAPI()
     register_exception_handlers(app)
-    app.include_router(api_key.router, prefix="/api/v1/api-keys")
-    app.dependency_overrides[APIKeyService] = lambda: FakeAPIKeyService()
+    app.include_router(developer_access.router, prefix="/api/v1/api-keys")
     if with_user_auth:
         app.dependency_overrides[get_current_user] = lambda: user
     return TestClient(app)
@@ -141,3 +120,19 @@ def test_api_key_routes_require_authentication(sample_user: UserResponse):
     # Then: invalid token domain error is returned.
     assert response.status_code == 401
     assert response.json()["detail"]["error"] == "INVALID_TOKEN"
+
+
+def test_list_contract_does_not_expose_key_material():
+    from app.usecases.contracts.developer_access import APIKeysResponse
+
+    key = SimpleNamespace(
+        id=1,
+        name="test",
+        key_prefix="prefix",
+        created_at=datetime.now(UTC),
+        request_count=0,
+        key_hash="private",
+        api_key="private",
+    )
+    result = APIKeysResponse.model_validate(SimpleNamespace(items=(key,)), from_attributes=True)
+    assert "private" not in result.model_dump_json()

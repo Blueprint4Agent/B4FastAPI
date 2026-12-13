@@ -9,6 +9,9 @@ class OAuthModuleImpl(OAuthModule):
         self._states = states
         self._client = client
 
+    def validate_callback(self, provider: str, code: str, state: str) -> None:
+        OAuthPolicy.require_callback(provider, code, state)
+
     async def start(self, provider: str, redirect_uri: str) -> str:
         state = await self._states.issue(provider)
         return self._client.authorization_url(provider, redirect_uri, state)

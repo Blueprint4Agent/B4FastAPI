@@ -1,8 +1,6 @@
 from datetime import UTC, datetime
-from enum import StrEnum
-from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, Field
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -23,19 +21,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
 from app.common.database import get_db
 from app.core.error import AuthErrorCode, AuthException
 from app.infrastructure.database.base import Base
-from app.models.pagination import PageResponse
-from app.models.profile_location import LOCATION_CODES
-from app.modules.credential.domain.policy import CredentialPolicy
-from app.modules.inbox.domain.welcome import Welcome
-from app.modules.user.domain.policy import UserPolicy
-
-EMAIL_PATTERN = UserPolicy.EMAIL_PATTERN
-
-
-class UserRole(StrEnum):
-    USER = "user"
-    ADMIN = "admin"
-    MANAGER = "manager"
+from app.usecases.contracts.account import KeyboardShortcuts, UserResponse, UserRole
+from app.usecases.contracts.user_directory import (
+    AdminUserListResponse,
+    AdminUserResponse,
+    UserRoleStatsResponse,
+)
 
 
 class RoleChangeAudit(Base):
@@ -123,235 +114,6 @@ class AuthIdentity(Base):
     user = relationship("User", back_populates="auth_identities")
 
 
-class DeleteAccountCodeResponse(BaseModel):
-    expires_in: int
-    retry_after: int
-
-
-class DeleteAccountForm(BaseModel):
-    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
-    code: str = Field(pattern=r"^[0-9]{6}$")
-
-
-class SignupForm(BaseModel):
-    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
-    name: str = Field(min_length=2, max_length=50)
-    password: str = Field(min_length=8, max_length=24)
-
-    @field_validator("password")
-    @classmethod
-    def validate_password_strength(cls, value: str) -> str:
-        CredentialPolicy.validate_password(value)
-        return value
-
-
-class LoginForm(BaseModel):
-    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
-    password: str = Field(min_length=8, max_length=24)
-    remember_me: bool = False
-
-
-ShortcutKey = Annotated[str, Field(min_length=1, max_length=32)]
-ShortcutKeys = Annotated[list[ShortcutKey], Field(min_length=1, max_length=5)]
-
-
-class KeyboardShortcuts(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    toggleSidebar: ShortcutKeys
-    openSettings: ShortcutKeys
-    openProfile: ShortcutKeys | None = None
-
-    @model_validator(mode="after")
-    def validate_bindings(self):
-        modifiers = {"mod", "ctrl", "meta", "alt", "shift"}
-        bindings = [self.toggleSidebar, self.openSettings]
-        if self.openProfile is not None:
-            bindings.append(self.openProfile)
-        for keys in bindings:
-            primary = [key for key in keys if key not in modifiers]
-            if (
-                len(primary) != 1
-                or primary[0] in {"dead", "unidentified", "control"}
-                or any(key != key.lower() or not key.isprintable() or key.isspace() for key in keys)
-                or len(set(keys)) != len(keys)
-            ):
-                raise ValueError("Invalid shortcut keys.")
-        for platform_modifier in ("meta", "ctrl"):
-            resolved = [
-                [platform_modifier if key == "mod" else key for key in keys] for keys in bindings
-            ]
-            if any(len(set(keys)) != len(keys) for keys in resolved):
-                raise ValueError("Duplicate shortcut modifier.")
-            if len({frozenset(keys) for keys in resolved}) != len(resolved):
-                raise ValueError("Shortcut bindings must be distinct on every platform.")
-        return self
-
-
-class UpdateProfileForm(BaseModel):
-    bio: str | None = Field(default=None, max_length=100)
-    location: str | None = Field(
-        default=None,
-        max_length=100,
-        description="Pinned country:region ID selected from the location catalog, or null.",
-    )
-
-    @field_validator("bio")
-    @classmethod
-    def normalize_profile_text(cls, value: str | None) -> str | None:
-        return value.strip() or None if value is not None else None
-
-    keyboard_shortcuts: KeyboardShortcuts | None = None
-    name: str | None = Field(default=None, min_length=2, max_length=50)
-    profile_image_url: str | None = Field(
-        default=None,
-        deprecated=True,
-        description="Use PUT/DELETE /auth/me/photo; legacy PATCH photo writes are rejected.",
-    )
-
-    @field_validator("location")
-    @classmethod
-    def validate_location(cls, value: str | None) -> str | None:
-        if value is None or not value.strip():
-            return None
-        if value not in LOCATION_CODES:
-            raise ValueError("Select a supported country and region.")
-        return value
-
-    @field_validator("profile_image_url")
-    @classmethod
-    def validate_profile_image_url(cls, value: str | None) -> str | None:
-        raise ValueError("Use PUT/DELETE /auth/me/photo to change the profile photo.")
-
-    @model_validator(mode="after")
-    def validate_fields(self):
-        has_name = "name" in self.model_fields_set
-        has_profile_image_url = "profile_image_url" in self.model_fields_set
-        if (
-            not has_name
-            and not has_profile_image_url
-            and "keyboard_shortcuts" not in self.model_fields_set
-            and "bio" not in self.model_fields_set
-            and "location" not in self.model_fields_set
-        ):
-            raise ValueError("At least one field must be provided.")
-        if has_name and self.name is None:
-            raise ValueError("name cannot be null.")
-        return self
-
-
-class UserResponse(BaseModel):
-    bio: str | None = None
-    location: str | None = None
-    has_password: bool = False
-    id: int
-    email: str
-    name: str
-    role: UserRole
-    profile_image_url: str | None = None
-    keyboard_shortcuts: KeyboardShortcuts | None = None
-    oauth_providers: list[str] = Field(default_factory=list)
-    is_verified: bool
-    created_at: datetime
-
-    class Config:
-        from_attributes = True
-
-
-class LoginResponse(BaseModel):
-    access_token: str
-    refresh_token: str
-    token_type: str = "bearer"
-    user: UserResponse
-
-
-class CsrfTokenResponse(BaseModel):
-    csrf_token: str
-
-
-class RefreshResponse(BaseModel):
-    access_token: str
-    refresh_token: str
-    token_type: str = "bearer"
-
-
-class UserRoleStatsResponse(BaseModel):
-    total_users: int
-    active_users: int
-    admin_users: int
-    manager_users: int = 0
-
-
-class AdminUserResponse(BaseModel):
-    id: int
-    email: str
-    name: str
-    role: UserRole
-    is_active: bool
-    is_verified: bool
-    created_at: datetime
-    last_login_at: datetime | None
-    login_providers: list[str]
-
-
-class AdminUserListResponse(PageResponse[AdminUserResponse]):
-    summary: UserRoleStatsResponse
-
-
-class VerifyEmailForm(BaseModel):
-    token: str = Field(min_length=16, max_length=512)
-
-
-class VerifyEmailResponse(BaseModel):
-    message: str
-    user: UserResponse
-
-
-class ResendVerificationForm(BaseModel):
-    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
-
-
-class ResendVerificationResponse(BaseModel):
-    message: str
-
-
-class ForgotPasswordForm(BaseModel):
-    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
-
-
-class ForgotPasswordResponse(BaseModel):
-    message: str
-
-
-class ResetPasswordForm(BaseModel):
-    token: str = Field(min_length=16, max_length=512)
-    password: str = Field(min_length=8, max_length=24)
-
-    @field_validator("password")
-    @classmethod
-    def validate_password_strength(cls, value: str) -> str:
-        CredentialPolicy.validate_password(value)
-        return value
-
-
-class VerifyAccountCodeForm(BaseModel):
-    code: str = Field(pattern=r"^[0-9]{6}$")
-
-
-class ChangePasswordForm(BaseModel):
-    code: str = Field(pattern=r"^[0-9]{6}$")
-    password: str = Field(min_length=8, max_length=24)
-
-    @field_validator("password")
-    @classmethod
-    def validate_password_strength(cls, value: str) -> str:
-        return ResetPasswordForm.validate_password_strength(value)
-
-
-class ResetPasswordResponse(BaseModel):
-    message: str
-
-
 class APIError(BaseModel):
     error: str
     message: str
@@ -410,16 +172,17 @@ class UserRepository:
         provider: str,
         identifier: str,
         is_verified: bool = True,
-        role: UserRole = UserRole.USER,
+        role: str = UserRole.USER.value,
         *,
-        welcome: Welcome,
+        welcome_title: str,
+        welcome_body: str,
     ) -> UserResponse:
         async with get_db() as db:
             existing = await db.execute(select(User.id).where(User.email == email).limit(1))
             if existing.first() is not None:
                 raise AuthException(code=AuthErrorCode.EMAIL_ALREADY_EXISTS)
 
-            user = User(email=email, name=name, role=role.value, is_verified=is_verified)
+            user = User(email=email, name=name, role=UserRole(role).value, is_verified=is_verified)
             user.auth_identities = [AuthIdentity(provider=provider, identifier=identifier)]
             db.add(user)
 
@@ -431,8 +194,8 @@ class UserRepository:
                     db,
                     user_id=user.id,
                     kind="welcome",
-                    title=welcome.title,
-                    body=welcome.body,
+                    title=welcome_title,
+                    body=welcome_body,
                     action_path="/home",
                 )
                 await db.commit()
@@ -531,7 +294,7 @@ class UserRepository:
         profile_image_url: str | None,
         update_name: bool,
         update_profile_image_url: bool,
-        keyboard_shortcuts: KeyboardShortcuts | None = None,
+        keyboard_shortcuts: dict[str, list[str]] | None = None,
         update_keyboard_shortcuts: bool = False,
         bio: str | None = None,
         location: str | None = None,
@@ -555,9 +318,7 @@ class UserRepository:
             if update_profile_image_url:
                 user.profile_image_url = profile_image_url
             if update_keyboard_shortcuts:
-                user.keyboard_shortcuts = (
-                    keyboard_shortcuts.model_dump() if keyboard_shortcuts else None
-                )
+                user.keyboard_shortcuts = keyboard_shortcuts
             user.updated_at = datetime.now(UTC)
             await db.commit()
         return await self.get_user_response_by_id(user_id)
@@ -639,7 +400,7 @@ class UserRepository:
         page: int,
         page_size: int,
         search: str,
-        role: UserRole | None,
+        role: str | None,
         is_active: bool | None,
     ) -> AdminUserListResponse:
         try:
@@ -652,7 +413,7 @@ class UserRepository:
                     )
                 )
             if role is not None:
-                filters.append(User.role == role.value)
+                filters.append(User.role == role)
             if is_active is not None:
                 filters.append(User.is_active.is_(is_active))
             last_login = (

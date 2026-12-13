@@ -6,9 +6,10 @@ from app.core.error.response_contracts import current_user_error_responses
 from app.core.object_storage import ObjectStorage
 from app.deps import get_current_admin_user, get_object_storage
 from app.models.admin import AdminStatusResponse
-from app.models.user import AdminUserListResponse, UserResponse, UserRole
 from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
 from app.services.admin import AdminService, require_demo_enabled
+from app.usecases.contracts.account import UserResponse, UserRole
+from app.usecases.contracts.user_directory import AdminUserListResponse
 
 router = APIRouter()
 

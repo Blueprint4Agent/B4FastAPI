@@ -19,3 +19,15 @@ class UnverifiedEmail(DomainError):
 
 class ProviderRequestFailed(DomainError):
     code = "OAUTH_PROVIDER_REQUEST_FAILED"
+
+
+class InvalidConfiguration(DomainError):
+    code = "OAUTH_PROVIDER_CONFIG_INVALID"
+
+
+class ProviderDisabled(DomainError):
+    code = "OAUTH_PROVIDER_NOT_ENABLED"
+
+
+class MissingCallbackParameters(DomainError):
+    code = "INVALID_TOKEN"
