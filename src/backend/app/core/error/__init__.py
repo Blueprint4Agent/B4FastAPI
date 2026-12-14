@@ -21,7 +21,6 @@ from .error import (
     build_error_models,
     build_error_response_models,
     build_error_responses_from_codes,
-    select_error_responses,
     service_exception_to_http,
 )
 
@@ -44,6 +43,5 @@ __all__ = [
     "build_error_example",
     "build_error_response_models",
     "build_error_responses_from_codes",
-    "select_error_responses",
     "service_exception_to_http",
 ]

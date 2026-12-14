@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from app.common.oauth import oauth, require_provider
+from app.bindings.oauth import oauth, require_provider
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
 from app.modules.oauth.interface import OAuthModule
 

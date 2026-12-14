@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
-from app.common.config.runtime import application_config, database_config
-from app.common.database import get_db
+from app.common.providers.database import get_db
+from app.config.runtime import application_config, database_config
 from app.manage_user_role import change_role, main
 from app.models.user import User
 from app.usecases.contracts.account import UserRole

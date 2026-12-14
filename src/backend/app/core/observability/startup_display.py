@@ -14,7 +14,7 @@ from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
 
-from app.common.display import DisplayOptions
+from app.core.observability.display import DisplayOptions
 from app.core.observability.logging import get_logger
 
 logger = get_logger("startup")

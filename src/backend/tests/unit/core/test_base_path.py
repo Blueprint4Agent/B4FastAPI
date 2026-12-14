@@ -7,8 +7,8 @@ from fastapi import Request, Response
 from fastapi.testclient import TestClient
 
 import app.main as main_module
-from app.common.config.base_path import normalize_base_path
-from app.common.config.runtime import application_config
+from app.config.base_path import normalize_base_path
+from app.config.runtime import application_config
 from app.routers.frontend import validate_frontend_path
 from app.utils.cookies import clear_refresh_cookies, get_refresh_cookie_value, set_refresh_cookies
 

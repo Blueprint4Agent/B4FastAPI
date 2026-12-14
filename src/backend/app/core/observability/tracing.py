@@ -10,7 +10,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.common.config.runtime import application_config, telemetry_config
+from app.config.runtime import application_config, telemetry_config
 
 TRACING_EXCLUDED_URLS = "/metrics,/health/live,/health/ready"
 _TRACER_PROVIDER: TracerProvider | None = None

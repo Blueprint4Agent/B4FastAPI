@@ -1,4 +1,4 @@
-from app.common.access import accounts
+from app.bindings.access import accounts
 from app.common.usecase import errors
 from app.usecases.contracts.user_directory import AdminUserListResponse, UserRoleStatsResponse
 

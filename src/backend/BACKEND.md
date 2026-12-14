@@ -30,18 +30,30 @@ src/backend/
   app/
     bootstrap/
       lifespan.py
+    config/
+      application.py
+      runtime.py
+      base_path.py
     common/
-      config/
-        application.py
-        runtime.py
-        base_path.py
-      database.py
-      redis.py
-      mail.py
-      celery.py
-      notifications.py
+      exceptions.py
+      pagination.py
       transaction.py
       usecase.py
+      providers/
+        database.py
+        redis.py
+        mail.py
+        celery.py
+        storage.py
+    bindings/
+      access.py
+      billing.py
+      events.py
+      notifications.py
+      oauth.py
+      profile.py
+      session.py
+      web.py
     modules/
       <domain>/
         exceptions.py
@@ -51,6 +63,7 @@ src/backend/
         domain/
         infrastructure/
     usecases/
+      events/
       registration/
       sign_in/
       oauth/
@@ -63,6 +76,8 @@ src/backend/
       startup/
       contracts/
     infrastructure/
+      object_storage/
+      realtime/
       database/
         base.py
         config.py
@@ -96,7 +111,7 @@ src/backend/
         mail.py
       realtime/
         events.py
-        broker.py
+        publisher.py
         sse.py
         domain_events/
           api_key.py
@@ -122,7 +137,7 @@ src/backend/
         events.py
     services/
       billing.py
-      realtime.py
+      notifications.py
     utils/
       billing.py
       cookies.py
@@ -134,7 +149,10 @@ src/backend/
 
 ## 0.1.1) Directory Responsibilities
 
-- `app/common/config/application.py` owns application mode and public paths.
+- `app/common/` holds shared contracts and pagination. Its `providers/` package binds shared resources.
+  `app/infrastructure/` implements technical adapters. `app/bindings/` wires module implementations.
+  Use case classes receive contracts through their constructors and do not resolve providers.
+- `app/config/application.py` owns application mode and public paths.
   `runtime.py` loads .env once per process and binds typed configuration objects.
   Database, Redis, mail, Celery, storage, telemetry and realtime settings live in
   `app/infrastructure/<area>/config.py`. Session, login attempts, OAuth, verification
@@ -149,8 +167,8 @@ src/backend/
 1. Application-wide infrastructure and cross-cutting concerns
 2. No endpoint-specific business rules
 3. `app/core/observability/` owns logging, request correlation, metrics, tracing, and health checks
-4. `app/common/mail.py` and `app/common/celery.py` bind shared transports to infrastructure settings.
-   `app/common/notifications.py` injects `MailTransport` and `TaskPublisher` into notification adapters.
+4. `app/common/providers/mail.py` and `app/common/providers/celery.py` bind shared transports to infrastructure settings.
+   `app/bindings/notifications.py` injects `MailTransport` and `TaskPublisher` into notification adapters.
    The module receives only the enabled flag, base URL, brand and lifetimes. SMTP and broker settings stay private.
 5. `app/core/error/` owns the shared domain error foundation and error response builders
 6. `app/core/realtime/` owns SSE transport primitives, broker fan-out, and realtime event schemas
@@ -160,7 +178,7 @@ src/backend/
 - Shared resources and bootstrap
 1. `app/infrastructure/database/` owns the ORM base, engine, session factory and migration runner.
 2. `app/infrastructure/redis/` opens one verified client lazily and releases failed connections.
-3. `app/common/database.py` and `app/common/redis.py` bind shared resources. Reuse them in adapters,
+3. `app/common/providers/database.py` and `app/common/providers/redis.py` bind shared resources. Reuse them in adapters,
    workers and commands. Sessions are separate per operation. Shared infrastructure cannot
    import modules, services, models or bootstrap.
 4. `app/bootstrap/lifespan.py` orchestrates startup and cleanup. Close Redis even when database
@@ -188,9 +206,9 @@ src/backend/
 
 - `app/core/realtime/`
 1. Realtime transport primitives for SSE delivery
-2. System event schema (`connected`, `ping`) + broker fan-out (`broker.py`) + stream heartbeat loop (`sse.py`)
+2. System event schema (`connected`, `ping`) + broker fan-out (`publisher.py`) + stream heartbeat loop (`sse.py`)
 3. Domain-scoped realtime event enums must be defined under `app/core/realtime/domain_events/` (example: `APIKeyRealtimeEventType` in `app/core/realtime/domain_events/api_key.py`)
-4. Service layer publishes domain events into broker channels and routers consume stream through `RealtimeService`
+4. The events router passes the authenticated account to `usecases/events`. Publishing and SSE use `EventBus` supplied by `common/providers/redis.py`.
 
 - `app/deps.py`
 1. Dependency injection entry points for auth/session/API-key context resolution
@@ -485,37 +503,17 @@ call or framework type alone is not evidence that another service is needed.
 ## 0.4) Realtime Event Project Pattern
 
 - Rule:
-1. Shared transport/system realtime concerns stay in `app/core/realtime/` (`events.py`, `broker.py`, `sse.py`)
+1. Shared transport/system realtime concerns stay in `app/core/realtime/` (`events.py`, `publisher.py`, `sse.py`)
 2. Domain-owned realtime event types must live under `app/core/realtime/domain_events/`
 3. Services import event enums from `app.core.realtime` (re-export) or `app.core.realtime.domain_events.<domain>`
 4. Routers must not define/own realtime event enums directly
 
 ```mermaid
 flowchart LR
-    subgraph Router["Router Layer"]
-        ER["events.py (/api/v1/events/stream)"]
-    end
-
-    subgraph Service["Service Layer"]
-        AS["key_events.py"]
-        RS["realtime.py"]
-    end
-
-    subgraph RealtimeCore["Core Realtime"]
-        EV["events.py (connected/ping envelope)"]
-        BR["broker.py (Redis pub/sub)"]
-        SSE["sse.py (stream loop + heartbeat)"]
-        subgraph Domains["domain_events/"]
-            DAK["api_key.py (APIKeyRealtimeEventType)"]
-        end
-    end
-
-    AS --> DAK
-    AS --> RS
-    RS --> BR
-    ER --> RS
-    RS --> SSE
-    SSE --> EV
+    A[Events router] --> B[Events use case] --> C[SSE]
+    C --> D[EventBus]
+    E[API key / Inbox] --> F[Publisher] --> D
+    D --> G[Redis]
 ```
 
 ## 0.5) Backend Runtime Loops
@@ -827,7 +825,7 @@ loggers. Existing error ownership, masking and LOG_LEVEL policies still apply.
 runtime settings or connecting to services. Root `make check` and change-scoped
 backend verification run it; GitHub Actions are manual-only, not required status gates.
 
-- Routers cannot import app.infrastructure.database, app.common.database, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
+- Routers cannot import app.infrastructure.database, app.common.providers.database, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
 - From app.models, routers may import only statically identified Pydantic schemas
   and Enum classes (including subclasses). ORM entities/repositories and model
   module/star imports are rejected; import a schema from its defining module.
@@ -844,7 +842,7 @@ through app.deps and DTO/Enum imports remain valid. No business logic is moved.
 ## API Key Notification Failure Policy
 
 After a successful transaction commit, API Key create/delete/status operations use
-RealtimeService.publish_user_notification. Redis/OS/timeout delivery failures are
+`app.core.realtime.publisher.publish_user_notification`. Redis/OS/timeout delivery failures are
 logged once at WARNING with user/event/error type only and do not change the
 successful HTTP result. Publication is bounded to two seconds. Cancellation and
 programming/serialization errors still propagate. Raw keys and payloads are not
@@ -976,7 +974,7 @@ Migration 0014 adds nullable users.keyboard_shortcuts JSON. Validation bounds ke
 
 ## Object storage
 
-Use the provider-neutral `core/object_storage/` interface through `get_object_storage`
+Use the provider-neutral `infrastructure/object_storage/` interface through `get_object_storage`
 DI for domain file operations. `OBJECT_STORAGE_PROVIDER=local|s3|r2|supabase` selects
 local I/O or shared S3 transport; the app lifespan owns its client. Follow the
 [storage guide](../../notes/object-storage.md) for settings, private access, bounded

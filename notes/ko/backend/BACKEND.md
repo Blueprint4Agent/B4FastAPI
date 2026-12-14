@@ -30,18 +30,30 @@ src/backend/
   app/
     bootstrap/
       lifespan.py
+    config/
+      application.py
+      runtime.py
+      base_path.py
     common/
-      config/
-        application.py
-        runtime.py
-        base_path.py
-      database.py
-      redis.py
-      mail.py
-      celery.py
-      notifications.py
+      exceptions.py
+      pagination.py
       transaction.py
       usecase.py
+      providers/
+        database.py
+        redis.py
+        mail.py
+        celery.py
+        storage.py
+    bindings/
+      access.py
+      billing.py
+      events.py
+      notifications.py
+      oauth.py
+      profile.py
+      session.py
+      web.py
     modules/
       <domain>/
         exceptions.py
@@ -51,6 +63,7 @@ src/backend/
         domain/
         infrastructure/
     usecases/
+      events/
       registration/
       sign_in/
       oauth/
@@ -63,6 +76,8 @@ src/backend/
       startup/
       contracts/
     infrastructure/
+      object_storage/
+      realtime/
       database/
         base.py
         config.py
@@ -96,7 +111,7 @@ src/backend/
         mail.py
       realtime/
         events.py
-        broker.py
+        publisher.py
         sse.py
         domain_events/
           api_key.py
@@ -122,7 +137,7 @@ src/backend/
         events.py
     services/
       billing.py
-      realtime.py
+      notifications.py
     utils/
       billing.py
       cookies.py
@@ -134,7 +149,10 @@ src/backend/
 
 ## 0.1.1) 디렉터리 책임
 
-- `app/common/config/application.py`는 실행 모드와 공개 경로 등 앱 설정을 관리한다.
+- `app/common/`에는 공통 계약과 페이지 응답을 둔다. `providers/`는 공용 자원을 연결하고
+  `app/infrastructure/`가 외부 라이브러리를 호출한다. 도메인별 구현체 조립은 `app/bindings/`에 둔다.
+  유즈케이스 클래스는 생성자로 계약을 주입받으며 공급자를 직접 호출하지 않는다.
+- `app/config/application.py`는 실행 모드와 공개 경로 등 앱 설정을 관리한다.
   `runtime.py`에서 프로세스별로 .env를 읽고 설정 객체를 조립한다. DB, Redis, 메일,
   Celery, 스토리지, 관측 도구, 실시간 연결 설정은 각 `app/infrastructure/<기능>/config.py`에 둔다.
   세션, 로그인 시도, OAuth, 인증 코드, 결제 설정은 각 모듈의 `infrastructure/config.py`에 둔다.
@@ -147,8 +165,8 @@ src/backend/
 1. 애플리케이션 전역 인프라와 횡단 관심사
 2. 엔드포인트별 비즈니스 규칙 금지
 3. `app/core/observability/`는 logging, request correlation, metrics, tracing, health check를 담당
-4. `app/common/mail.py`와 `app/common/celery.py`가 인프라 설정으로 공용 전송 객체를 구성한다.
-   `app/common/notifications.py`는 알림 어댑터에 `MailTransport`와 `TaskPublisher`를 주입한다.
+4. `app/common/providers/mail.py`와 `app/common/providers/celery.py`가 인프라 설정으로 공용 전송 객체를 구성한다.
+   `app/bindings/notifications.py`는 알림 어댑터에 `MailTransport`와 `TaskPublisher`를 주입한다.
    모듈은 활성화 여부, 기본 URL, 브랜드명과 만료 시간만 받으며 SMTP나 브로커 설정을 읽지 않는다.
 5. `app/core/error/`는 공통 도메인 에러 기반과 에러 응답 빌더를 담당
 6. `app/core/realtime/`은 SSE 전송 프리미티브, broker fan-out, realtime event schema를 담당
@@ -158,7 +176,7 @@ src/backend/
 - 공통 자원과 초기화
 1. `app/infrastructure/database/`는 ORM 기반 클래스, 엔진, 세션 팩토리와 마이그레이션 실행을 담당한다.
 2. `app/infrastructure/redis/`는 첫 요청에 연결을 검증하고 클라이언트 하나를 공유하며 실패한 연결을 닫는다.
-3. `app/common/database.py`와 `app/common/redis.py`에서 공통 자원을 연결한다. 어댑터, 워커, 명령은 공통 공급자를
+3. `app/common/providers/database.py`와 `app/common/providers/redis.py`에서 공통 자원을 연결한다. 어댑터, 워커, 명령은 공통 공급자를
    재사용하고 세션은 작업별로 분리한다. 공통 인프라는 모듈, 서비스, 모델, bootstrap을 참조하지 않는다.
 4. `app/bootstrap/lifespan.py`는 앱 시작과 종료를 담당한다. DB 종료가 실패해도 Redis를 닫는다.
    개발용 초기 계정은 각 FastAPI 앱의 상태로 관리한다.
@@ -185,9 +203,9 @@ src/backend/
 
 - `app/core/realtime/`
 1. SSE 전달을 위한 실시간 전송 프리미티브
-2. 시스템 이벤트 스키마(`connected`, `ping`) + 브로커 fan-out(`broker.py`) + 스트림 heartbeat 루프(`sse.py`) 구성
+2. 시스템 이벤트 스키마(`connected`, `ping`) + 브로커 fan-out(`publisher.py`) + 스트림 heartbeat 루프(`sse.py`) 구성
 3. 도메인 단위 실시간 이벤트 enum은 `app/core/realtime/domain_events/` 하위에 정의 (예시: `app/core/realtime/domain_events/api_key.py`의 `APIKeyRealtimeEventType`)
-4. 서비스 계층에서 도메인 이벤트를 브로커 채널에 발행하고, 라우터는 `RealtimeService`를 통해 스트림을 소비
+4. 이벤트 라우터는 인증된 계정을 `usecases/events`에 전달한다. 발행과 SSE 구독은 `common/providers/redis.py`에서 공급하는 `EventBus`를 사용한다.
 
 - `app/deps.py`
 1. auth/session/API-key 컨텍스트 해석용 DI 진입점
@@ -465,37 +483,17 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
 ## 0.4) 실시간 이벤트 프로젝트 패턴
 
 - 규칙:
-1. 공통 전송/시스템 실시간 로직은 `app/core/realtime/`에 유지 (`events.py`, `broker.py`, `sse.py`)
+1. 공통 전송/시스템 실시간 로직은 `app/core/realtime/`에 유지 (`events.py`, `publisher.py`, `sse.py`)
 2. 도메인 소유 실시간 이벤트 타입은 `app/core/realtime/domain_events/`에 배치
 3. 서비스는 `app.core.realtime`(re-export) 또는 `app.core.realtime.domain_events.<domain>`에서 이벤트 enum import
 4. 라우터에서 실시간 이벤트 enum을 직접 정의/소유하지 않음
 
 ```mermaid
 flowchart LR
-    subgraph Router["Router Layer"]
-        ER["events.py (/api/v1/events/stream)"]
-    end
-
-    subgraph Service["Service Layer"]
-        AS["key_events.py"]
-        RS["realtime.py"]
-    end
-
-    subgraph RealtimeCore["Core Realtime"]
-        EV["events.py (connected/ping envelope)"]
-        BR["broker.py (Redis pub/sub)"]
-        SSE["sse.py (stream loop + heartbeat)"]
-        subgraph Domains["domain_events/"]
-            DAK["api_key.py (APIKeyRealtimeEventType)"]
-        end
-    end
-
-    AS --> DAK
-    AS --> RS
-    RS --> BR
-    ER --> RS
-    RS --> SSE
-    SSE --> EV
+    A[Events router] --> B[Events use case] --> C[SSE]
+    C --> D[EventBus]
+    E[API key / Inbox] --> F[Publisher] --> D
+    D --> G[Redis]
 ```
 
 ## 0.5) 백엔드 런타임 루프
@@ -916,7 +914,7 @@ null을 보내면 두 기능 모두 기본값으로 복원됩니다. 사용자 �
 
 ## 오브젝트 스토리지
 
-도메인의 파일 작업은 `core/object_storage/` 공통 인터페이스와 `get_object_storage`
+도메인의 파일 작업은 `infrastructure/object_storage/` 공통 인터페이스와 `get_object_storage`
 DI를 사용합니다. `OBJECT_STORAGE_PROVIDER=local|s3|r2|supabase`로 선택하며 클라이언트는
 앱 lifespan에서 생성/종료합니다. [설정·저장·접근 정책](../object-storage.md)을 따릅니다.
 프로필 사진 API/저장 방식은 아직 변경하지 않습니다. 이미지 정책과 DB/정리 처리는

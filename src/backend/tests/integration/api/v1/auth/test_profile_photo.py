@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock
 import pytest
 from PIL import Image
 
-from app.common.config.runtime import storage_config
-from app.core.object_storage import StorageError, StorageErrorCode
+from app.config.runtime import storage_config
+from app.infrastructure.object_storage.base import StorageError, StorageErrorCode
 from app.models.profile_photo import PhotoPersistenceError, ProfilePhotos
 from app.modules.profile_photo.infrastructure.storage import StoredProfilePhotos
 from tests.fixtures.account import request_delete_code

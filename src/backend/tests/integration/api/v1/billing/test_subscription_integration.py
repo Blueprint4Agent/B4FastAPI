@@ -9,8 +9,8 @@ import pytest
 import stripe
 from sqlalchemy import update
 
-from app.common.config.runtime import billing_config
-from app.common.database import get_db
+from app.common.providers.database import get_db
+from app.config.runtime import billing_config
 from app.models.billing import BillingCheckout, BillingCheckouts
 from app.services.billing import BillingService
 from tests.fixtures.account import request_delete_code

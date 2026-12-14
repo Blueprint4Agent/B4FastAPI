@@ -4,7 +4,11 @@ from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.common.config.runtime import (
+from app.common.providers.database import dispose_db, init_db
+from app.common.providers.mail import mail_transport
+from app.common.providers.redis import redis_manager
+from app.common.providers.storage import object_storage_lifespan
+from app.config.runtime import (
     application_config,
     billing_config,
     database_config,
@@ -13,11 +17,7 @@ from app.common.config.runtime import (
     session_config,
     storage_config,
 )
-from app.common.database import dispose_db, init_db
-from app.common.display import display_options
-from app.common.mail import mail_transport
-from app.common.redis import redis_manager
-from app.core.object_storage import object_storage_lifespan
+from app.core.observability.display import display_options
 from app.core.observability.integration_health import INTEGRATION_HEALTH
 from app.core.observability.logging import get_logger
 from app.core.observability.startup_checks import STARTUP_CHECKS, record_startup_check

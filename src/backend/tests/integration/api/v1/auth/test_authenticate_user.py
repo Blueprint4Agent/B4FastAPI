@@ -4,9 +4,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.common.config.runtime import session_config
-from app.common.database import get_db
-from app.common.session import tokens
+from app.bindings.session import tokens
+from app.common.providers.database import get_db
+from app.config.runtime import session_config
 from app.models.user import AuthIdentity, User, Users
 from app.modules.session.infrastructure.token_provider import JwtTokenProvider
 from app.modules.user.infrastructure.repository import SqlUserRepository

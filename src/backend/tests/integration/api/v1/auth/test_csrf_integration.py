@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.common.redis import redis_manager
+from app.common.providers.redis import redis_manager
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 

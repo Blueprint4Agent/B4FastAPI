@@ -11,7 +11,7 @@ from .base_path import normalize_base_path
 
 class ApplicationConfig(BaseModel):
     model_config = ConfigDict(hide_input_in_errors=True)
-    ROOT_DIR: Path = Path(__file__).resolve().parents[2]
+    ROOT_DIR: Path = Path(__file__).resolve().parents[1]
 
     APP_NAME: str = Field(default_factory=lambda: os.getenv("APP_NAME", "Blueprint4FastAPI API"))
     APP_MODE: Literal["development", "production"] = Field(

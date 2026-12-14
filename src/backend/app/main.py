@@ -9,9 +9,9 @@ from pydantic import BaseModel
 from starlette._utils import get_route_path
 
 from app.bootstrap.lifespan import lifespan
-from app.common.config.runtime import application_config
-from app.common.display import display_options
-from app.common.storage import request_storage
+from app.common.providers.storage import request_storage
+from app.config.runtime import application_config
+from app.core.observability.display import display_options
 from app.core.observability.health import HealthCheckResult, ReadinessResponse, get_readiness
 from app.core.observability.log_export import setup_log_export
 from app.core.observability.logging import configure_request_context_logging, get_logger

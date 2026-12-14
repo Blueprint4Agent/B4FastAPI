@@ -4,10 +4,10 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from app.common.config.application import ApplicationConfig
-from app.common.config.runtime import application_config, session_config
-from app.common.database import get_db
-from app.common.session import tokens
+from app.bindings.session import tokens
+from app.common.providers.database import get_db
+from app.config.application import ApplicationConfig
+from app.config.runtime import application_config, session_config
 from app.manage_user_role import change_role
 from app.models.user import RoleChangeAudit, Users
 from app.usecases import startup

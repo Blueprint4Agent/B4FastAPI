@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.common.config.runtime import attempts_config, mail_config, redis_config
-from app.common.database import get_db
+from app.common.providers.database import get_db
+from app.config.runtime import attempts_config, mail_config, redis_config
 from app.models.user import User, Users
 from app.modules.inbox.infrastructure.repository import SqlInboxRepository
 from app.modules.session.infrastructure.repository import RedisSessionRepository
@@ -72,7 +72,7 @@ def test_revoke_failure_prevents_password_write(integration_client, monkeypatch)
     before = asyncio.run(Users.get_auth_user_by_id(user_id)).password_hash
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     sender = AsyncMock()
-    monkeypatch.setattr("app.common.notifications.mail_queue.enqueue_password_change", sender)
+    monkeypatch.setattr("app.bindings.notifications.mail_queue.enqueue_password_change", sender)
     assert client.post("/api/v1/auth/me/password/code", headers=headers).status_code == 200
     monkeypatch.setattr(
         RedisSessionRepository, "revoke_all", AsyncMock(side_effect=OSError("offline"))
@@ -188,7 +188,7 @@ def test_welcome_failure_preserves_activation(email_enabled_integration_client, 
     client.post("/api/v1/auth/signup", json=build_signup_payload())
     token = _last_link_token(client, "signup_verification")
     failed = AsyncMock(side_effect=OSError("offline"))
-    monkeypatch.setattr("app.common.notifications.mail_queue.enqueue_welcome", failed)
+    monkeypatch.setattr("app.bindings.notifications.mail_queue.enqueue_welcome", failed)
     result = client.post("/api/v1/auth/verify-email", json={"token": token})
     assert result.status_code == 200
     failed.assert_awaited_once()

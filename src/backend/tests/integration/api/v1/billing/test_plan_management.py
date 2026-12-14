@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.common.config.runtime import billing_config, mail_config
+from app.config.runtime import billing_config, mail_config
 from app.models.billing import BillingCustomers
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
@@ -508,7 +508,7 @@ def test_server_reconciliation_repairs_missing_webhook(integration_client, manag
 
     from sqlalchemy import update
 
-    from app.common.database import get_db
+    from app.common.providers.database import get_db
     from app.models.billing import BillingCustomer
     from app.services.billing_reconciliation import reconcile_subscriptions
 
@@ -589,7 +589,7 @@ def test_billing_mail_deduplicates_and_ignores_obsolete_plan_event(
     """Scenario: duplicate starts and plan events queue once; delayed obsolete changes queue nothing."""
     from sqlalchemy import select
 
-    from app.common.database import get_db
+    from app.common.providers.database import get_db
     from app.models.notification import Notification
 
     # Given: real DB outbox and signed events, without broker or SMTP I/O.
@@ -654,7 +654,7 @@ def test_late_initial_invoice_does_not_announce_a_later_plan(
     """Scenario: a delayed initial invoice cannot label a later subscription plan as newly purchased."""
     from sqlalchemy import select
 
-    from app.common.database import get_db
+    from app.common.providers.database import get_db
     from app.models.notification import Notification
 
     # Given: the customer has already changed from monthly to annual.
@@ -707,7 +707,7 @@ def test_same_second_plan_events_keep_distinct_identity_and_customer_locale(
 
     from sqlalchemy import select
 
-    from app.common.database import get_db
+    from app.common.providers.database import get_db
     from app.models.notification import Notification
     from app.services.notifications import cipher
 
@@ -757,7 +757,7 @@ def test_cancellation_notice_requires_no_replacement_subscription(
 
     from sqlalchemy import select
 
-    from app.common.database import get_db
+    from app.common.providers.database import get_db
     from app.models.notification import Notification
     from app.services.notifications import cipher
 

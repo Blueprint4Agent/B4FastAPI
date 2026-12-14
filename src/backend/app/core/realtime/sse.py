@@ -1,21 +1,26 @@
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 
-from fastapi import Request
+from pydantic import ValidationError
 
-from app.common.config.runtime import realtime_config
+from app.common.providers.redis import event_bus
+from app.config.runtime import realtime_config
 from app.core.observability.logging import get_logger
-from app.core.realtime.broker import RealtimeBroker
-from app.core.realtime.events import RealtimeEventType, build_realtime_event, encode_sse_event
-from app.usecases.contracts.account import UserResponse
+from app.core.realtime.events import (
+    RealtimeEvent,
+    RealtimeEventType,
+    build_realtime_event,
+    encode_sse_event,
+    user_channel,
+)
 
 logger = get_logger("app.core.realtime.sse")
 
 
 async def stream_user_events(
     *,
-    request: Request,
-    current_user: UserResponse,
+    is_disconnected: Callable[[], Awaitable[bool]],
+    user_id: int,
     last_event_id: str | None,
 ) -> AsyncIterator[str]:
     heartbeat_seconds = max(5, realtime_config.SSE_HEARTBEAT_SECONDS)
@@ -26,36 +31,36 @@ async def stream_user_events(
         # Future extension point: replay by Last-Event-ID.
         logger.debug(
             "SSE reconnect requested (user_id=%s, last_event_id=%s).",
-            current_user.id,
+            user_id,
             last_event_id,
         )
 
-    pubsub = await RealtimeBroker.subscribe_user_events(user_id=current_user.id)
-    user_channel = RealtimeBroker.build_user_channel(current_user.id)
-    last_heartbeat_at = time.monotonic()
-
-    try:
+    channel = user_channel(user_id)
+    async with event_bus.subscribe(channel) as receive:
+        last_heartbeat_at = time.monotonic()
         connected_event = build_realtime_event(
             RealtimeEventType.CONNECTED,
-            {"user_id": current_user.id, "channel": user_channel},
+            {"user_id": user_id, "channel": channel},
         )
         yield encode_sse_event(connected_event, retry_millis=retry_millis)
 
         while True:
-            if await request.is_disconnected():
-                logger.debug("SSE disconnected by client (user_id=%s).", current_user.id)
+            if await is_disconnected():
+                logger.debug("SSE disconnected by client (user_id=%s).", user_id)
                 break
 
-            event = await RealtimeBroker.read_event(pubsub, timeout_seconds=poll_seconds)
-            if event is not None:
-                yield encode_sse_event(event)
-                continue
+            raw = await receive(poll_seconds)
+            if raw is not None:
+                try:
+                    event = RealtimeEvent.model_validate_json(raw)
+                except ValidationError:
+                    logger.warning("Failed to decode realtime event payload.")
+                else:
+                    yield encode_sse_event(event)
+                    continue
 
             now = time.monotonic()
             if now - last_heartbeat_at >= heartbeat_seconds:
                 heartbeat = build_realtime_event(RealtimeEventType.PING)
                 yield encode_sse_event(heartbeat)
                 last_heartbeat_at = now
-    finally:
-        await pubsub.unsubscribe(user_channel)
-        await RealtimeBroker.close_subscription(pubsub)

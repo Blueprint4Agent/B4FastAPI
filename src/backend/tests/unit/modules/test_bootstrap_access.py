@@ -11,8 +11,8 @@ from app.usecases.request_access.authorize_account import AuthorizeAccount, Inpu
 
 
 def test_only_production_requires_bootstrap_check(monkeypatch):
-    from app.common.access import access_policy
-    from app.common.config.runtime import application_config
+    from app.bindings.access import access_policy
+    from app.config.runtime import application_config
 
     monkeypatch.setattr(application_config, "APP_MODE", "development")
     assert not access_policy().requires_bootstrap_check

@@ -1,14 +1,13 @@
 from collections.abc import AsyncIterable
 
-from app.common.access import access_policy, accounts, credentials, users, users_for_change
-from app.common.billing import billing
-from app.common.cleanup import cleanup_deleted_tokens
-from app.common.database import transactions
-from app.common.failures import operation_failure
-from app.common.notifications import code_window, notifications, verification
-from app.common.profile import profile_photos
-from app.common.session import session
+from app.bindings.access import access_policy, accounts, credentials, users, users_for_change
+from app.bindings.billing import billing
+from app.bindings.notifications import code_window, notifications, verification
+from app.bindings.profile import profile_photos
+from app.bindings.session import cleanup_deleted_tokens, session
+from app.common.providers.database import transactions
 from app.common.usecase import errors
+from app.core.error.failures import operation_failure
 from app.modules.user.exceptions import (
     AccountDeletionFailed,
     DeletionCodeSendFailed,

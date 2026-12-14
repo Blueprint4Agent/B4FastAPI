@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import stripe
 
-from app.common.billing import payments
+from app.bindings.billing import payments
 from app.core.error.billing_exception import BillingErrorCode, BillingException
 from app.core.observability.logging import get_logger
 from app.core.observability.service import observe_service

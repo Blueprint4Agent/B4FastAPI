@@ -9,7 +9,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from starlette.concurrency import run_in_threadpool
 
-from app.core.object_storage.base import (
+from app.infrastructure.object_storage.base import (
     ObjectMetadata,
     ObjectStorage,
     StorageError,

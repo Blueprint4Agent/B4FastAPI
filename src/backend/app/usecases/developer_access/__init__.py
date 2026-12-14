@@ -1,6 +1,6 @@
-from app.common.access import keys
-from app.common.database import transactions
-from app.common.key_events import APIKeyRealtimeEventType, publish_key
+from app.bindings.access import keys
+from app.bindings.events import APIKeyRealtimeEventType, publish_key
+from app.common.providers.database import transactions
 from app.common.usecase import errors
 from app.modules.api_key.exceptions import KeyCreationFailed
 from app.usecases.contracts.developer_access import (

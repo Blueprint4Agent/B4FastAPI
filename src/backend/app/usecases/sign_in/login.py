@@ -1,8 +1,8 @@
 from dataclasses import dataclass, field
 
-from app.common.access import access_policy, attempt_budget, credentials, identities, users
-from app.common.database import transactions
-from app.common.session import session
+from app.bindings.access import access_policy, attempt_budget, credentials, identities, users
+from app.bindings.session import session
+from app.common.providers.database import transactions
 from app.common.transaction import transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
 from app.modules.credential.interface import CredentialModule

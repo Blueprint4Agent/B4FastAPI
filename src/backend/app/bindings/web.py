@@ -1,6 +1,6 @@
 from fastapi import Request
 
-from app.common.config.runtime import application_config
+from app.config.runtime import application_config
 
 
 def public_paths() -> tuple[str, str]:

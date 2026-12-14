@@ -1,10 +1,11 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Response
 
 from app.core.error.admin_exception import AdminErrorCode, admin_error_responses
 from app.core.error.auth_exception import AuthErrorCode, auth_error_responses
 from app.core.error.response_contracts import current_user_error_responses
-from app.core.object_storage import ObjectStorage
-from app.deps import get_current_admin_user, get_object_storage
+from app.deps import StorageDependency, get_current_admin_user
 from app.models.admin import AdminStatusResponse
 from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
 from app.services.admin import AdminService, require_demo_enabled
@@ -26,9 +27,9 @@ router = APIRouter()
 )
 async def status(
     response: Response,
-    current_user: UserResponse = Depends(get_current_admin_user),
+    current_user: Annotated[UserResponse, Depends(get_current_admin_user)],
+    storage: StorageDependency,
     service: AdminService = Depends(AdminService),
-    storage: ObjectStorage = Depends(get_object_storage),
 ) -> AdminStatusResponse:
     response.headers["Cache-Control"] = "no-store"
     return await service.status(storage)
@@ -63,8 +64,8 @@ async def demo_users(
 )
 async def demo_status(
     response: Response,
+    storage: StorageDependency,
     service: AdminService = Depends(AdminService),
-    storage: ObjectStorage = Depends(get_object_storage),
 ) -> AdminStatusResponse:
     response.headers["Cache-Control"] = "no-store"
     return await service.demo_status(storage)

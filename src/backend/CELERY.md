@@ -100,7 +100,7 @@ or consuming a token may invalidate a queued link earlier than its TTL.
 
 The worker delegates terminal records to `MailFailureArchive`. The notification
 adapter builds the key and JSON. The synchronous `HashWriter` supplied by
-`common/redis.py` targets the broker database even when the API cache runs in memory.
+`common/providers/redis.py` targets the broker database even when the API cache runs in memory.
 
 Terminal failures go to the Redis hash `<CELERY_KEY_PREFIX>mail:failures` in the
 Celery broker, keyed by task ID. Records include original message, trace ID, reason,

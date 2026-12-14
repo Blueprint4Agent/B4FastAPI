@@ -6,7 +6,7 @@ from rich.console import Console
 from rich.style import Style
 from uvicorn.logging import AccessFormatter, DefaultFormatter
 
-from app.common.config.runtime import application_config
+from app.config.runtime import application_config
 from app.core.observability.request_context import get_request_id, get_trace_id
 from app.core.observability.task_context import get_task_context
 

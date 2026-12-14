@@ -17,13 +17,13 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertTrue(allowed(route, "app.usecases.sign_in"))
         for target in (
             "app.services.auth.AuthService", "app.modules.user.interface.UserModule",
-            "app.common.access.users", "app.usecases.registration",
+            "app.bindings.access.users", "app.usecases.registration",
             "app.usecases.sign_in.login.Login", "app.infrastructure.database",
-            "app.core.object_storage.ObjectStorage", "app.models.user.UserResponse", "redis.Redis", "app.deps.get_object_storage",
+            "app.infrastructure.object_storage.base.ObjectStorage", "app.models.user.UserResponse", "redis.Redis", "app.deps.get_object_storage",
         ):
             self.assertFalse(allowed(route, target), target)
         self.assertFalse(allowed("app.usecases.sign_in", "app.modules.user.infrastructure.repository.SqlUserRepository"))
-        self.assertFalse(allowed("app.usecases.sign_in.login", "app.common.access.users"))
+        self.assertFalse(allowed("app.usecases.sign_in.login", "app.bindings.access.users"))
         self.assertFalse(allowed("app.modules.user.infrastructure.accounts", "app.models.api_key.APIKey"))
 
     def test_notification_adapters_depend_only_on_transport_interfaces(self):
@@ -34,8 +34,8 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertTrue(allowed(adapter, "app.infrastructure.redis.interface.HashWriter"))
         for target in (
             "app.infrastructure.redis.hash_writer.RedisHashWriter",
-            "app.infrastructure.mail.smtp.SMTPMailTransport", "app.common.mail.mail_transport",
-            "app.infrastructure.celery.client.CeleryPublisher", "app.common.celery.task_publisher",
+            "app.infrastructure.mail.smtp.SMTPMailTransport", "app.common.providers.mail.mail_transport",
+            "app.infrastructure.celery.client.CeleryPublisher", "app.common.providers.celery.task_publisher",
             "app.infrastructure.mail.config.MailConfig", "celery.Celery", "smtplib.SMTP", "redis.Redis",
         ):
             self.assertFalse(allowed(adapter, target), target)
@@ -43,13 +43,13 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_session_workflow_imports(self):
         for name in ("oauth", "sign_in", "session"):
             package = f"app.usecases.{name}"
-            self.assertFalse(checker.modular_import_allowed(package, "app.common.session.session"))
+            self.assertFalse(checker.modular_import_allowed(package, "app.bindings.session.session"))
             for other in ("oauth", "sign_in", "session"):
                 self.assertEqual(checker.modular_import_allowed(
                     f"app.routers.v1.{other}", package
                 ), name == other)
-        self.assertFalse(checker.action_port_allowed("app.usecases.session.logout", "app.common.access.users"))
-        self.assertTrue(checker.action_port_allowed("app.usecases.session.logout", "app.common.session.session"))
+        self.assertFalse(checker.action_port_allowed("app.usecases.session.logout", "app.bindings.access.users"))
+        self.assertTrue(checker.action_port_allowed("app.usecases.session.logout", "app.bindings.session.session"))
 
     def check_fixture(self, models: str, imported: str) -> int:
         with TemporaryDirectory() as directory:
@@ -106,14 +106,14 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
 class ModuleBoundaryTests(unittest.TestCase):
     def test_configuration_boundaries(self):
         for path, source, expected in (
-            ("services/auth.py", "from app.common.config.runtime import session_config", 1),
-            ("routers/auth.py", "from app.common import config", 1),
+            ("services/auth.py", "from app.config.runtime import session_config", 1),
+            ("routers/auth.py", "from app import config", 1),
             ("models/user.py", "from app.infrastructure.mail.config import MailConfig", 1),
             ("modules/user/domain/entity.py", "import os as env\nname = env.environ['NAME']", 1),
             ("usecases/login.py", "from os import getenv as read\nlimit = read('LIMIT')", 1),
             ("modules/session/infrastructure/token.py", "import os\nkey = os.getenv('KEY')", 1),
             ("infrastructure/mail/config.py", "import os\nhost = os.getenv('HOST')", 0),
-            ("services/login.py", "from app.common.access import access_policy", 0),
+            ("services/login.py", "from app.bindings.access import access_policy", 0),
         ):
             with self.subTest(path=path), TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -125,10 +125,14 @@ class ModuleBoundaryTests(unittest.TestCase):
 
     def test_resource_boundaries(self):
         for path, source in [
+            ("common/usecase.py", "from app.bindings.access import users"),
+            ("common/usecase.py", "from app.common.providers.mail import mail_transport"),
+            ("common/providers/mail.py", "from app.modules.notification.module import NotificationModuleImpl"),
             ("infrastructure/database/session.py", "from app.models.user import User"),
-            ("infrastructure/redis/client.py", "from app.common.database import get_db"),
-            ("routers/v1/example.py", "from app.common.database import get_db"),
+            ("infrastructure/redis/client.py", "from app.common.providers.database import get_db"),
+            ("routers/v1/example.py", "from app.common.providers.database import get_db"),
             ("routers/v1/example.py", "from app.infrastructure.database.session import Database"),
+            ("routers/v1/admin.py", "from app.infrastructure.object_storage.base import ObjectStorage"),
         ]:
             with self.subTest(path=path, source=source), TemporaryDirectory() as directory:
                 root = Path(directory)

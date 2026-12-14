@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from prometheus_client import CollectorRegistry
 from prometheus_fastapi_instrumentator import Instrumentator
 
-from app.common.config.runtime import telemetry_config
+from app.config.runtime import telemetry_config
 
 METRICS_PATH = "/metrics"
 

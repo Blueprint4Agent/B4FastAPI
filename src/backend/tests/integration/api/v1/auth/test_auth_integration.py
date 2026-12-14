@@ -5,8 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-import app.common.database as database
-from app.common.config.runtime import mail_config
+import app.common.providers.database as database
+from app.config.runtime import mail_config
 from app.models.user import User
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.payload_data import (

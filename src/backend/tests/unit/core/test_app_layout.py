@@ -8,8 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.common.config.application import ApplicationConfig
-from app.common.config.runtime import application_config
+from app.config.application import ApplicationConfig
+from app.config.runtime import application_config
 from app.main import create_app
 
 
@@ -38,7 +38,7 @@ def test_layout_reads_and_validates_process_environment(layout):
         [
             sys.executable,
             "-c",
-            "from app.common.config.runtime import application_config; print(application_config.APP_LAYOUT)",
+            "from app.config.runtime import application_config; print(application_config.APP_LAYOUT)",
         ],
         env={**os.environ, "APP_LAYOUT": layout},
         capture_output=True,

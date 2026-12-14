@@ -3,7 +3,9 @@
 import hashlib
 import hmac
 
-from app.common.config.runtime import (
+from app.common.providers.database import transactions
+from app.common.providers.redis import get_redis_client
+from app.config.runtime import (
     application_config,
     attempts_config,
     billing_config,
@@ -11,8 +13,6 @@ from app.common.config.runtime import (
     oauth_config,
     session_config,
 )
-from app.common.database import transactions
-from app.common.redis import get_redis_client
 from app.modules.api_key.domain.key_hasher import APIKeyHasher
 from app.modules.api_key.infrastructure.key_generator import SecureAPIKeyGenerator
 from app.modules.api_key.infrastructure.key_hasher import HMACAPIKeyHasher

@@ -18,7 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload
 
-from app.common.database import get_db
+from app.common.providers.database import get_db
 from app.core.error import AuthErrorCode, AuthException
 from app.infrastructure.database.base import Base
 from app.usecases.contracts.account import KeyboardShortcuts, UserResponse, UserRole

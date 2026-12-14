@@ -37,3 +37,7 @@ def encode_sse_event(event: RealtimeEvent, *, retry_millis: int | None = None) -
     lines.append(f"event: {event.type}")
     lines.append(f"data: {event.model_dump_json()}")
     return "\n".join(lines) + "\n\n"
+
+
+def user_channel(user_id: int) -> str:
+    return f"realtime:user:{user_id}"

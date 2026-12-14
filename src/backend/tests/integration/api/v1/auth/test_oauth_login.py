@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.common.config.runtime import oauth_config, redis_config
-from app.common.database import get_db
+from app.common.providers.database import get_db
+from app.config.runtime import oauth_config, redis_config
 from app.models.inbox import InboxNotification
 from app.models.user import AuthIdentity, User
 from app.modules.inbox.infrastructure.repository import SqlInboxRepository
@@ -30,7 +30,7 @@ def oauth(monkeypatch):
         monkeypatch.setattr(oauth_config, f"OAUTH_{provider}_CLIENT_SECRET", "secret")
     http, welcome = Mock(), AsyncMock()
     monkeypatch.setattr("app.modules.oauth.infrastructure.provider.urlopen", http)
-    monkeypatch.setattr("app.common.notifications.mail_queue.enqueue_welcome", welcome)
+    monkeypatch.setattr("app.bindings.notifications.mail_queue.enqueue_welcome", welcome)
     return http, welcome
 
 

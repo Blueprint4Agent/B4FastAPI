@@ -6,7 +6,7 @@ from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import Resource
 
-from app.common.config.runtime import application_config, telemetry_config
+from app.config.runtime import application_config, telemetry_config
 from app.core.observability.logging import RequestContextFilter
 
 _LOG_HANDLER: LoggingHandler | None = None

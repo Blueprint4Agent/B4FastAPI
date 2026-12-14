@@ -3,7 +3,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import RedirectResponse
 
-from app.common.web import client_ip
+from app.bindings.web import client_ip
 from app.core.observability.logging import get_logger
 from app.routers.account_http import REFRESH_COOKIE_HEADERS, email_language
 from app.routers.error_contracts import AccountRoute, errors_from

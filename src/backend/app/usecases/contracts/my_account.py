@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.common.profile_location import LOCATION_CODES
 from app.modules.credential.domain.policy import CredentialPolicy
+from app.usecases.contracts.profile_location import LOCATION_CODES
 
 from .account import EMAIL_PATTERN, KeyboardShortcuts
 

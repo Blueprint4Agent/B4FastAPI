@@ -1,8 +1,8 @@
 from urllib.parse import urljoin
 
-from app.common.access import access_policy
-from app.common.config.runtime import application_config, oauth_config
-from app.common.redis import get_redis_client
+from app.bindings.access import access_policy
+from app.common.providers.redis import get_redis_client
+from app.config.runtime import application_config, oauth_config
 from app.modules.oauth.domain.policy import OAuthPolicy
 from app.modules.oauth.domain.provider import OAuthProviderClient
 from app.modules.oauth.infrastructure.provider import HttpOAuthProvider

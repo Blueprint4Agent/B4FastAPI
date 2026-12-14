@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from app.common.access import access_policy
+from app.bindings.access import access_policy
 from app.core.observability.logging import get_logger
 from app.models.billing import BillingCustomers
 from app.services.billing import BillingService

@@ -3,7 +3,7 @@ import sqlite3
 import pytest
 
 from alembic import command
-from app.common.config.runtime import database_config
+from app.config.runtime import database_config
 from app.infrastructure.database.migrations import _build_alembic_config
 
 
