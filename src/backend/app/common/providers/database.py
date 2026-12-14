@@ -4,7 +4,7 @@ from contextlib import AbstractAsyncContextManager
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.common.config.runtime import database_config
+from app.config.runtime import database_config
 from app.core.observability.tracing import instrument_sqlalchemy_engine
 from app.infrastructure.database.config import DatabaseConfig
 from app.infrastructure.database.session import Database

@@ -1,9 +1,11 @@
 """Session adapters shared by authentication and session management."""
 
+from collections.abc import Awaitable
 from datetime import timedelta
 
-from app.common.config.runtime import application_config, session_config
-from app.common.redis import get_redis_client
+from app.common.providers.redis import get_redis_client
+from app.config.runtime import application_config, session_config
+from app.core.observability.logging import get_logger
 from app.modules.session.domain.token import TokenProvider
 from app.modules.session.infrastructure.repository import RedisSessionRepository
 from app.modules.session.infrastructure.token_provider import JwtTokenProvider
@@ -29,3 +31,14 @@ def cookie_lifetime() -> int:
 
 
 session = SessionModuleImpl(sessions, tokens)
+
+
+logger = get_logger("app.session.cleanup")
+
+
+async def cleanup_deleted_tokens(operation: Awaitable[object], user_id: int) -> None:
+    # Deleted principals cannot authenticate even if Redis entries survive until expiry.
+    try:
+        await operation
+    except Exception:
+        logger.exception("Deleted account token cleanup failed (user_id=%s).", user_id)

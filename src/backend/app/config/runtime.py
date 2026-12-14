@@ -2,7 +2,7 @@
 
 from dotenv import load_dotenv
 
-from app.common.config.application import ApplicationConfig
+from app.config.application import ApplicationConfig
 from app.infrastructure.celery.config import CeleryConfig
 from app.infrastructure.database.config import DatabaseSettings
 from app.infrastructure.mail.config import MailConfig

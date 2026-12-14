@@ -11,8 +11,8 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
-from app.common.config.runtime import billing_config, mail_config
-from app.common.database import get_db
+from app.common.providers.database import get_db
+from app.config.runtime import billing_config, mail_config
 from app.core.error.billing_exception import BillingException
 from app.models.notification import Notification, Notifications
 from app.services import notifications

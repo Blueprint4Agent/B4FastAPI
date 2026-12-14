@@ -4,7 +4,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.common.config.runtime import (
+from app.config.runtime import (
     application_config,
     billing_config,
     oauth_config,

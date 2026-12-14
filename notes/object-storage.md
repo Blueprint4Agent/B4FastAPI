@@ -90,7 +90,7 @@ in development for local emulators. TLS verification remains enabled.
 
 ## Contract and ownership
 
-`core/object_storage/base.py` defines `ObjectStorage`, immutable `ObjectMetadata`
+`infrastructure/object_storage/base.py` defines `ObjectStorage`, immutable `ObjectMetadata`
 (key, byte size, content type), `StoredObject`, and sanitized `StorageError` codes.
 Domain service construction can receive `Depends(get_object_storage)`; non-HTTP
 workers can use `await create_object_storage(storage_config)` with `try/finally close()`.

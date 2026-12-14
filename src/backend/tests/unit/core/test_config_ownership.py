@@ -1,7 +1,7 @@
 """Configuration inputs are isolated before entering application code."""
 
-from app.common.access import access_policy, login_attempt_policy
-from app.common.config.runtime import attempts_config
+from app.bindings.access import access_policy, login_attempt_policy
+from app.config.runtime import attempts_config
 from app.infrastructure.database.config import DatabaseSettings
 from app.infrastructure.redis.config import RedisSettings
 from app.modules.session.infrastructure.config import SessionConfig

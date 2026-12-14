@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import stripe
 
-from app.common.config.runtime import billing_config
+from app.config.runtime import billing_config
 from app.models.billing import BillingCustomers, BillingSetupForm
 from app.services.billing import BillingService
 from tests.fixtures.billing_data import SETUP_REQUEST

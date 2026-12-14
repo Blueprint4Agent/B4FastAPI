@@ -8,7 +8,7 @@ import pytest
 import stripe
 from fastapi.testclient import TestClient
 
-from app.common.config.runtime import application_config, billing_config, oauth_config
+from app.config.runtime import application_config, billing_config, oauth_config
 from app.services.billing import BillingService
 
 

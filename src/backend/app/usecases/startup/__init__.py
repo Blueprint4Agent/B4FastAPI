@@ -1,8 +1,8 @@
-from app.common.access import access_policy, accounts, bootstrap_profile
-from app.common.notifications import welcome_message
-from app.common.oauth import provider_names
-from app.common.session import tokens
-from app.common.web import public_paths
+from app.bindings.access import access_policy, accounts, bootstrap_profile
+from app.bindings.notifications import welcome_message
+from app.bindings.oauth import provider_names
+from app.bindings.session import tokens
+from app.bindings.web import public_paths
 
 
 async def initialize() -> dict:

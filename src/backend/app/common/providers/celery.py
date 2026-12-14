@@ -1,4 +1,4 @@
-from app.common.config.runtime import celery_config
+from app.config.runtime import celery_config
 from app.core.celery.context import ContextTask
 from app.core.observability.request_context import get_trace_id
 from app.infrastructure.celery.client import CeleryPublisher, create_client

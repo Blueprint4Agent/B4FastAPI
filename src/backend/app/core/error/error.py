@@ -141,13 +141,6 @@ def build_error_responses_from_codes(
     )
 
 
-def select_error_responses(
-    response_models: Mapping[int, dict[str, Any]],
-    *status_codes: int,
-) -> dict[int, dict[str, Any]]:
-    return {status_code: response_models[status_code] for status_code in status_codes}
-
-
 def service_exception_to_http(exc: ServiceException) -> HTTPException:
     payload: dict[str, str | dict] = {
         "error": exc.code.error,

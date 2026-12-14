@@ -8,7 +8,7 @@ import pytest
 from celery.exceptions import Retry
 from redis.exceptions import ConnectionError as RedisConnectionError
 
-from app.common.config.runtime import celery_config, mail_config
+from app.config.runtime import celery_config, mail_config
 from app.core.celery import mail
 from app.infrastructure.redis.hash_writer import RedisHashWriter
 from app.modules.notification.domain.mail import MailOptions

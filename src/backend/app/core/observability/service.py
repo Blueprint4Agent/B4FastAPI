@@ -11,8 +11,8 @@ from typing import Any, ParamSpec, TypeVar
 from opentelemetry import trace
 from opentelemetry.trace import StatusCode
 
-from app.common.config.runtime import telemetry_config
 from app.common.exceptions import DomainError
+from app.config.runtime import telemetry_config
 from app.core.error.error import ServiceException
 from app.core.observability.logging import get_logger
 

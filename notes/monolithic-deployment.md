@@ -54,6 +54,7 @@ Review `docker/.env` on the server before deployment:
 - Set `APP_IMAGE` to the release tag you intend to build or deploy. Prefer explicit
   version tags or a registry digest for prebuilt releases, and retain the previous
   image reference for recovery.
+  Preflight uses the settings package shipped in the selected image, including the previous package layout.
 - The default uses local PostgreSQL and Redis. For existing external services set
   their actual connection values; generated passwords do not modify those services.
 - Email/OAuth/Stripe remain disabled until you configure and verify their provider

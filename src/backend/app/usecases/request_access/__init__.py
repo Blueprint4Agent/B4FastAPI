@@ -1,6 +1,6 @@
-from app.common.access import access_policy, authorization, credentials, identities, keys, users
-from app.common.database import transactions
-from app.common.session import session
+from app.bindings.access import access_policy, authorization, credentials, identities, keys, users
+from app.bindings.session import session
+from app.common.providers.database import transactions
 from app.common.usecase import errors
 from app.usecases.contracts.account import UserResponse
 

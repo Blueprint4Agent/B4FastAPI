@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from app.common.database import get_db
+from app.common.providers.database import get_db
 from app.models.user import User
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
@@ -14,7 +14,7 @@ pytestmark = pytest.mark.primary_data
 
 def test_private_inquiry_lifecycle_and_notifications(integration_client, monkeypatch):
     client = integration_client
-    monkeypatch.setattr("app.services.inbox.RealtimeService.publish_user_notification", AsyncMock())
+    monkeypatch.setattr("app.services.inbox.publish_user_notification", AsyncMock())
     headers = []
     for email in [
         "support-owner@example.com",

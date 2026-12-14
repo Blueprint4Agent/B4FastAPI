@@ -21,8 +21,8 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.common.database import get_db
 from app.common.pagination import PageResponse
+from app.common.providers.database import get_db
 from app.core.error.inquiry_exception import InquiryErrorCode, InquiryException
 from app.infrastructure.database.base import Base
 from app.models.inbox import add_inbox_notification

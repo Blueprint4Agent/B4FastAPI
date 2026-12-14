@@ -1,10 +1,20 @@
 import hashlib
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from urllib.parse import urlsplit
 
-from app.common.config.runtime import storage_config
-from app.core.object_storage import ObjectStorage
+from fastapi import FastAPI
+
+from app.config.runtime import storage_config
+from app.core.observability.logging import get_logger
+from app.core.observability.startup_display import shutdown_step, startup_step
+from app.infrastructure.object_storage.base import ObjectStorage, StorageError
+from app.infrastructure.object_storage.client import create_object_storage
+from app.infrastructure.object_storage.config import StorageConfig
+
+logger = get_logger(__name__)
 
 
 def storage_identity() -> str:
@@ -45,3 +55,32 @@ def storage_connection() -> tuple[str, str | None, int | None]:
 
 # Each ASGI app owns its storage client. Concurrent apps must not share a global client.
 request_storage: ContextVar[ObjectStorage | None] = ContextVar("request_storage", default=None)
+
+
+@asynccontextmanager
+async def object_storage_lifespan(app: FastAPI, settings: StorageConfig) -> AsyncIterator[None]:
+    storage: ObjectStorage | None = None
+    provider = settings.OBJECT_STORAGE_PROVIDER
+    try:
+        logger.info("Object storage startup check started (provider=%s).", provider)
+        try:
+            with startup_step("storage"):
+                storage = await create_object_storage(settings)
+                await storage.check_connection()
+        except (StorageError, ValueError) as exc:
+            code = exc.code.value if isinstance(exc, StorageError) else "invalid_configuration"
+            logger.error(
+                "Object storage startup check failed (provider=%s, code=%s).", provider, code
+            )
+            raise
+        logger.info("Object storage startup check succeeded (provider=%s).", provider)
+        app.state.object_storage = storage
+        yield
+    finally:
+        if storage is not None:
+            try:
+                with shutdown_step("storage"):
+                    await storage.close()
+            finally:
+                if getattr(app.state, "object_storage", None) is storage:
+                    del app.state.object_storage

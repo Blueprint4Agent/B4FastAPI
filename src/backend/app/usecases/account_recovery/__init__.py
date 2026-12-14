@@ -1,7 +1,7 @@
-from app.common.access import access_policy, credentials, identities, users, users_for_change
-from app.common.database import transactions
-from app.common.notifications import notifications, verification
-from app.common.session import session
+from app.bindings.access import access_policy, credentials, identities, users, users_for_change
+from app.bindings.notifications import notifications, verification
+from app.bindings.session import session
+from app.common.providers.database import transactions
 from app.common.usecase import errors
 
 from .request_password_reset import Input as RequestInput, RequestPasswordReset

@@ -3,7 +3,7 @@ from fastapi.responses import StreamingResponse
 
 from app.core.error.response_contracts import current_user_error_responses
 from app.deps import get_current_user
-from app.services.realtime import RealtimeService
+from app.usecases import events
 from app.usecases.contracts.account import UserResponse
 
 router = APIRouter()
@@ -29,13 +29,12 @@ router = APIRouter()
 async def stream_events(
     request: Request,
     current_user: UserResponse = Depends(get_current_user),
-    service: RealtimeService = Depends(RealtimeService),
     last_event_id: str | None = Header(
         default=None, description="Accepted for diagnostics only; events are not replayed."
     ),
 ) -> StreamingResponse:
-    stream = service.stream_user_events(
-        request=request,
+    stream = events.stream_events(
+        is_disconnected=request.is_disconnected,
         current_user=current_user,
         last_event_id=last_event_id,
     )

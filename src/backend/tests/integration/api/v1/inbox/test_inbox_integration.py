@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import delete, select
 
-from app.common.config.runtime import billing_config, mail_config
-from app.common.database import get_db
+from app.common.providers.database import get_db
+from app.config.runtime import billing_config, mail_config
 from app.models.inbox import InboxNotification, add_inbox_notification
 from app.models.user import User
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
@@ -33,7 +33,7 @@ def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, 
                 )
             )
         else:
-            from app.common.notifications import welcome_message
+            from app.bindings.notifications import welcome_message
 
             user = await repository.create_oauth_user(
                 welcome_title=welcome_message().title,
@@ -85,7 +85,7 @@ def test_inbox_ownership_read_idempotency_and_high_water(integration_client, mon
     owner = asyncio.run(seed())
     # Given: a committed record for each owner and best-effort realtime publication.
     publish = AsyncMock()
-    monkeypatch.setattr("app.services.inbox.RealtimeService.publish_user_notification", publish)
+    monkeypatch.setattr("app.services.inbox.publish_user_notification", publish)
     first = client.get("/api/v1/inbox", headers=headers[0])
     assert first.headers["cache-control"] == "no-store"
     data = first.json()
@@ -179,7 +179,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         "app.services.billing_notifications.BillingService.sync_subscription", AsyncMock()
     )
     publish = AsyncMock()
-    monkeypatch.setattr("app.services.inbox.RealtimeService.publish_user_notification", publish)
+    monkeypatch.setattr("app.services.inbox.publish_user_notification", publish)
 
     async def scenario():
         user = await Users.get_auth_user_by_email(email)
@@ -229,7 +229,7 @@ def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
     from app.models.user import Users
 
     client = integration_client
-    monkeypatch.setattr("app.services.inbox.RealtimeService.publish_user_notification", AsyncMock())
+    monkeypatch.setattr("app.services.inbox.publish_user_notification", AsyncMock())
     headers = []
     for email in ["delete-owner@example.com", "delete-other@example.com"]:
         client.post("/api/v1/auth/signup", json=build_signup_payload(email=email))

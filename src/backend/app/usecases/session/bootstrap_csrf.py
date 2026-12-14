@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 
-from app.common.access import access_policy
-from app.common.session import session
+from app.bindings.access import access_policy
+from app.bindings.session import session
 from app.common.usecase import BaseInput, errors
 from app.usecases.contracts.session import CsrfTokenResponse
 

@@ -254,7 +254,12 @@ class Deployment:
         # Validate with the shipped configuration, without host uv or exposing errors' input values.
         code = """import sys
 try:
- from app.common.config.runtime import mail_config, oauth_config
+ from importlib.util import find_spec
+ # Recovery may select a prebuilt image from before the configuration move.
+ if find_spec("app.config") is None:
+  from app.common.config.runtime import mail_config, oauth_config
+ else:
+  from app.config.runtime import mail_config, oauth_config
  errors = mail_config.get_smtp_validation_errors() + oauth_config.get_oauth_validation_errors()
  if errors:
   print("Enabled email/OAuth settings are incomplete; review the deployment environment.", file=sys.stderr)

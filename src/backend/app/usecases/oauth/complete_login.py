@@ -1,10 +1,10 @@
 from dataclasses import dataclass, field
 
-from app.common.access import identities, users
-from app.common.database import transactions
-from app.common.notifications import inbox, notifications
-from app.common.oauth import callback_destination, oauth, require_provider
-from app.common.session import session
+from app.bindings.access import identities, users
+from app.bindings.notifications import inbox, notifications
+from app.bindings.oauth import callback_destination, oauth, require_provider
+from app.bindings.session import session
+from app.common.providers.database import transactions
 from app.common.transaction import transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.identity.interface import IdentityModule

@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from sqlalchemy import text
 
-from app.common import database
-from app.common.config.runtime import database_config
+from app.common.providers import database
+from app.config.runtime import database_config
 from app.infrastructure.database.config import DatabaseConfig
 from app.infrastructure.database.exceptions import DatabaseConfigurationError
 from app.infrastructure.redis import client as redis_adapter

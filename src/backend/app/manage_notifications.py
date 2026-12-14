@@ -8,8 +8,8 @@ import re
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.common.config.runtime import mail_config
-from app.common.database import dispose_db
+from app.common.providers.database import dispose_db
+from app.config.runtime import mail_config
 from app.core.observability.logging import get_logger
 from app.models.notification import Notifications
 

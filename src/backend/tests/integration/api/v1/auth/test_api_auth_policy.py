@@ -5,7 +5,6 @@ import asyncio
 import pytest
 
 from app.models.user import Users
-from app.services.realtime import RealtimeService
 from app.usecases.contracts.account import UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
@@ -80,20 +79,16 @@ def test_admin_routes_accept_keys_but_enforce_owner_role(integration_client, cre
 
 
 def test_general_routes_accept_api_key_and_mixed_invalid_bearer_is_rejected(
-    integration_client, credentials
+    integration_client, credentials, monkeypatch
 ):
     """Scenario: a key supports profile, key management, events and logout but cannot bypass bad bearer."""
     # Given: a real key; only the infinite SSE source is replaced with a finite stream.
     _, key, _ = credentials
 
-    class FiniteEvents:
-        def stream_user_events(self, **kwargs):
-            async def stream():
-                yield "event: connected\ndata: {}\n\n"
+    async def finite_stream(**kwargs):
+        yield "event: connected\ndata: {}\n\n"
 
-            return stream()
-
-    integration_client.app.dependency_overrides[RealtimeService] = FiniteEvents
+    monkeypatch.setattr("app.usecases.events.stream_user_events", finite_stream)
     # When/Then: the ordinary operations accept API-key authentication.
     client = integration_client
     assert client.get("/api/v1/auth/me", headers=key).status_code == 200

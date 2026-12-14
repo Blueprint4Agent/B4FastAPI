@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.common.session import session
+from app.bindings.session import session
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.session.interface import SessionModule
 

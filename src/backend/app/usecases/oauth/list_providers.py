@@ -1,4 +1,4 @@
-from app.common.oauth import enabled_providers
+from app.bindings.oauth import enabled_providers
 from app.common.usecase import errors
 from app.usecases.contracts.oauth import (
     OAuthProvider,

@@ -11,7 +11,7 @@ Current locale example (`ko`): `docs/ko/backend/README.md`, `docs/ko/backend/BAC
 - Layering pattern: `Router -> Service -> Repository -> DB`
 - Relational sessions, CRUD, commits/rollbacks and SQLAlchemy error interpretation belong to repositories; services orchestrate repository results. Redis is outside this boundary.
 - Interface review distinguishes business boundary violations from enum/status/policy consistency. Account routers parse HTTP and call public use cases; other services must not use private implementation.
-- Define settings in the owning infrastructure config and bind them in `app/common/config/runtime.py`.
+- Define settings in the owning infrastructure config and bind them in `app/config/runtime.py`.
 - If schema/models change, Alembic migration updates are required
 - RBAC is enforced via dependencies in `app/deps.py` (for example admin-only guards)
 - In `LOGIN_ENABLED=false` bootstrap mode, bootstrap user is provisioned/promoted as `admin`

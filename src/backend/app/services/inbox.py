@@ -3,8 +3,8 @@ from __future__ import annotations
 from app.core.error.inbox_exception import InboxErrorCode, InboxException
 from app.core.observability.service import observe_service
 from app.core.realtime.domain_events.inbox import InboxRealtimeEventType
+from app.core.realtime.publisher import publish_user_notification
 from app.models.inbox import INBOX, InboxItem, InboxPage, InboxSummary
-from app.services.realtime import RealtimeService
 
 
 class InboxService:
@@ -39,6 +39,4 @@ class InboxService:
         return await INBOX.summary(user_id)
 
     async def changed(self, user_id: int) -> None:
-        await RealtimeService().publish_user_notification(
-            user_id=user_id, event_type=InboxRealtimeEventType.CHANGED
-        )
+        await publish_user_notification(user_id=user_id, event_type=InboxRealtimeEventType.CHANGED)

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 import stripe
 
-from app.common.config.runtime import billing_config
+from app.config.runtime import billing_config
 from app.core.error.billing_exception import BillingException
 from app.models.billing import BillingCustomers, BillingSetupForm
 from app.services.billing import BillingService

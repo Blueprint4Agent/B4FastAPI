@@ -5,10 +5,9 @@ from uuid import uuid4
 
 from starlette.concurrency import run_in_threadpool
 
-from app.common.storage import storage_identity
 from app.core.error import AuthErrorCode, AuthException
-from app.core.object_storage import ObjectStorage, StorageError, StorageErrorCode
 from app.core.observability.logging import get_logger
+from app.infrastructure.object_storage.base import ObjectStorage, StorageError, StorageErrorCode
 from app.models.profile_photo import PhotoPersistenceError, ProfilePhotos
 
 from .image import normalize_image
@@ -19,13 +18,14 @@ MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 
 
 class StoredProfilePhotos:
-    def __init__(self, storage: ObjectStorage):
+    def __init__(self, storage: ObjectStorage, storage_id: str):
+        self._storage_id = storage_id
         self.storage = storage
 
     async def cleanup(self, reference: dict | None) -> None:
         if not reference:
             return
-        if reference.get("storage") != storage_identity():
+        if reference.get("storage") != self._storage_id:
             logger.warning(
                 "Profile photo cleanup requires original storage (key=%s).", reference.get("key")
             )
@@ -67,7 +67,7 @@ class StoredProfilePhotos:
         version = uuid4().hex
         reference = {
             "key": f"profile-photos/{user_id}/{version}.webp",
-            "storage": storage_identity(),
+            "storage": self._storage_id,
         }
         try:
             await self.storage.put(reference["key"], encoded, "image/webp")
@@ -101,7 +101,7 @@ class StoredProfilePhotos:
         current = await ProfilePhotos.get(user_id)
         if not current.reference or (version and current.url != f"{PHOTO_PATH}?version={version}"):
             raise AuthException(code=AuthErrorCode.PROFILE_PHOTO_NOT_FOUND)
-        if current.reference.get("storage") != storage_identity():
+        if current.reference.get("storage") != self._storage_id:
             raise AuthException(code=AuthErrorCode.PROFILE_PHOTO_UNAVAILABLE)
         try:
             return (await self.storage.get(current.reference["key"])).data

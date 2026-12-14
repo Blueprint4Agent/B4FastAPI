@@ -7,7 +7,7 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
-from app.common.config.runtime import database_config
+from app.config.runtime import database_config
 from app.infrastructure.database.base import Base
 
 # Ensure models are imported so Base.metadata includes every mapped table.

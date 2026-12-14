@@ -6,8 +6,8 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from app.common.database import get_session_factory
-from app.common.redis import redis_manager
+from app.common.providers.database import get_session_factory
+from app.common.providers.redis import redis_manager
 
 
 class HealthCheckResult(BaseModel):

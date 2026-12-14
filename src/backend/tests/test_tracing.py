@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from app.common.config.runtime import telemetry_config
+from app.config.runtime import telemetry_config
 from app.core.observability import tracing
 
 

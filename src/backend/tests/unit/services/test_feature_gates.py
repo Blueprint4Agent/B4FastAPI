@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from app.common.config.runtime import application_config, billing_config, mail_config, oauth_config
-from app.common.database import transactions
 from app.common.exceptions import DomainError
+from app.common.providers.database import transactions
+from app.config.runtime import application_config, billing_config, mail_config, oauth_config
 from app.core.error.billing_exception import BillingException
 from app.main import create_app
 from app.services.billing import BillingService
@@ -32,7 +32,7 @@ def test_login_disabled_blocks_entry_operations(monkeypatch, operation):
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     forbidden = AsyncMock(side_effect=AssertionError("Disabled operation reached I/O"))
     monkeypatch.setattr(transactions, "execute", forbidden)
-    from app.common.redis import redis_manager
+    from app.common.providers.redis import redis_manager
 
     monkeypatch.setattr(redis_manager, "get_client", forbidden)
     operations = {

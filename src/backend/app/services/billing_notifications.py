@@ -2,8 +2,8 @@
 
 import stripe
 
-from app.common.access import access_policy
-from app.common.billing import payments
+from app.bindings.access import access_policy
+from app.bindings.billing import payments
 from app.core.error.billing_exception import BillingErrorCode, BillingException
 from app.models.billing import BillingCustomers
 from app.models.inbox import INBOX

@@ -4,18 +4,18 @@ from datetime import UTC, datetime
 from time import monotonic
 from typing import TypeVar, cast
 
-from app.common.access import access_policy, demo_user_token
-from app.common.database import get_engine
-from app.common.mail import mail_transport
-from app.common.oauth import provider_names
-from app.common.redis import cache_connection
-from app.common.storage import storage_connection
+from app.bindings.access import access_policy, demo_user_token
+from app.bindings.oauth import provider_names
+from app.common.providers.database import get_engine
+from app.common.providers.mail import mail_transport
+from app.common.providers.redis import cache_connection
+from app.common.providers.storage import storage_connection
 from app.core.error.admin_exception import AdminErrorCode, AdminException
-from app.core.object_storage import ObjectStorage
 from app.core.observability.health import check_dependencies
 from app.core.observability.integration_health import INTEGRATION_HEALTH
 from app.core.observability.service import observe_service
 from app.core.observability.startup_checks import STARTUP_CHECKS, StartupCheck
+from app.infrastructure.object_storage.base import ObjectStorage
 from app.models.admin import (
     AdminConnection,
     AdminEnvironment,

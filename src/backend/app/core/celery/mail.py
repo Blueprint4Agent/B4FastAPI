@@ -7,9 +7,9 @@ from celery import Task
 from celery.signals import worker_init
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError, model_validator
 
-from app.common.config.runtime import celery_config
-from app.common.mail import mail_transport
-from app.common.notifications import mail_delivery, mail_failure_archive, mail_options
+from app.bindings.notifications import mail_delivery, mail_failure_archive, mail_options
+from app.common.providers.mail import mail_transport
+from app.config.runtime import celery_config
 from app.core.celery.app import celery_app
 from app.core.observability.logging import get_logger
 from app.core.observability.task_context import get_task_context

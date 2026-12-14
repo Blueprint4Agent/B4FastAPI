@@ -3,8 +3,8 @@
 import hashlib
 import json
 
-from app.common.access import access_policy
-from app.common.notifications import cipher, mail_delivery, mail_queue, notification_row
+from app.bindings.access import access_policy
+from app.bindings.notifications import cipher, mail_delivery, mail_queue, notification_row
 from app.core.observability.logging import get_logger
 from app.models.notification import MAX_DELIVERY_ATTEMPTS, Notifications
 from app.modules.notification.infrastructure.repository import (

@@ -301,3 +301,36 @@ def test_prefix_smoke_fetches_stripped_upstream_asset(monkeypatch, asset_path):
     monkeypatch.setattr(deployment, "urlopen", fetch)
     instance.probe("http://127.0.0.1:8001")
     assert requests[-1] == "http://127.0.0.1:8001/assets/app.js"
+
+
+@pytest.mark.parametrize("layout", ["config", "common/config", "broken"])
+def test_image_preflight_uses_shipped_settings(tmp_path, layout):
+    """Scenario: recovery works with older images without hiding broken current settings."""
+    import sys
+    from unittest.mock import Mock
+
+    # Given: a simulated image with either layout, or a broken new package alongside a valid old one.
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "__init__.py").touch()
+    settings = app / ("common/config" if layout == "broken" else layout)
+    settings.mkdir(parents=True)
+    (settings / "__init__.py").touch()
+    (settings / "runtime.py").write_text(
+        "from types import SimpleNamespace\n"
+        "mail_config = SimpleNamespace(get_smtp_validation_errors=lambda: [])\n"
+        "oauth_config = SimpleNamespace(get_oauth_validation_errors=lambda: [])\n"
+    )
+    if layout == "broken":
+        (app / "config").mkdir()
+        (app / "config/__init__.py").touch()
+        (app / "config/runtime.py").write_text("import missing_image_dependency\n")
+    # When: execute the exact image preflight in an isolated interpreter.
+    runner = Mock()
+    deployment.Deployment.validate_image(runner)
+    code = runner.compose.call_args.args[-1]
+    result = subprocess.run(
+        [sys.executable, "-E", "-S", "-c", code], cwd=tmp_path, capture_output=True, text=True
+    )
+    # Then: a broken current package fails closed even when legacy settings exist.
+    assert result.returncode == (1 if layout == "broken" else 0), result.stderr

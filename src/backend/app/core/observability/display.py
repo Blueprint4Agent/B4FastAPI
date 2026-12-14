@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from app.common.config.runtime import (
+from app.config.runtime import (
     application_config,
     billing_config,
     database_config,

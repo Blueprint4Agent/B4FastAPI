@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select, update
 
-from app.common.config.runtime import mail_config
-from app.common.database import get_db
+from app.common.providers.database import get_db
+from app.config.runtime import mail_config
 from app.manage_notifications import retry_notification
 from app.models.notification import Notification, Notifications
 from app.services import notifications

@@ -1,5 +1,5 @@
-from app.common.config.runtime import billing_config
-from app.common.database import transactions
+from app.common.providers.database import transactions
+from app.config.runtime import billing_config
 from app.modules.billing.infrastructure.provider import StripeProvider
 from app.modules.billing.infrastructure.repository import SqlBillingRepository
 from app.modules.billing.interface import PaymentProvider

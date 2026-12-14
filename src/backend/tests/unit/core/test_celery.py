@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from celery.contrib.testing.worker import start_worker
 
-from app.common.celery import create_celery_app, task_publisher
+from app.common.providers.celery import create_celery_app, task_publisher
 from app.core.observability.request_context import reset_request_context, set_request_context
 from app.core.observability.task_context import get_task_context
 from app.infrastructure.celery.config import CeleryConfig
@@ -54,7 +54,7 @@ def test_publish_runs_off_event_loop_and_propagates_trace(monkeypatch) -> None:
     def send_task(name, **kwargs):
         calls.append((name, kwargs, threading.get_ident()))
 
-    monkeypatch.setattr("app.common.celery.celery_app.send_task", send_task)
+    monkeypatch.setattr("app.common.providers.celery.celery_app.send_task", send_task)
     tokens = set_request_context(request_id="request", trace_id="origin-trace")
     try:
         # When: publishing from async code.
@@ -74,7 +74,7 @@ def test_publish_failure_is_not_reported_as_success(monkeypatch) -> None:
     """Scenario: broker failure propagates to the calling service."""
     # Given: an unavailable broker.
     monkeypatch.setattr(
-        "app.common.celery.celery_app.send_task",
+        "app.common.providers.celery.celery_app.send_task",
         Mock(side_effect=ConnectionError("broker unavailable")),
     )
     # When: publishing a task.

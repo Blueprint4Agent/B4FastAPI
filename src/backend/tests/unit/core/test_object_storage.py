@@ -10,17 +10,17 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.core.object_storage import (
+from app.common.providers.storage import object_storage_lifespan
+from app.deps import get_object_storage
+from app.infrastructure.object_storage.base import (
     ObjectStorage,
     StorageError,
     StorageErrorCode,
-    create_object_storage,
-    object_storage_lifespan,
 )
-from app.core.object_storage.local import LocalObjectStorage
-from app.core.object_storage.s3 import S3ObjectStorage, create_s3_client
-from app.deps import get_object_storage
+from app.infrastructure.object_storage.client import create_object_storage
 from app.infrastructure.object_storage.config import StorageConfig
+from app.infrastructure.object_storage.local import LocalObjectStorage
+from app.infrastructure.object_storage.s3 import S3ObjectStorage, create_s3_client
 
 
 def settings(**overrides):
@@ -138,7 +138,7 @@ def test_local_concurrent_writes_and_failed_replace_preserve_complete_object(tmp
         }
         with monkeypatch.context() as patch:
             patch.setattr(
-                "app.core.object_storage.local.os.replace",
+                "app.infrastructure.object_storage.local.os.replace",
                 Mock(side_effect=OSError("private path")),
             )
             with pytest.raises(StorageError) as error:
@@ -405,7 +405,7 @@ def test_failed_startup_probe_closes_client_and_aborts(monkeypatch, caplog):
         from unittest.mock import AsyncMock
 
         monkeypatch.setattr(
-            "app.core.object_storage.create_object_storage", AsyncMock(return_value=storage)
+            "app.common.providers.storage.create_object_storage", AsyncMock(return_value=storage)
         )
         app = FastAPI()
         with Stubber(client) as stub:

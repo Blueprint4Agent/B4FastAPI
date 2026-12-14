@@ -66,10 +66,10 @@ class BackendSelectionTests(unittest.TestCase):
         )
 
     def response_router_fixture(self):
-        self.write("app/common/database.py", "def get_db(): pass\n")
+        self.write("app/common/providers/database.py", "def get_db(): pass\n")
         self.write(
             "app/models/user.py",
-            "from app.common.database import get_db\nclass UserResponse: pass\n",
+            "from app.common.providers.database import get_db\nclass UserResponse: pass\n",
         )
         router = (
             "from fastapi.responses import StreamingResponse as Stream\n"
@@ -98,7 +98,7 @@ class BackendSelectionTests(unittest.TestCase):
         # Service data access is not hidden by a simultaneous header edit.
         self.write(
             "app/services/catalog.py",
-            "from app.common.database import get_db\ndef result(): return get_db()\n",
+            "from app.common.providers.database import get_db\ndef result(): return get_db()\n",
         )
         self.assertIsNone(self.impact())
         self.write(
@@ -125,7 +125,7 @@ class BackendSelectionTests(unittest.TestCase):
         self.assertIsNone(self.impact())
         self.write(
             "app/models/user.py",
-            "from app.common.database import get_db\nclass UserResponse: pass\n",
+            "from app.common.providers.database import get_db\nclass UserResponse: pass\n",
         )
         self.write("app/routers/v1/catalog.py", old)
         self.write("app/routers/v1/auth.py", old)
@@ -262,13 +262,13 @@ class BackendSelectionTests(unittest.TestCase):
 
     def test_persistence_requires_owned_integration_and_models_stay_broad(self):
         self.write(
-            "app/services/catalog.py", "from app.common.database import get_db\n"
+            "app/services/catalog.py", "from app.common.providers.database import get_db\n"
         )
-        self.write("app/common/database.py", "def get_db(): pass\n")
+        self.write("app/common/providers/database.py", "def get_db(): pass\n")
         self.commit()
         self.write(
             "app/services/catalog.py",
-            "from app.common.database import get_db\ndef changed(): pass\n",
+            "from app.common.providers.database import get_db\ndef changed(): pass\n",
         )
         self.assertIsNone(self.impact())
         self.write(
@@ -287,7 +287,7 @@ class BackendSelectionTests(unittest.TestCase):
     def test_shared_auth_migrations_fixtures_dynamic_and_missing_coverage_broaden(self):
         for path, text in [
             ("app/services/auth.py", "pass\n"),
-            ("app/common/config/runtime.py", "pass\n"),
+            ("app/config/runtime.py", "pass\n"),
             ("alembic/versions/new.py", "pass\n"),
             ("tests/conftest.py", "pass\n"),
             ("app/services/dynamic.py", "import importlib\n"),

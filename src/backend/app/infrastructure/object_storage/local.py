@@ -11,7 +11,7 @@ from typing import BinaryIO, TypeVar
 
 from starlette.concurrency import run_in_threadpool
 
-from app.core.object_storage.base import (
+from app.infrastructure.object_storage.base import (
     ObjectMetadata,
     ObjectStorage,
     StorageError,
