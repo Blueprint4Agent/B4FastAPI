@@ -251,3 +251,34 @@ def test_storage_failure_is_sanitized_and_degrades_status(monkeypatch):
     assert result.connections[-1].status == "failed"
     assert len(result.connections) == 4
     assert "private-token" not in result.model_dump_json()
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_admin_billing_probe_is_gated_cached_and_sanitized(monkeypatch, enabled):
+    from unittest.mock import AsyncMock
+
+    from app.usecases import billing_catalog, integration_health
+    from app.usecases.contracts.billing_catalog import BillingConfigResponse
+
+    config = BillingConfigResponse(enabled=enabled, livemode=False)
+    monkeypatch.setattr(billing_catalog, "config", AsyncMock(return_value=config))
+    probe = AsyncMock(side_effect=RuntimeError("private provider response"))
+    monkeypatch.setattr(integration_health, "check_billing_connection", probe)
+    checks = {
+        name: health.DependencyCheck(status="ok", latency_ms=1) for name in ("database", "redis")
+    }
+    monkeypatch.setattr("app.services.admin.check_dependencies", AsyncMock(return_value=checks))
+
+    async def scenario():
+        for _ in range(2):
+            result = await AdminService().status(AsyncMock())
+            assert result.integration_checks["billing"].status == (
+                "failed" if enabled else "disabled"
+            )
+            assert result.environment.billing_mode == ("test" if enabled else "disabled")
+            assert "private provider response" not in result.model_dump_json()
+            if enabled:
+                assert result.status == "degraded"
+
+    asyncio.run(scenario())
+    assert probe.await_count == int(enabled)

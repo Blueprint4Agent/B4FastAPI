@@ -155,6 +155,9 @@ class WebhookEvent:
 
 
 class BillingModule(Protocol):
+    async def initialize(self) -> bool: ...
+    async def check_connection(self) -> None: ...
+
     async def verify_webhook(
         self, chunks: AsyncIterable[bytes], signature: str
     ) -> WebhookEvent | None: ...

@@ -51,8 +51,9 @@ class StripeSession:
             )
         )
 
-    async def list_checkout_sessions(self, *, params: dict) -> PaymentRecord:
-        return _record(await self._client.v1.checkout.sessions.list_async(params=params))
+    async def check_connection(self) -> None:
+        """Authenticate with a bounded read and discard the response."""
+        await self._client.v1.checkout.sessions.list_async(params={"limit": 1})
 
     async def get_checkout_session(self, resource_id: str, *, params: dict) -> PaymentRecord:
         try:

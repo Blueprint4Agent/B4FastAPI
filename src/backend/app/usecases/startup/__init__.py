@@ -1,8 +1,16 @@
 from app.bindings.access import access_policy, accounts, bootstrap_profile
+from app.bindings.billing import billing
 from app.bindings.inbox import welcome_message
 from app.bindings.oauth import provider_names
 from app.bindings.session import tokens
 from app.bindings.web import public_paths
+
+from .initialize_billing import InitializeBilling, Input as BillingInput
+
+
+async def initialize_billing() -> bool:
+    result = await InitializeBilling(billing).execute(BillingInput())
+    return result.enabled
 
 
 async def initialize() -> dict:

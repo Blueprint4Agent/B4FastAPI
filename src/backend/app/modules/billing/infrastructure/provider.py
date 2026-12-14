@@ -5,9 +5,19 @@ from urllib.parse import urlsplit
 
 import stripe
 
-from ..exceptions import AuthenticationRejected, PermissionDenied, ProviderUnavailable
+from app.core.observability.logging import get_logger
+
+from ..exceptions import (
+    AuthenticationRejected,
+    BillingError,
+    PermissionDenied,
+    PlanUnavailable,
+    ProviderUnavailable,
+)
 from .config import StripeConfig
 from .session import StripeSession
+
+logger = get_logger(__name__)
 
 
 class StripeProvider:
@@ -47,6 +57,42 @@ class StripeProvider:
             "success_url": self._config.STRIPE_CHECKOUT_SUCCESS_URL,
             "cancel_url": self._config.STRIPE_CHECKOUT_CANCEL_URL,
         }
+
+    @asynccontextmanager
+    async def startup_session(self) -> AsyncIterator[StripeSession | None]:
+        if not self.enabled:
+            logger.info("Stripe integration is disabled.")
+            yield None
+            return
+        errors = self.configuration_errors()
+        if errors:
+            raise RuntimeError("Invalid Stripe configuration: " + " ".join(errors))
+        mode = "live" if self.livemode else "test"
+        logger.info("Stripe startup verification started (mode=%s).", mode)
+        try:
+            async with self.session() as client:
+                yield client
+        except AuthenticationRejected:
+            raise RuntimeError(
+                "Stripe startup verification failed: authentication rejected. "
+                "Check STRIPE_SECRET_KEY."
+            ) from None
+        except PermissionDenied:
+            raise RuntimeError(
+                "Stripe startup verification failed: Billing read permission denied. "
+                "Check the Stripe API key permissions."
+            ) from None
+        except PlanUnavailable:
+            raise RuntimeError(
+                "Stripe startup verification failed: configured billing resources do not match "
+                "the required plan, currency, portal policy or mode."
+            ) from None
+        except BillingError:
+            raise RuntimeError(
+                "Stripe startup verification failed: Billing API request failed or timed out. "
+                "Check network connectivity, Stripe availability and API key permissions."
+            ) from None
+        logger.info("Stripe startup verification succeeded (mode=%s).", mode)
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[StripeSession]:

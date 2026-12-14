@@ -48,6 +48,21 @@ class BillingModuleImpl(BillingModule):
         self._payments = payments
         self._repository = repository
 
+    async def initialize(self) -> bool:
+        async with self._payments.startup_session() as client:
+            if client is None:
+                return False
+            await client.check_connection()
+            if self._payments.portal_id:
+                await self.portal_configuration_id(client)
+            for (plan, currency), price_id in self._payments.price_ids().items():
+                await self.price(client, plan, currency, price_id)
+        return True
+
+    async def check_connection(self) -> None:
+        async with self._provider() as client:
+            await client.check_connection()
+
     async def verify_webhook(
         self, chunks: AsyncIterable[bytes], signature: str
     ) -> WebhookEvent | None:

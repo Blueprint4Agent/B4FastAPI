@@ -85,6 +85,7 @@ src/backend/
       developer_access/
       request_access/
       startup/
+      integration_health/
       contracts/
     infrastructure/
       object_storage/
@@ -147,7 +148,7 @@ src/backend/
         developer_access.py
         events.py
     services/
-      billing.py
+      admin.py
     utils/
       cookies.py
     deps.py
@@ -212,6 +213,10 @@ src/backend/
 1. Reusable technical helpers shared across services
 2. Transport helpers such as cookie names and attributes
 3. Should not own domain policy decisions
+
+- `app/usecases/startup/` and `app/usecases/integration_health/`
+1. Startup validates the billing configuration, verifies read access and checks the configured portal and prices before migrations. The provider adapter handles disabled mode, transport cleanup and sanitized startup failures.
+2. Admin status uses the catalog configuration and a cached connection check. Both probes read at most one Checkout session. The status check skips portal and price checks.
 
 - `app/usecases/billing_webhook/`
 1. Billing limits streamed input to 256 KiB, verifies the signature and mode, and resolves the owner ID. The account module looks up the active profile before any subscription refresh.
@@ -984,11 +989,11 @@ Signup verification token lookup and deletion are one Redis WATCH/MULTI transact
 
 ## Billing foundation
 
-Bearer or application API-key authenticated Stripe-hosted card/Link setup follows the router/service/repository loop.
+Bearer or application API-key authenticated Stripe-hosted card/Link setup uses the billing account workflow and Billing module.
 Stripe owns registration state; signed webhooks and Beat reconcile stored subscription snapshots.
 See [configuration, ownership, retries and limitations](../../notes/billing.md).
 
-When Stripe is enabled, lifespan must await BillingService.initialize before migrations
+When Stripe is enabled, lifespan must await `startup.initialize_billing()` before migrations
 and serving requests. Invalid configuration or a failed bounded read-only Checkout
 probe aborts startup; disabled Stripe performs no external I/O. See the billing guide
 for permission coverage and sanitized failure behavior.

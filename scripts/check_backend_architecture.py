@@ -118,6 +118,17 @@ def modular_import_allowed(module: str, target: str) -> bool:
     parts = module.split(".")
     dependency = target.split(".")
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
+    if module in {"app.bootstrap.lifespan", "app.services.admin"} and any(
+        within(target, path) for path in (
+            "app.bindings.billing", "app.modules.billing", "app.services.billing",
+            "app.config.runtime.billing_config",
+        )
+    ):
+        return False
+    if module == "app.modules.billing.infrastructure.provider" and target == "app.core.observability.logging.get_logger":
+        return True
+    if module == "app.usecases.integration_health":
+        return within(target, module) or target == "app.bindings.billing.billing"
     if module == "app.core.celery.billing":
         return standard or target in {
             "app.common.providers.database.dispose_db", "app.core.celery.app.celery_app",

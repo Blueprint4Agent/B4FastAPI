@@ -13,8 +13,7 @@ from app.bindings.billing import billing_repository
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config
 from app.modules.billing.infrastructure.schema import BillingCheckout
-from app.services.billing import BillingService
-from app.usecases import billing_subscription
+from app.usecases import billing_subscription, startup
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
@@ -278,7 +277,7 @@ def test_unknown_subscription_and_pagination_never_look_free(integration_client,
 
 def test_startup_validates_recurring_prices(provider):
     # Given/When: subscription-enabled startup performs read-only price validation.
-    asyncio.run(BillingService().initialize())
+    asyncio.run(startup.initialize_billing())
     # Then: every price is checked and no customer or checkout is created.
     assert provider.v1.prices.retrieve_async.await_count == 4
     provider.v1.customers.create_async.assert_not_called()

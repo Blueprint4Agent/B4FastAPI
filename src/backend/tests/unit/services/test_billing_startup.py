@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.bindings.billing import billing
 from app.config.runtime import application_config, billing_config, oauth_config
-from app.services.billing import BillingService
+from app.usecases import startup
 
 
 @pytest.fixture
@@ -50,7 +50,7 @@ def test_disabled_startup_never_constructs_provider(monkeypatch):
     constructor = AsyncMock(side_effect=AssertionError("Provider must not be constructed"))
     monkeypatch.setattr(stripe, "StripeClient", constructor)
     # When/Then: initialization returns without touching the provider.
-    asyncio.run(BillingService().initialize())
+    assert asyncio.run(startup.initialize_billing()) is False
     constructor.assert_not_called()
 
 
@@ -73,7 +73,7 @@ def test_bad_config_aborts_before_network(configured, transport, monkeypatch, na
     monkeypatch.setattr(billing_config, name, value)
     # When/Then: startup fails before calling Stripe, with a useful field name.
     with pytest.raises(RuntimeError, match=name) as exc:
-        asyncio.run(BillingService().initialize())
+        asyncio.run(startup.initialize_billing())
     assert "private" not in str(exc.value)
     transport.assert_not_awaited()
 
@@ -101,7 +101,7 @@ def test_enabled_startup_uses_read_only_sdk_probe(configured, transport, monkeyp
     monkeypatch.setattr(stripe.HTTPXClient, "close_async", close_client)
     # When: the actual SDK receives a synthetic successful HTTP response.
     with caplog.at_level(logging.INFO, logger="uvicorn"):
-        asyncio.run(BillingService().initialize())
+        assert asyncio.run(startup.initialize_billing()) is True
     # Then: the probe is one bounded read, logs only mode/result, and closes transport.
     transport.assert_awaited_once()
     method, url = transport.call_args.args[:2]
@@ -141,7 +141,7 @@ def test_provider_errors_abort_with_sanitized_reason(
     monkeypatch.setattr(stripe.HTTPXClient, "sleep_async", AsyncMock())
     # When/Then: failure is readable but sanitized even in the formatted startup traceback.
     with pytest.raises(RuntimeError, match=expected) as exc:
-        asyncio.run(BillingService().initialize())
+        asyncio.run(startup.initialize_billing())
     formatted = "".join(traceback.format_exception(exc.value))
     assert "PRIVATE_PROVIDER_DATA" not in formatted
     assert "sk_test_privatefixture" not in formatted
@@ -156,7 +156,7 @@ def test_network_timeout_aborts_startup(configured, transport, error):
     transport.side_effect = error
     # When/Then: no successful startup is possible.
     with pytest.raises(RuntimeError, match="request failed or timed out"):
-        asyncio.run(BillingService().initialize())
+        asyncio.run(startup.initialize_billing())
 
 
 def test_live_configuration_requires_https(configured, transport, monkeypatch):
@@ -165,7 +165,7 @@ def test_live_configuration_requires_https(configured, transport, monkeypatch):
     monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_live_privatefixture")
     # When/Then: local validation explains the required HTTPS return URLs.
     with pytest.raises(RuntimeError, match="live mode requires HTTPS"):
-        asyncio.run(BillingService().initialize())
+        asyncio.run(startup.initialize_billing())
     transport.assert_not_awaited()
 
 
@@ -212,5 +212,5 @@ def test_enabled_billing_requires_subscription_prices(configured, transport, mon
     """The single enabled switch validates plan prices before provider I/O."""
     monkeypatch.setattr(billing_config, "STRIPE_MONTHLY_KRW_PRICE_ID", "")
     with pytest.raises(RuntimeError, match="subscription Price IDs"):
-        asyncio.run(BillingService().initialize())
+        asyncio.run(startup.initialize_billing())
     transport.assert_not_awaited()

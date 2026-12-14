@@ -5,7 +5,6 @@ from time import monotonic
 from typing import TypeVar, cast
 
 from app.bindings.access import access_policy, demo_user_token
-from app.bindings.billing import billing as billing_module
 from app.bindings.oauth import provider_names
 from app.common.providers.database import get_engine
 from app.common.providers.mail import mail_transport
@@ -24,7 +23,7 @@ from app.models.admin import (
     AdminStatusResponse,
 )
 from app.models.user import Users
-from app.services.billing import BillingService
+from app.usecases import billing_catalog, integration_health
 from app.usecases.contracts.account import UserRole
 from app.usecases.contracts.user_directory import (
     AdminUserListResponse,
@@ -108,8 +107,7 @@ class AdminService:
     @observe_service("admin.status")
     async def status(self, storage: ObjectStorage | None = None) -> AdminStatusResponse:
         try:
-            billing_service = BillingService()
-            billing = billing_module.config()
+            billing = await billing_catalog.config()
 
             async def storage_probe() -> None:
                 if storage is None:
@@ -122,7 +120,7 @@ class AdminService:
                     "email", access_policy().email, mail_transport.check_connection
                 ),
                 INTEGRATION_HEALTH.check(
-                    "billing", billing.enabled, billing_service.check_connection
+                    "billing", billing.enabled, integration_health.check_billing_connection
                 ),
                 INTEGRATION_HEALTH.check("object_storage", True, storage_probe),
             )

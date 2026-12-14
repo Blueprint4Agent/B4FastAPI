@@ -58,6 +58,17 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
                            "app.modules.billing.domain.provider.PaymentSession"):
                 self.assertFalse(allowed(operation, target), target)
 
+    def test_billing_probe_boundaries(self):
+        allowed = checker.modular_import_allowed
+        for caller in ("app.bootstrap.lifespan", "app.services.admin",
+                       "app.usecases.startup.initialize_billing",
+                       "app.usecases.integration_health.check_billing_connection"):
+            for target in ("app.services.billing.BillingService", "app.bindings.billing.payments",
+                           "app.config.runtime.billing_config", "app.modules.billing.infrastructure.provider.StripeProvider"):
+                self.assertFalse(allowed(caller, target))
+        self.assertTrue(allowed("app.bootstrap.lifespan", "app.usecases.startup"))
+        self.assertTrue(allowed("app.services.admin", "app.usecases.integration_health"))
+
     def test_billing_reconciliation_boundary(self):
         worker = "app.core.celery.billing"
         allowed = checker.modular_import_allowed

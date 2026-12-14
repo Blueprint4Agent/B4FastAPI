@@ -882,7 +882,7 @@ def test_portal_retries_keep_identity_and_redirect(integration_client, managed, 
 
 
 def test_portal_configuration_shared_by_startup_and_requests(integration_client, managed):
-    from app.services.billing import BillingService
+    from app.usecases import startup
 
     # Given: provider-side subscription updates could bypass local plan policy.
     provider, _ = managed
@@ -890,7 +890,7 @@ def test_portal_configuration_shared_by_startup_and_requests(integration_client,
     provider.v1.billing_portal.configurations.retrieve_async.return_value.features.subscription_update.enabled = True
     # When/Then: startup and a request both reject this configuration before any write.
     with pytest.raises(RuntimeError, match="portal policy"):
-        asyncio.run(BillingService().initialize())
+        asyncio.run(startup.initialize_billing())
     response = integration_client.post(
         "/api/v1/billing/portal-sessions", headers=headers, json=SETUP_REQUEST
     )

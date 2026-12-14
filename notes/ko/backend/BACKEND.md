@@ -85,6 +85,7 @@ src/backend/
       developer_access/
       request_access/
       startup/
+      integration_health/
       contracts/
     infrastructure/
       object_storage/
@@ -147,7 +148,7 @@ src/backend/
         developer_access.py
         events.py
     services/
-      billing.py
+      admin.py
     utils/
       cookies.py
     deps.py
@@ -209,6 +210,10 @@ src/backend/
 1. 서비스 간 공유 가능한 재사용 기술 헬퍼
 2. 쿠키 이름과 속성 등 HTTP 처리에 필요한 기술 함수
 3. 도메인 정책 결정 로직 보유 금지
+
+- `app/usecases/startup/` 및 `app/usecases/integration_health/`
+1. 서버 시작 시 마이그레이션 전에 결제 설정과 읽기 권한, 등록된 포털과 가격을 검증한다. 결제사 어댑터가 비활성 모드 처리, 연결 정리, 민감한 정보를 제외한 오류 안내를 맡는다.
+2. 관리자 상태 조회는 결제 카탈로그 설정과 캐시된 연결 점검 결과를 사용한다. 시작 검증과 상태 점검 모두 Checkout 세션을 최대 한 건 읽는다. 상태 점검에서는 포털과 가격을 조회하지 않는다.
 
 - `app/usecases/billing_webhook/`
 1. 결제 모듈이 본문을 256 KiB로 제한하고 서명과 운영 모드를 검증한 뒤 고객의 사용자 ID를 조회한다. 사용자 모듈에서 활성 계정이 확인된 경우에만 구독을 갱신한다.
@@ -905,11 +910,11 @@ EMAIL_ENABLED=false인 경우에도 우회하지 않습니다. 가입·비밀번
 
 ## 결제 기반
 
-Bearer 세션 또는 앱 API 키 인증을 사용하는 Stripe·Link 등록은 라우터/서비스/저장소 구조를 따릅니다.
+Bearer 세션 또는 앱 API 키 인증을 사용하는 Stripe·Link 등록은 라우터에서 유즈케이스를 거쳐 결제 모듈에 위임합니다.
 구독 상태의 원본은 Stripe이며 서명된 웹훅과 Beat 정기 작업이 저장된 상태를 갱신합니다.
 [설정·소유권·재시도·제한](../billing.md)을 확인하세요.
 
-Stripe 활성화 시 lifespan은 마이그레이션과 요청 수신 전에 BillingService.initialize를
+Stripe 활성화 시 lifespan은 마이그레이션과 요청 수신 전에 `startup.initialize_billing()` 호출을
 완료해야 합니다. 잘못된 설정이나 제한 시간 내 Checkout 읽기 검증 실패는 시작을
 중단합니다. 비활성 시 외부 호출은 없습니다. 권한 검증 범위와 오류 처리의 상세 내용은
 결제 설정 안내를 참고하세요.

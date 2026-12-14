@@ -10,7 +10,6 @@ from app.common.providers.redis import redis_manager
 from app.common.providers.storage import object_storage_lifespan
 from app.config.runtime import (
     application_config,
-    billing_config,
     database_config,
     mail_config,
     oauth_config,
@@ -31,7 +30,6 @@ from app.core.observability.startup_display import (
 )
 from app.infrastructure.database.migrations import run_startup_schema_migrations
 from app.services.admin import DEMO_SNAPSHOTS
-from app.services.billing import BillingService
 from app.usecases import startup
 from app.usecases.contracts.account import UserResponse
 
@@ -81,8 +79,8 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             else "configured",
         )
         with startup_step("billing"):
-            await BillingService().initialize()
-        record_startup_check("billing", "ok" if billing_config.STRIPE_ENABLED else "disabled")
+            billing_enabled = await startup.initialize_billing()
+        record_startup_check("billing", "ok" if billing_enabled else "disabled")
         with startup_step("database", success="Ready"):
             startup_phase("database", "Migrating…")
             await run_startup_schema_migrations(database_config.DATABASE_URL)
