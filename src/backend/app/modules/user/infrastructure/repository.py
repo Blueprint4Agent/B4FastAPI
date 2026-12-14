@@ -34,6 +34,21 @@ class SqlUserRepository(UserRepository):
     def _db(self) -> AsyncSession:
         return self._session()
 
+    async def contacts(self, user_ids: tuple[int, ...]) -> dict[int, tuple[str, str]]:
+        if not user_ids:
+            return {}
+        rows = await self._db.execute(
+            select(Row.id, Row.name, Row.email).where(Row.id.in_(user_ids))
+        )
+        return {uid: (name, email) for uid, name, email in rows}
+
+    async def active_admin_ids(self) -> tuple[int, ...]:
+        return tuple(
+            await self._db.scalars(
+                select(Row.id).where(Row.role == "admin", Row.is_active.is_(True))
+            )
+        )
+
     async def exists_by_email(self, email: str) -> bool:
         return await self._db.scalar(select(Row.id).where(Row.email == email)) is not None
 

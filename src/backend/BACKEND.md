@@ -47,6 +47,7 @@ src/backend/
         storage.py
     bindings/
       inbox.py
+      inquiry.py
       access.py
       billing.py
       events.py
@@ -65,6 +66,7 @@ src/backend/
         infrastructure/
     usecases/
       inbox/
+      inquiry/
       notifications/
       events/
       registration/
@@ -206,6 +208,10 @@ src/backend/
 1. Reusable technical helpers shared across services
 2. Transport helpers such as cookie names and attributes
 3. Should not own domain policy decisions
+
+- `app/usecases/inquiry/` and `app/modules/inquiry/`
+1. User resolves requester contacts in a batch and supplies active administrator IDs. Inquiry owns thread access, duplicate requests, reply limits and notification recipients.
+2. Inquiry changes and Inbox items share one transaction. Only committed changes trigger realtime updates.
 
 - `app/usecases/inbox/` and `app/modules/inbox/`
 1. Inbox routes call the public workflow and use the request and response types in `usecases/contracts/inbox.py`.
@@ -481,9 +487,9 @@ call or framework type alone is not evidence that another service is needed.
   and managers. It denies unknown permissions without querying storage.
 - Feature-specific decisions such
   as allowing an administrator to read/reply to another user's inquiry belong in
-  the feature service or a shared authorization dependency. Pass the authenticated
+  the feature module or a shared authorization dependency. Pass the authenticated
   actor rather than deciding privileged access in the router. Fixed own/admin list
-  scopes identify separate route use cases and may remain explicit service inputs.
+  scopes identify separate route use cases and may remain explicit use case inputs.
 - Cross-service reuse goes through public use-case methods or shared technical
   utilities/adapters. Do not call another service's private methods/provider client.
   Keep provider timeout/error mapping and current-state/ownership checks with the

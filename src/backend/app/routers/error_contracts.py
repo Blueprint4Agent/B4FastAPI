@@ -17,6 +17,7 @@ from app.core.error import (
     auth_error_responses,
 )
 from app.core.error.inbox_exception import InboxErrorCode, inbox_error_responses
+from app.core.error.inquiry_exception import InquiryErrorCode, inquiry_error_responses
 from app.core.error.response_contracts import current_user_error_responses
 
 
@@ -69,6 +70,14 @@ def _contract(node: Dependant):
         mixed = True
     elif "OAUTH_PROVIDER_CONFIG_INVALID" in operation:
         operation = (*operation, "OAUTH_PROVIDER_NOT_ENABLED")
+    # Preserve the exported response group while Swagger shows each operation's errors.
+    if any(key.startswith("INQUIRY_") for key in operation) or (
+        "USER_NOT_FOUND" in operation and node.call.__module__ == "app.routers.v1.inquiry"
+    ):
+        group = inquiry_error_responses(*InquiryErrorCode)
+        if "INSUFFICIENT_ROLE" in operation:
+            group.update(auth_error_responses(AuthErrorCode.INSUFFICIENT_ROLE))
+        return current_user_error_responses(group)
     if "INBOX_NOT_FOUND" in operation:
         return current_user_error_responses(inbox_error_responses(InboxErrorCode.NOT_FOUND))
     if not mixed:
@@ -102,6 +111,8 @@ def swagger_schema(app: FastAPI) -> dict[str, Any]:
             for key in dict.fromkeys(_codes(route.dependant)):
                 if key == "INBOX_NOT_FOUND":
                     entry = inbox_error_responses(InboxErrorCode.NOT_FOUND)
+                elif key.startswith("INQUIRY_"):
+                    entry = inquiry_error_responses(InquiryErrorCode[key.removeprefix("INQUIRY_")])
                 elif key in AuthErrorCode.__members__:
                     entry = auth_error_responses(AuthErrorCode[key])
                 else:

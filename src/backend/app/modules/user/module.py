@@ -25,6 +25,12 @@ class UserModuleImpl(UserModule):
     def __init__(self, repository: UserRepository):
         self._repository = repository
 
+    async def contacts(self, user_ids: tuple[int, ...]) -> dict[int, tuple[str, str]]:
+        return await self._repository.contacts(user_ids)
+
+    async def active_admin_ids(self) -> tuple[int, ...]:
+        return await self._repository.active_admin_ids()
+
     async def create(self, email: str, name: str, *, verification_required: bool) -> UserInfo:
         registration = Registration(email, name, verification_required)
         if await self._repository.exists_by_email(registration.email):

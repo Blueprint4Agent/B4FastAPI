@@ -79,7 +79,7 @@ ADAPTER_IMPORTS = {
 
 SESSION_WORKFLOWS = {"sign_in", "oauth", "session"}
 ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
-    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox",
+    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry",
 }
 
 # Public packages assemble operations from shared ports. Leaf use cases stay injectable.
@@ -88,6 +88,7 @@ WORKFLOW_BINDINGS = {
     "billing": "billing", "database": "transactions",
     "notifications": "code_window notifications verification",
     "inbox": "inbox welcome_message",
+    "inquiry": "inquiries",
     "oauth": "callback_destination enabled_providers oauth provider_names require_provider",
     "session": "session tokens cleanup_deleted_tokens", "web": "public_paths",
     "profile": "profile_photos", "usecase": "errors", "failures": "operation_failure",
@@ -124,6 +125,8 @@ def modular_import_allowed(module: str, target: str) -> bool:
             return target == f"app.usecases.{workflow}"
         if module == "app.deps" and target == "app.infrastructure.object_storage.base.ObjectStorage":
             return True
+        if workflow == "inquiry" and target == "app.deps.get_current_admin_user":
+            return True
         if standard or within(target, "fastapi"):
             return True
         return target in {
@@ -159,6 +162,11 @@ def modular_import_allowed(module: str, target: str) -> bool:
                 return True
             if within(target, module) or target in WORKFLOW_IMPORTS:
                 return True
+        if within(module, "app.usecases.inquiry") and target in {
+            "app.modules.inquiry.interface.InquiryChange", "app.usecases.inquiry.workflow.Output",
+            "app.usecases.inquiry.workflow.InquiryWrite", "app.usecases.inquiry.workflow.with_requesters",
+        }:
+            return True
         if within(module, "app.usecases.inbox") and target in {
             "app.modules.inbox.interface.InboxItemInfo", "app.modules.inbox.interface.InboxSummaryInfo",
         }:
@@ -189,7 +197,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return True
     if layer == "exceptions":
         return target == "app.common.exceptions.DomainError"
-    if module in {"app.modules.notification.infrastructure.schema", "app.modules.inbox.infrastructure.schema"} and target == "app.infrastructure.database.base.Base":
+    if module in {"app.modules.notification.infrastructure.schema", "app.modules.inbox.infrastructure.schema", "app.modules.inquiry.infrastructure.schema"} and target == "app.infrastructure.database.base.Base":
         return True
     if module == "app.modules.user.infrastructure.accounts" and target in {
         "app.models.user.Users",

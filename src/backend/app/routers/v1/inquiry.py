@@ -1,10 +1,12 @@
 from fastapi import APIRouter, Depends, Response
 
-from app.core.error.auth_exception import AuthErrorCode, auth_error_responses
-from app.core.error.inquiry_exception import InquiryErrorCode, inquiry_error_responses
-from app.core.error.response_contracts import current_user_error_responses
+from app.core.observability.service import observe_service
 from app.deps import get_current_admin_user, get_current_user
-from app.models.inquiry import (
+from app.routers.error_contracts import AccountRoute, errors_from
+from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
+from app.usecases import inquiry
+from app.usecases.contracts.account import UserResponse
+from app.usecases.contracts.inquiry import (
     InquiryCreate,
     InquiryDetail,
     InquiryPage,
@@ -12,94 +14,82 @@ from app.models.inquiry import (
     InquiryStatus,
     InquiryStatusForm,
 )
-from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
-from app.services.inquiry import InquiryService
-from app.usecases.contracts.account import UserResponse
 
-router = APIRouter()
-errors = current_user_error_responses(inquiry_error_responses(*InquiryErrorCode))
+router = APIRouter(route_class=AccountRoute)
 
 
-@router.get("", response_model=InquiryPage, responses=current_user_error_responses())
+@router.get("", response_model=InquiryPage)
+@observe_service("inquiries.list")
 async def list_own(
     response: Response,
     page: PageQuery = 1,
     page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
     status: InquiryStatus | None = None,
     user: UserResponse = Depends(get_current_user),
-    service: InquiryService = Depends(),
 ) -> InquiryPage:
     response.headers["Cache-Control"] = "no-store"
-    return await service.list(user.id, False, page, page_size, status)
+    return await inquiry.list_own(user.id, page, page_size, status)
 
 
-@router.get(
-    "/admin",
-    response_model=InquiryPage,
-    responses=current_user_error_responses(auth_error_responses(AuthErrorCode.INSUFFICIENT_ROLE)),
-)
+@router.get("/admin", response_model=InquiryPage)
+@errors_from(inquiry.list_all)
+@observe_service("inquiries.list")
 async def list_all(
     response: Response,
     page: PageQuery = 1,
     page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
     status: InquiryStatus | None = None,
     user: UserResponse = Depends(get_current_admin_user),
-    service: InquiryService = Depends(),
 ) -> InquiryPage:
     response.headers["Cache-Control"] = "no-store"
-    return await service.list(user.id, True, page, page_size, status)
+    return await inquiry.list_all(page, page_size, status)
 
 
-@router.post("", response_model=InquiryDetail, responses=errors)
+@router.post("", response_model=InquiryDetail)
+@errors_from(inquiry.create)
+@observe_service("inquiries.create")
 async def create(
     form: InquiryCreate,
     response: Response,
     user: UserResponse = Depends(get_current_user),
-    service: InquiryService = Depends(),
 ) -> InquiryDetail:
     response.headers["Cache-Control"] = "no-store"
-    return await service.create(user.id, form)
+    return await inquiry.create(user.id, form)
 
 
-@router.get("/{inquiry_id}", response_model=InquiryDetail, responses=errors)
+@router.get("/{inquiry_id}", response_model=InquiryDetail)
+@errors_from(inquiry.detail)
+@observe_service("inquiries.detail")
 async def detail(
     inquiry_id: int,
     response: Response,
     user: UserResponse = Depends(get_current_user),
-    service: InquiryService = Depends(),
 ) -> InquiryDetail:
     response.headers["Cache-Control"] = "no-store"
-    return await service.detail(inquiry_id, user)
+    return await inquiry.detail(inquiry_id, user)
 
 
-@router.post("/{inquiry_id}/messages", response_model=InquiryDetail, responses=errors)
+@router.post("/{inquiry_id}/messages", response_model=InquiryDetail)
+@errors_from(inquiry.reply)
+@observe_service("inquiries.reply")
 async def reply(
     inquiry_id: int,
     form: InquiryReply,
     response: Response,
     user: UserResponse = Depends(get_current_user),
-    service: InquiryService = Depends(),
 ) -> InquiryDetail:
     response.headers["Cache-Control"] = "no-store"
-    return await service.reply(inquiry_id, user, form)
+    return await inquiry.reply(inquiry_id, user, form)
 
 
-@router.patch(
-    "/{inquiry_id}/status",
-    response_model=InquiryDetail,
-    responses=current_user_error_responses(
-        {
-            **inquiry_error_responses(*InquiryErrorCode),
-            **auth_error_responses(AuthErrorCode.INSUFFICIENT_ROLE),
-        }
-    ),
-)
+@router.patch("/{inquiry_id}/status", response_model=InquiryDetail)
+@errors_from(inquiry.change_status)
+@observe_service("inquiries.status")
 async def change_status(
     inquiry_id: int,
     form: InquiryStatusForm,
     response: Response,
     user: UserResponse = Depends(get_current_admin_user),
-    service: InquiryService = Depends(),
 ) -> InquiryDetail:
     response.headers["Cache-Control"] = "no-store"
-    return await service.status(inquiry_id, user.id, form.status)
+    return await inquiry.change_status(inquiry_id, form.status)

@@ -49,7 +49,3 @@ async def deliver(
         DeliveryInput(user_id, key, kind, title, body, action_path)
     )
     return result.created
-
-
-async def changed(user_id: int) -> None:
-    await inbox().changed(user_id)

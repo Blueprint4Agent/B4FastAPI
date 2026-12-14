@@ -26,6 +26,21 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.usecases.sign_in.login", "app.bindings.access.users"))
         self.assertFalse(allowed("app.modules.user.infrastructure.accounts", "app.models.api_key.APIKey"))
 
+    def test_inquiry_ownership(self):
+        allowed = checker.modular_import_allowed
+        route = "app.routers.v1.inquiry"
+        self.assertTrue(allowed(route, "app.usecases.inquiry"))
+        self.assertTrue(allowed(route, "app.usecases.contracts.inquiry.InquiryPage"))
+        for target in (
+            "app.services.inquiry.InquiryService", "app.models.inquiry.InquiryPage",
+            "app.modules.inquiry.interface.InquiryModule", "app.bindings.inquiry.inquiries",
+            "app.modules.inquiry.infrastructure.schema.InquiryRow",
+        ):
+            self.assertFalse(allowed(route, target), target)
+        self.assertFalse(allowed("app.modules.inquiry.infrastructure.repository", "app.models.user.User"))
+        self.assertFalse(allowed("app.modules.inquiry.infrastructure.repository", "app.modules.user.repository.UserRepository"))
+        self.assertFalse(allowed("app.usecases.inquiry.reply", "app.bindings.inquiry.inquiries"))
+
     def test_inbox_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.inbox"

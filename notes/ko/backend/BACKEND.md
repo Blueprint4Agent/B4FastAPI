@@ -47,6 +47,7 @@ src/backend/
         storage.py
     bindings/
       inbox.py
+      inquiry.py
       access.py
       billing.py
       events.py
@@ -65,6 +66,7 @@ src/backend/
         infrastructure/
     usecases/
       inbox/
+      inquiry/
       notifications/
       events/
       registration/
@@ -203,6 +205,10 @@ src/backend/
 1. 서비스 간 공유 가능한 재사용 기술 헬퍼
 2. 쿠키 이름과 속성 등 HTTP 처리에 필요한 기술 함수
 3. 도메인 정책 결정 로직 보유 금지
+
+- `app/usecases/inquiry/`와 `app/modules/inquiry/`
+1. User 모듈은 요청자 정보를 일괄 조회하고 활성 관리자 ID를 제공한다. Inquiry 모듈은 문의 접근 범위, 중복 요청, 답변 제한과 알림 수신 대상을 결정한다.
+2. 문의 변경과 알림함 기록은 한 트랜잭션에서 저장하고 커밋 후에만 실시간 이벤트를 발행한다.
 
 - `app/usecases/inbox/`와 `app/modules/inbox/`
 1. 알림함 라우터는 공개 유즈케이스와 `usecases/contracts/inbox.py`의 입출력만 사용한다.
@@ -463,9 +469,9 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
   관리자와 매니저에게 `directory_read`를 허용합니다. 저장소 조회 없이 판정하며
   등록되지 않은 권한은 거부합니다.
 - 관리자가 타인의 문의를 조회/답변할 수
-  있는지 같은 기능별 접근 판단은 기능 서비스 또는 공통 권한 의존성이 담당합니다.
+  있는지 같은 기능별 접근 판단은 기능 모듈 또는 공통 권한 의존성이 담당합니다.
   라우터에서 특권 접근 여부를 결정하지 말고 인증된 사용자를 전달합니다. 본인/관리자
-  목록처럼 서로 다른 라우트의 고정 조회 범위는 명시적인 서비스 입력으로 유지할 수 있습니다.
+  목록처럼 서로 다른 라우트의 고정 조회 범위는 명시적인 유즈케이스 입력으로 유지할 수 있습니다.
 - 다른 서비스의 기능은 공개 유스케이스 메서드 또는 공통 기술 유틸/어댑터로 재사용합니다.
   다른 서비스의 private 메서드/provider client를 직접 호출하지 않습니다. provider의
   timeout·오류 변환·현재 상태/소유권 확인을 해당 연산에 유지하며 SDK client 노출로 대신하지 않습니다.
