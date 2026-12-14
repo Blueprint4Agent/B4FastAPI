@@ -57,6 +57,7 @@ Stripe 제공 화면을 사용하므로 프론트엔드 공개 키나 Stripe.js�
 둘 다 유효하고 같은 사용자여야 합니다. Swagger에서 키만 테스트할 때는 만료된
 OAuth2 인증을 Logout한 뒤 APIKeyHeader만 등록하세요.
 `GET /api/v1/billing/config`는 `enabled`, `livemode`, 선택 `publishable_key`를 공개하며 비밀 키는 서버에 유지합니다.
+공개 키가 없거나 현재 모드의 공개 키 접두사와 일치하지 않으면 `null`을 반환합니다. 설정 조회는 Stripe에 요청을 보내지 않습니다.
 비활성은 `BILLING_DISABLED`(503)이며, 활성화된 설정이 미완료면 이제 서버 시작을
 중단합니다. 실행 중 Stripe 장애/시간 초과는
 `BILLING_UNAVAILABLE`(502), 본인 소유가 아닌 세션이나 없는 세션은

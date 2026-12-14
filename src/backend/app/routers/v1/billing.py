@@ -11,12 +11,10 @@ from app.models.billing import (
     BillingChangeForm,
     BillingCheckoutForm,
     BillingCheckoutStatusResponse,
-    BillingConfigResponse,
     BillingInvoiceDetail,
     BillingInvoicesResponse,
     BillingMethodForm,
     BillingPaymentMethodsResponse,
-    BillingPlansResponse,
     BillingPortalForm,
     BillingProfileForm,
     BillingProfileResponse,
@@ -39,14 +37,6 @@ router = APIRouter(
         billing_error_responses(),
     ),
 )
-
-
-@router.get("/config", response_model=BillingConfigResponse)
-async def billing_config(
-    current_user: UserResponse = Depends(get_current_user),
-    service: BillingService = Depends(BillingService),
-) -> BillingConfigResponse:
-    return service.config()
 
 
 @router.post(
@@ -80,14 +70,6 @@ async def list_payment_methods(
     service: BillingService = Depends(BillingService),
 ) -> BillingPaymentMethodsResponse:
     return await service.list_payment_methods(current_user.id, method_type, limit, starting_after)
-
-
-@router.get("/plans", response_model=BillingPlansResponse)
-async def plans(
-    current_user: UserResponse = Depends(get_current_user),
-    service: BillingService = Depends(BillingService),
-) -> BillingPlansResponse:
-    return await service.plans()
 
 
 @router.get("/subscription", response_model=BillingSubscriptionResponse)

@@ -172,14 +172,14 @@ def test_card_setup_owner_mode_and_server_confirmation(integration_client, nativ
 
 
 def test_optional_public_key_and_mode_validation(monkeypatch):
-    from app.services.billing import BillingService
+    from app.bindings.billing import billing
 
     monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "")
-    assert BillingService().config().publishable_key is None
+    assert billing.config().publishable_key is None
     monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
     monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")
     monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "pk_live_wrongmode")
-    assert not BillingService().config().enabled
+    assert not billing.config().enabled
 
 
 def test_invoice_history_paging_and_detail_are_customer_scoped(integration_client, native):

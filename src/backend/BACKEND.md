@@ -67,6 +67,7 @@ src/backend/
     usecases/
       inbox/
       inquiry/
+      billing_catalog/
       notifications/
       events/
       registration/
@@ -208,6 +209,11 @@ src/backend/
 1. Reusable technical helpers shared across services
 2. Transport helpers such as cookie names and attributes
 3. Should not own domain policy decisions
+
+- `app/usecases/billing_catalog/` and `app/modules/billing/`
+1. The catalog router calls public config and plan actions. Both require authentication and disable caching. Disabled or invalid configuration produces an empty catalog without opening a payment session.
+2. Billing validates prices against the configured currency, mode and recurring terms. Startup, checkout and plan changes share this policy.
+3. Inject `PaymentProvider` and use `PaymentSession` operations. Only Billing infrastructure imports the Stripe SDK, owns client cleanup and translates SDK errors. Other billing endpoints still use the service during migration.
 
 - `app/usecases/inquiry/` and `app/modules/inquiry/`
 1. User resolves requester contacts in a batch and supplies active administrator IDs. Inquiry owns thread access, duplicate requests, reply limits and notification recipients.

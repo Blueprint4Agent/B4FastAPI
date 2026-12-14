@@ -1,7 +1,5 @@
 """Only confirmed subscription starts and applied plan changes produce mail."""
 
-import stripe
-
 from app.bindings.access import access_policy
 from app.bindings.billing import payments
 from app.core.error.billing_exception import BillingErrorCode, BillingException
@@ -34,9 +32,9 @@ class BillingNotificationService:
             raise BillingException(BillingErrorCode.BILLING_WEBHOOK_UNAVAILABLE)
         try:
             event = payments.verify_webhook(payload, signature)
-        except (ValueError, stripe.SignatureVerificationError):
+        except ValueError:
             raise BillingException(BillingErrorCode.BILLING_WEBHOOK_INVALID) from None
-        if event.get("livemode") != billing.config().livemode:
+        if event.get("livemode") != payments.livemode:
             raise BillingException(BillingErrorCode.BILLING_WEBHOOK_INVALID)
         data = _mapping(event.get("data"))
         obj = _mapping(data.get("object"))

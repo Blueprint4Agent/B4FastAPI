@@ -124,9 +124,7 @@ def test_stripe_probe_only_reads_checkout_sessions(monkeypatch):
     from app.services.billing import BillingService
 
     read = AsyncMock()
-    client = SimpleNamespace(
-        v1=SimpleNamespace(checkout=SimpleNamespace(sessions=SimpleNamespace(list_async=read)))
-    )
+    client = SimpleNamespace(list_checkout_sessions=read)
 
     @asynccontextmanager
     async def provider():

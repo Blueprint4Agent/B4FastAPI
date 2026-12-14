@@ -56,6 +56,7 @@ Keys act as their owner; existing keys gain billing access without reissuance.
 When both credentials are sent, both must be valid and identify the same user.
 In Swagger, clear expired OAuth2 authorization before testing only an API key.
 `GET /config` under `/api/v1/billing` exposes `enabled`, `livemode` and optional `publishable_key`; secret keys remain server-only.
+A missing publishable key or a key without the expected mode-specific public prefix is returned as `null`. Configuration reads never contact Stripe.
 Disabled configuration gives `BILLING_DISABLED` (503) on provider operations;
 enabled but incomplete configuration now aborts startup before serving requests;
 provider failures/timeouts become sanitized `BILLING_UNAVAILABLE` (502). A foreign or

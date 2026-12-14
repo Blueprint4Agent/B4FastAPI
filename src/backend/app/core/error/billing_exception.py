@@ -58,7 +58,8 @@ BillingErrorDetail, BillingErrorResponse = build_error_models(
 )
 
 
-def billing_error_responses() -> dict[int, dict[str, object]]:
+def billing_error_responses(*codes: BillingErrorCode) -> dict[int, dict[str, object]]:
     return build_error_responses_from_codes(
-        response_model=BillingErrorResponse, codes=[item.code for item in BillingErrorCode]
+        response_model=BillingErrorResponse,
+        codes=[item.code for item in (codes or BillingErrorCode)],
     )

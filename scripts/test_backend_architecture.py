@@ -26,6 +26,23 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.usecases.sign_in.login", "app.bindings.access.users"))
         self.assertFalse(allowed("app.modules.user.infrastructure.accounts", "app.models.api_key.APIKey"))
 
+    def test_billing_catalog_ownership(self):
+        allowed = checker.modular_import_allowed
+        route = "app.routers.v1.billing_catalog"
+        self.assertTrue(allowed(route, "app.usecases.billing_catalog"))
+        self.assertTrue(allowed(route, "app.usecases.contracts.billing_catalog.BillingPlansResponse"))
+        for target in (
+            "app.models.billing.BillingPlansResponse", "app.services.billing.BillingService",
+            "app.bindings.billing.billing", "app.modules.billing.interface.BillingModule",
+            "app.modules.billing.infrastructure.provider.StripeProvider",
+        ):
+            self.assertFalse(allowed(route, target), target)
+        for source in (route, "app.services.billing", "app.services.billing_notifications",
+                       "app.usecases.billing_catalog.plans", "app.modules.billing.module"):
+            self.assertFalse(allowed(source, "stripe.StripeClient"), source)
+        self.assertTrue(allowed("app.modules.billing.infrastructure.provider", "stripe"))
+        self.assertFalse(allowed("app.modules.billing.module", "app.modules.user.repository.UserRepository"))
+
     def test_inquiry_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.inquiry"

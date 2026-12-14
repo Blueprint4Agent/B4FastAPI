@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from app.bindings.access import access_policy
+from app.bindings.billing import billing
 from app.core.observability.logging import get_logger
 from app.models.billing import BillingCustomers
 from app.services.billing import BillingService
@@ -16,7 +17,7 @@ async def reconcile_subscriptions() -> None:
     service = BillingService()
     cutoff = datetime.now(UTC) - timedelta(minutes=5)
     users = await BillingCustomers.list_reconciliation_user_ids(
-        livemode=service.config().livemode, cutoff=cutoff, limit=50
+        livemode=billing.config().livemode, cutoff=cutoff, limit=50
     )
     for user_id in users:
         try:

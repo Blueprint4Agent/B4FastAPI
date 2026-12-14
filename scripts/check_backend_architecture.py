@@ -79,7 +79,7 @@ ADAPTER_IMPORTS = {
 
 SESSION_WORKFLOWS = {"sign_in", "oauth", "session"}
 ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
-    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry",
+    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog",
 }
 
 # Public packages assemble operations from shared ports. Leaf use cases stay injectable.
@@ -114,6 +114,8 @@ WORKFLOW_IMPORTS = {
 
 
 def modular_import_allowed(module: str, target: str) -> bool:
+    if within(target, "stripe"):
+        return within(module, "app.modules.billing.infrastructure")
     parts = module.split(".")
     dependency = target.split(".")
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
@@ -162,6 +164,10 @@ def modular_import_allowed(module: str, target: str) -> bool:
                 return True
             if within(target, module) or target in WORKFLOW_IMPORTS:
                 return True
+        if module == "app.usecases.billing_catalog.config" and target == "app.modules.billing.interface.BillingSettings":
+            return True
+        if module == "app.usecases.billing_catalog.plans" and target == "app.modules.billing.interface.PlanCatalog":
+            return True
         if within(module, "app.usecases.inquiry") and target in {
             "app.modules.inquiry.interface.InquiryChange", "app.usecases.inquiry.workflow.Output",
             "app.usecases.inquiry.workflow.InquiryWrite", "app.usecases.inquiry.workflow.with_requesters",

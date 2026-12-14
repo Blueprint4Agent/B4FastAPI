@@ -4,10 +4,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.config.runtime import billing_config
 from app.deps import get_current_user
 from app.main import register_exception_handlers
-from app.models.billing import BillingConfigResponse, BillingSetupResponse
+from app.models.billing import BillingSetupResponse
 from app.routers.v1.billing import router
+from app.routers.v1.billing_catalog import router as catalog_router
 from app.services.billing import BillingService
 from tests.fixtures.billing_data import SETUP_REQUEST
 
@@ -19,6 +21,7 @@ def billing_app():
     app = FastAPI()
     register_exception_handlers(app)
     app.include_router(router, prefix="/api/v1/billing")
+    app.include_router(catalog_router, prefix="/api/v1/billing")
     return app
 
 
@@ -39,7 +42,9 @@ def test_setup_success_passes_session_owner(billing_app, sample_user):
     assert service.create_setup.call_args.args[0] == sample_user.id
 
 
-@pytest.mark.parametrize("path", ["config", "payment-methods", "setup-sessions/cs_test_fixture"])
+@pytest.mark.parametrize(
+    "path", ["config", "plans", "payment-methods", "setup-sessions/cs_test_fixture"]
+)
 def test_billing_requires_authentication(billing_app, path):
     """Scenario: billing reads reject anonymous requests."""
     # Given/When: no bearer principal is supplied.
@@ -93,16 +98,17 @@ def test_billing_read_validation(billing_app, sample_user, path):
     assert TestClient(billing_app).get(f"/api/v1/billing/{path}").status_code == 422
 
 
-def test_config_never_exposes_secrets(billing_app, sample_user):
+def test_config_never_exposes_secrets(billing_app, sample_user, monkeypatch):
     """Scenario: configuration permits a public key but never provider secrets."""
-    # Given: a configured service stub.
-    service = BillingService()
-    service.config = lambda: BillingConfigResponse(enabled=True, livemode=False)
+    # Given: a secret was mistakenly configured as the public key.
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")
+    monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "sk_test_private")
     billing_app.dependency_overrides[get_current_user] = lambda: sample_user
-    billing_app.dependency_overrides[BillingService] = lambda: service
     # When/Then: configuration contains no secret, customer or redirect information.
     response = TestClient(billing_app).get("/api/v1/billing/config")
-    assert response.json() == {"enabled": True, "livemode": False, "publishable_key": None}
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"enabled": False, "livemode": False, "publishable_key": None}
 
 
 @pytest.mark.parametrize(

@@ -16,6 +16,7 @@ from app.core.error import (
     api_key_error_responses,
     auth_error_responses,
 )
+from app.core.error.billing_exception import BillingErrorCode, billing_error_responses
 from app.core.error.inbox_exception import InboxErrorCode, inbox_error_responses
 from app.core.error.inquiry_exception import InquiryErrorCode, inquiry_error_responses
 from app.core.error.response_contracts import current_user_error_responses
@@ -53,6 +54,8 @@ PHOTO_ERRORS = (
 
 
 def _contract(node: Dependant):
+    if getattr(node.call, "__module__", None) == "app.routers.v1.billing_catalog":
+        return current_user_error_responses(billing_error_responses())
     operation = getattr(node.call, "error_codes", ())
     dependencies = list(
         dict.fromkeys(code for child in node.dependencies for code in _codes(child))
@@ -113,6 +116,8 @@ def swagger_schema(app: FastAPI) -> dict[str, Any]:
                     entry = inbox_error_responses(InboxErrorCode.NOT_FOUND)
                 elif key.startswith("INQUIRY_"):
                     entry = inquiry_error_responses(InquiryErrorCode[key.removeprefix("INQUIRY_")])
+                elif key in BillingErrorCode.__members__:
+                    entry = billing_error_responses(BillingErrorCode[key])
                 elif key in AuthErrorCode.__members__:
                     entry = auth_error_responses(AuthErrorCode[key])
                 else:

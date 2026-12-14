@@ -8,13 +8,14 @@ import pytest
 import stripe
 from fastapi.testclient import TestClient
 
+from app.bindings.billing import billing
 from app.config.runtime import application_config, billing_config, oauth_config
 from app.services.billing import BillingService
 
 
 @pytest.fixture
 def configured(monkeypatch):
-    monkeypatch.setattr(BillingService, "_price", AsyncMock())
+    monkeypatch.setattr(billing, "price", AsyncMock())
     for key, value in {
         "STRIPE_ENABLED": True,
         "STRIPE_CHECKOUT_SUCCESS_URL": "https://example.com/?checkout={CHECKOUT_SESSION_ID}",
@@ -109,7 +110,7 @@ def test_enabled_startup_uses_read_only_sdk_probe(configured, transport, monkeyp
     assert key not in caplog.text
     assert "Stripe startup verification succeeded" in caplog.text
     close.assert_awaited_once()
-    assert BillingService._price.await_count == 4
+    assert billing.price.await_count == 4
 
 
 @pytest.mark.parametrize(

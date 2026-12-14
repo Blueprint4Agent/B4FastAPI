@@ -1,8 +1,13 @@
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
 import stripe
 
+from ..exceptions import AuthenticationRejected, PermissionDenied, ProviderUnavailable
 from .config import StripeConfig
+from .session import StripeSession
 
 
 class StripeProvider:
@@ -19,7 +24,9 @@ class StripeProvider:
 
     @property
     def publishable_key(self) -> str | None:
-        return self._config.STRIPE_PUBLISHABLE_KEY.strip() or None
+        key = self._config.STRIPE_PUBLISHABLE_KEY.strip()
+        prefix = "pk_live_" if self.livemode else "pk_test_"
+        return key if key.startswith(prefix) else None
 
     @property
     def portal_id(self) -> str:
@@ -41,22 +48,36 @@ class StripeProvider:
             "cancel_url": self._config.STRIPE_CHECKOUT_CANCEL_URL,
         }
 
-    def client(self, http):
-        return stripe.StripeClient(
-            self._config.STRIPE_SECRET_KEY.strip(), http_client=http, max_network_retries=1
-        )
-
-    def subscription(self, snapshot):
-        return stripe.Subscription.construct_from(snapshot, self._config.STRIPE_SECRET_KEY)
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[StripeSession]:
+        http = stripe.HTTPXClient(timeout=5)
+        try:
+            client = stripe.StripeClient(
+                self._config.STRIPE_SECRET_KEY.strip(), http_client=http, max_network_retries=1
+            )
+            async with asyncio.timeout(20):
+                yield StripeSession(client)
+        except stripe.AuthenticationError:
+            raise AuthenticationRejected() from None
+        except stripe.PermissionError:
+            raise PermissionDenied() from None
+        except (stripe.StripeError, TimeoutError):
+            raise ProviderUnavailable() from None
+        finally:
+            await http.close_async()
+            http.close()
 
     @property
     def webhook_enabled(self) -> bool:
         return self.enabled and bool(self._config.STRIPE_WEBHOOK_SECRET)
 
     def verify_webhook(self, payload: bytes, signature: str) -> dict:
-        return stripe.Webhook.construct_event(
-            payload, signature, self._config.STRIPE_WEBHOOK_SECRET
-        ).to_dict()
+        try:
+            return stripe.Webhook.construct_event(
+                payload, signature, self._config.STRIPE_WEBHOOK_SECRET
+            ).to_dict()
+        except stripe.SignatureVerificationError:
+            raise ValueError("Invalid webhook signature") from None
 
     def configuration_errors(self) -> list[str]:
         key = self._config.STRIPE_SECRET_KEY.strip()

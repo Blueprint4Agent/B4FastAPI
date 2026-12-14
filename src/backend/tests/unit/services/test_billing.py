@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 import stripe
 
+from app.bindings.billing import billing
 from app.config.runtime import billing_config
 from app.core.error.billing_exception import BillingException
 from app.models.billing import BillingCustomers, BillingSetupForm
@@ -192,7 +193,7 @@ def test_invalid_configuration_disables_billing(provider, monkeypatch, setting, 
     # Given: one invalid configuration value.
     monkeypatch.setattr(billing_config, setting, value)
     # When/Then: all mutation traffic fails closed.
-    assert BillingService().config().enabled is False
+    assert billing.config().enabled is False
     with pytest.raises(BillingException) as exc:
         asyncio.run(BillingService().create_setup(1, BillingSetupForm(**SETUP_REQUEST)))
     assert exc.value.code.error == "BILLING_DISABLED"

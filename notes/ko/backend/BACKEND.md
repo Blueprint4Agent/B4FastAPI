@@ -67,6 +67,7 @@ src/backend/
     usecases/
       inbox/
       inquiry/
+      billing_catalog/
       notifications/
       events/
       registration/
@@ -205,6 +206,11 @@ src/backend/
 1. 서비스 간 공유 가능한 재사용 기술 헬퍼
 2. 쿠키 이름과 속성 등 HTTP 처리에 필요한 기술 함수
 3. 도메인 정책 결정 로직 보유 금지
+
+- `app/usecases/billing_catalog/`와 `app/modules/billing/`
+1. 결제 설정과 요금제 조회 라우터는 공개 유즈케이스를 호출한다. 두 API 모두 인증이 필요하고 캐시를 금지한다. 결제가 비활성화되었거나 설정이 유효하지 않으면 결제 세션을 열지 않고 빈 요금제 목록을 반환한다.
+2. Billing 모듈은 통화, 운영 모드, 정기 결제 조건을 검증한다. 서버 시작, 결제, 요금제 변경에도 같은 가격 정책을 적용한다.
+3. `PaymentProvider`를 주입하고 `PaymentSession`의 연산을 사용한다. Billing 인프라만 Stripe SDK를 가져오고 클라이언트 종료와 SDK 예외 변환을 담당한다. 나머지 결제 API는 이전이 끝날 때까지 기존 서비스를 사용한다.
 
 - `app/usecases/inquiry/`와 `app/modules/inquiry/`
 1. User 모듈은 요청자 정보를 일괄 조회하고 활성 관리자 ID를 제공한다. Inquiry 모듈은 문의 접근 범위, 중복 요청, 답변 제한과 알림 수신 대상을 결정한다.

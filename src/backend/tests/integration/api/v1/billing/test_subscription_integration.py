@@ -104,6 +104,7 @@ def test_catalog_checkout_and_verified_return(integration_client, provider, auth
     assert client.get("/api/v1/billing/subscription", headers=headers).json()["plan"] == "free"
     catalog = client.get("/api/v1/billing/plans", headers=headers)
     assert catalog.status_code == 200
+    assert catalog.headers["cache-control"] == "no-store"
     assert len(catalog.json()["prices"]) == 4
     # When: duplicate actions, including another client UUID, create checkout.
     for request_id in (FORM["request_id"], "ba0e57ca-066b-4dc3-bdd5-e25fa94fdf74"):
@@ -233,6 +234,11 @@ def test_wrong_provider_price_fails_closed(integration_client, provider, overrid
         price[key] = stripe_object(**value) if isinstance(value, dict) else value
     provider.v1.prices.retrieve_async.side_effect = None
     provider.v1.prices.retrieve_async.return_value = price
+    catalog = integration_client.get("/api/v1/billing/plans", headers=headers)
+    assert (
+        catalog.status_code == 503
+        and catalog.json()["detail"]["error"] == "BILLING_PLAN_UNAVAILABLE"
+    )
     result = integration_client.post(
         "/api/v1/billing/checkout-sessions", headers=headers, json=FORM
     )
@@ -340,3 +346,35 @@ def test_multiple_subscriptions_persist_nonpurchasable_unknown(integration_clien
         ).status_code
         == 409
     )
+
+
+def test_disabled_catalog_skips_payment_session(integration_client, provider, monkeypatch):
+    # Given: billing is disabled after startup.
+    headers = login(integration_client)
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
+    constructor = AsyncMock(side_effect=AssertionError("unexpected payment session"))
+    monkeypatch.setattr(stripe, "StripeClient", constructor)
+    # When/Then: reads are local and catalog prices are empty.
+    response = integration_client.get("/api/v1/billing/plans", headers=headers)
+    assert response.json() == {"enabled": False, "livemode": False, "prices": []}
+    constructor.assert_not_called()
+
+
+def test_catalog_provider_failure_is_sanitized(integration_client, provider, monkeypatch):
+    # Given: configuration is valid and a price lookup fails.
+    headers = login(integration_client)
+    monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "pk_test_public")
+    provider.v1.prices.retrieve_async.side_effect = stripe.APIConnectionError("private failure")
+    # When/Then: local settings still work and plans never expose the provider message.
+    settings = integration_client.get("/api/v1/billing/config", headers=headers)
+    assert settings.json() == {
+        "enabled": True,
+        "livemode": False,
+        "publishable_key": "pk_test_public",
+    }
+    provider.v1.prices.retrieve_async.assert_not_awaited()
+    response = integration_client.get("/api/v1/billing/plans", headers=headers)
+    assert (
+        response.status_code == 502 and response.json()["detail"]["error"] == "BILLING_UNAVAILABLE"
+    )
+    assert "private failure" not in response.text

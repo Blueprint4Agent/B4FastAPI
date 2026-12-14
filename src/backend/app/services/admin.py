@@ -5,6 +5,7 @@ from time import monotonic
 from typing import TypeVar, cast
 
 from app.bindings.access import access_policy, demo_user_token
+from app.bindings.billing import billing as billing_module
 from app.bindings.oauth import provider_names
 from app.common.providers.database import get_engine
 from app.common.providers.mail import mail_transport
@@ -108,7 +109,7 @@ class AdminService:
     async def status(self, storage: ObjectStorage | None = None) -> AdminStatusResponse:
         try:
             billing_service = BillingService()
-            billing = billing_service.config()
+            billing = billing_module.config()
 
             async def storage_probe() -> None:
                 if storage is None:

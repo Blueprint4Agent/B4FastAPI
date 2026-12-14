@@ -152,12 +152,6 @@ class BillingCustomers:
             return result
 
 
-class BillingConfigResponse(BaseModel):
-    enabled: bool
-    livemode: bool
-    publishable_key: str | None = None
-
-
 class BillingSetupForm(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID = Field(description="Reuse this UUID when retrying the same setup request.")
@@ -236,18 +230,6 @@ class BillingCheckouts:
                 if existing is None:
                     raise
                 return existing
-
-
-class BillingPriceResponse(BaseModel):
-    plan: Literal["monthly", "annual", "pro_monthly", "pro_annual"]
-    currency: Literal["krw", "usd"]
-    amount: int = Field(ge=0, description="Minor currency units; KRW has no decimal places.")
-
-
-class BillingPlansResponse(BaseModel):
-    enabled: bool
-    livemode: bool
-    prices: list[BillingPriceResponse]
 
 
 class BillingCheckoutForm(BillingSetupForm):

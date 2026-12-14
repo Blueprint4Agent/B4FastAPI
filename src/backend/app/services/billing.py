@@ -1,6 +1,5 @@
 """Hosted registration and subscriptions; Stripe remains the billing source of truth."""
 
-import asyncio
 import hashlib
 import json
 from collections.abc import AsyncIterator
@@ -9,9 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-import stripe
-
-from app.bindings.billing import payments
+from app.bindings.billing import billing, payments
 from app.core.error.billing_exception import BillingErrorCode, BillingException
 from app.core.observability.logging import get_logger
 from app.core.observability.service import observe_service
@@ -23,7 +20,6 @@ from app.models.billing import (
     BillingCheckoutForm,
     BillingCheckouts,
     BillingCheckoutStatusResponse,
-    BillingConfigResponse,
     BillingCustomers,
     BillingInvoiceDetail,
     BillingInvoiceLine,
@@ -32,9 +28,7 @@ from app.models.billing import (
     BillingMethodForm,
     BillingPaymentMethodResponse,
     BillingPaymentMethodsResponse,
-    BillingPlansResponse,
     BillingPortalForm,
-    BillingPriceResponse,
     BillingProfileForm,
     BillingProfileResponse,
     BillingSetupForm,
@@ -42,19 +36,15 @@ from app.models.billing import (
     BillingSetupStatusResponse,
     BillingSubscriptionResponse,
 )
+from app.modules.billing.domain.entity import PaymentRecord
+from app.modules.billing.domain.provider import PaymentSession
+from app.modules.billing.exceptions import AuthenticationRejected, BillingError, PermissionDenied
 from app.utils.billing import subscription_price_id
 
 logger = get_logger("app.service.billing")
 
 
 class BillingService:
-    def config(self) -> BillingConfigResponse:
-        return BillingConfigResponse(
-            enabled=payments.enabled and not payments.configuration_errors(),
-            livemode=payments.livemode,
-            publishable_key=payments.publishable_key,
-        )
-
     async def confirmed_notification_plan(
         self,
         *,
@@ -66,14 +56,14 @@ class BillingService:
     ) -> str | None:
         """Return a plan label only when current provider state confirms the event."""
         async with self._provider() as client:
-            subscription = await client.v1.subscriptions.retrieve_async(subscription_id)
+            subscription = await client.get_subscription(subscription_id)
         if (
-            subscription.customer != customer_id
-            or subscription.status != "active"
-            or subscription.livemode != livemode
+            subscription.get("customer") != customer_id
+            or subscription.get("status") != "active"
+            or subscription.get("livemode") != livemode
             or not expected_price_id
-            or subscription_price_id(subscription.to_dict()) != expected_price_id
-            or (reject_pending_update and getattr(subscription, "pending_update", None))
+            or subscription_price_id(subscription) != expected_price_id
+            or (reject_pending_update and subscription.get("pending_update"))
         ):
             return None
         known = payments.known_prices().get(expected_price_id)
@@ -87,7 +77,7 @@ class BillingService:
     async def notification_language(self, *, customer_id: str, livemode: bool) -> str:
         """Resolve the verified billing customer's supported notification locale."""
         async with self._provider() as client:
-            recipient = await client.v1.customers.retrieve_async(customer_id)
+            recipient = await client.get_customer(customer_id)
         if recipient.id != customer_id or recipient.livemode != livemode:
             raise BillingException(BillingErrorCode.BILLING_WEBHOOK_INVALID)
         locales = getattr(recipient, "preferred_locales", []) or []
@@ -103,7 +93,7 @@ class BillingService:
     async def check_connection(self) -> None:
         """Check API authentication without creating a billing resource."""
         async with self._provider() as client:
-            await client.v1.checkout.sessions.list_async(params={"limit": 1})
+            await client.list_checkout_sessions(params={"limit": 1})
 
     async def initialize(self) -> None:
         if not payments.enabled:
@@ -112,29 +102,28 @@ class BillingService:
         errors = payments.configuration_errors()
         if errors:
             raise RuntimeError("Invalid Stripe configuration: " + " ".join(errors))
-        mode = "live" if self.config().livemode else "test"
+        mode = "live" if payments.livemode else "test"
         logger.info("Stripe startup verification started (mode=%s).", mode)
         try:
-            async with self._provider() as client:
-                try:
-                    # Authenticate against the API this integration actually uses.
-                    # Read at most one entry; never create resources or log its contents.
-                    await client.v1.checkout.sessions.list_async(params={"limit": 1})
-                    if payments.portal_id:
-                        await self._portal_configuration(client)
-                    if payments.enabled:
-                        for (plan, currency), price_id in payments.price_ids().items():
-                            await self._price(client, plan, currency, price_id)
-                except stripe.AuthenticationError:
-                    raise RuntimeError(
-                        "Stripe startup verification failed: authentication rejected. "
-                        "Check STRIPE_SECRET_KEY."
-                    ) from None
-                except stripe.PermissionError:
-                    raise RuntimeError(
-                        "Stripe startup verification failed: Billing read permission denied. "
-                        "Check the Stripe API key permissions."
-                    ) from None
+            async with self._provider(startup=True) as client:
+                # Authenticate against the API this integration actually uses.
+                # Read at most one entry; never create resources or log its contents.
+                await client.list_checkout_sessions(params={"limit": 1})
+                if payments.portal_id:
+                    await self._portal_configuration(client)
+                if payments.enabled:
+                    for (plan, currency), price_id in payments.price_ids().items():
+                        await billing.price(client, plan, currency, price_id)
+        except AuthenticationRejected:
+            raise RuntimeError(
+                "Stripe startup verification failed: authentication rejected. "
+                "Check STRIPE_SECRET_KEY."
+            ) from None
+        except PermissionDenied:
+            raise RuntimeError(
+                "Stripe startup verification failed: Billing read permission denied. "
+                "Check the Stripe API key permissions."
+            ) from None
         except BillingException as error:
             if error.code == BillingErrorCode.BILLING_PLAN_UNAVAILABLE.code:
                 raise RuntimeError(
@@ -147,23 +136,19 @@ class BillingService:
         logger.info("Stripe startup verification succeeded (mode=%s).", mode)
 
     @asynccontextmanager
-    async def _provider(self) -> AsyncIterator[stripe.StripeClient]:
-        if not self.config().enabled:
+    async def _provider(self, *, startup: bool = False) -> AsyncIterator[PaymentSession]:
+        if not billing.config().enabled:
             raise BillingException(BillingErrorCode.BILLING_DISABLED)
-        http = stripe.HTTPXClient(timeout=5)
-        client = payments.client(http)
         try:
-            async with asyncio.timeout(20):
-                yield client
-        except (stripe.StripeError, TimeoutError):
-            # Never expose provider exception text, keys, URLs or payment payloads.
-            raise BillingException(BillingErrorCode.BILLING_UNAVAILABLE) from None
-        finally:
-            await http.close_async()
-            http.close()
+            async with payments.session() as session:
+                yield session
+        except BillingError as exc:
+            if startup and isinstance(exc, (AuthenticationRejected, PermissionDenied)):
+                raise
+            raise BillingException(BillingErrorCode[exc.code]) from None
 
-    async def _customer(self, client: stripe.StripeClient, user_id: int) -> str:
-        livemode = self.config().livemode
+    async def _customer(self, client: PaymentSession, user_id: int) -> str:
+        livemode = payments.livemode
         row = await BillingCustomers.reserve(user_id, livemode)
         if row.stripe_customer_id:
             return row.stripe_customer_id
@@ -172,9 +157,9 @@ class BillingService:
         # after an ambiguous remote success/local commit failure outside that window.
         if datetime.now(UTC) - created >= timedelta(hours=23):
             raise BillingException(BillingErrorCode.BILLING_RECONCILIATION_REQUIRED)
-        customer = await client.v1.customers.create_async(
+        customer = await client.create_customer(
             params={"metadata": {"billing_identity": row.creation_key, "user_id": str(user_id)}},
-            options={"idempotency_key": f"billing-customer:{row.creation_key}"},
+            idempotency_key=f"billing-customer:{row.creation_key}",
         )
         return await BillingCustomers.bind(user_id, livemode, customer.id)
 
@@ -182,7 +167,7 @@ class BillingService:
     async def create_setup(self, user_id: int, form: BillingSetupForm) -> BillingSetupResponse:
         async with self._provider() as client:
             customer_id = await self._customer(client, user_id)
-            session = await client.v1.checkout.sessions.create_async(
+            session = await client.create_checkout_session(
                 params={
                     "mode": "setup",
                     "customer": customer_id,
@@ -191,7 +176,7 @@ class BillingService:
                     **payments.setup_urls(),
                     "setup_intent_data": {"metadata": {"user_id": str(user_id)}},
                 },
-                options={"idempotency_key": f"billing-setup:{customer_id}:{form.request_id}"},
+                idempotency_key=f"billing-setup:{customer_id}:{form.request_id}",
             )
             if not session.url:
                 raise BillingException(BillingErrorCode.BILLING_UNAVAILABLE)
@@ -200,17 +185,12 @@ class BillingService:
     @observe_service("billing.setup_status")
     async def setup_status(self, user_id: int, session_id: str) -> BillingSetupStatusResponse:
         async with self._provider() as client:
-            row = await BillingCustomers.get(user_id, self.config().livemode)
+            row = await BillingCustomers.get(user_id, payments.livemode)
             if row is None or row.stripe_customer_id is None:
                 raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
-            try:
-                session = await client.v1.checkout.sessions.retrieve_async(
-                    session_id, params={"expand": ["setup_intent"]}
-                )
-            except stripe.InvalidRequestError as exc:
-                if exc.code == "resource_missing":
-                    raise BillingException(BillingErrorCode.BILLING_NOT_FOUND) from None
-                raise
+            session = await client.get_checkout_session(
+                session_id, params={"expand": ["setup_intent"]}
+            )
             if (
                 session.mode != "setup"
                 or session.customer != row.stripe_customer_id
@@ -241,15 +221,13 @@ class BillingService:
         starting_after: str | None,
     ) -> BillingPaymentMethodsResponse:
         async with self._provider() as client:
-            row = await BillingCustomers.get(user_id, self.config().livemode)
+            row = await BillingCustomers.get(user_id, payments.livemode)
             if row is None or row.stripe_customer_id is None:
                 return BillingPaymentMethodsResponse(items=[], has_more=False)
             params = {"type": method_type, "limit": limit}
             if starting_after:
                 params["starting_after"] = starting_after
-            methods = await client.v1.customers.payment_methods.list_async(
-                row.stripe_customer_id, params=params
-            )
+            methods = await client.list_customer_methods(row.stripe_customer_id, params=params)
             items = []
             for method in methods.data:
                 card = method.card if method.type == "card" else None
@@ -269,42 +247,8 @@ class BillingService:
                 next_cursor=items[-1].id if methods.has_more and items else None,
             )
 
-    async def _price(
-        self, client: stripe.StripeClient, plan: str, currency: str, price_id: str
-    ) -> BillingPriceResponse:
-        price = await client.v1.prices.retrieve_async(price_id)
-        recurring = price.recurring
-        if (
-            not price.active
-            or price.livemode != self.config().livemode
-            or price.currency != currency
-            or price.unit_amount is None
-            or price.unit_amount <= 0
-            or price.billing_scheme != "per_unit"
-            or not recurring
-            or recurring.interval != ("month" if plan.endswith("monthly") else "year")
-            or recurring.interval_count != 1
-            or recurring.usage_type != "licensed"
-        ):
-            raise BillingException(BillingErrorCode.BILLING_PLAN_UNAVAILABLE)
-        return BillingPriceResponse(plan=plan, currency=currency, amount=price.unit_amount)
-
-    @observe_service("billing.plans")
-    async def plans(self) -> BillingPlansResponse:
-        config = self.config()
-        if not config.enabled:
-            return BillingPlansResponse(enabled=False, livemode=config.livemode, prices=[])
-        async with self._provider() as client:
-            prices = [
-                await self._price(client, plan, currency, price_id)
-                for (plan, currency), price_id in payments.price_ids().items()
-            ]
-        return BillingPlansResponse(enabled=True, livemode=config.livemode, prices=prices)
-
-    async def _subscriptions(
-        self, client: stripe.StripeClient, customer_id: str
-    ) -> list[stripe.Subscription]:
-        subscriptions = await client.v1.subscriptions.list_async(
+    async def _subscriptions(self, client: PaymentSession, customer_id: str) -> list[PaymentRecord]:
+        subscriptions = await client.list_subscriptions(
             params={
                 "customer": customer_id,
                 "status": "all",
@@ -320,9 +264,7 @@ class BillingService:
             if item.status not in ("canceled", "incomplete_expired")
         ]
 
-    def _subscription_response(
-        self, subscription: stripe.Subscription
-    ) -> BillingSubscriptionResponse:
+    def _subscription_response(self, subscription: PaymentRecord) -> BillingSubscriptionResponse:
         items = subscription["items"].data
         mapped = payments.known_prices()
         match = mapped.get(items[0].price.id) if len(items) == 1 else None
@@ -342,7 +284,7 @@ class BillingService:
     ) -> BillingSubscriptionResponse:
         if not payments.enabled:
             raise BillingException(BillingErrorCode.BILLING_DISABLED)
-        async with BillingCustomers.locked(user_id, self.config().livemode) as row:
+        async with BillingCustomers.locked(user_id, payments.livemode) as row:
             if row is None or row.stripe_customer_id is None:
                 return BillingSubscriptionResponse(plan="free", status="none")
             if only_missing and row.subscription_snapshot is not None:
@@ -368,7 +310,7 @@ class BillingService:
     async def subscription(self, user_id: int) -> BillingSubscriptionResponse:
         if not payments.enabled:
             raise BillingException(BillingErrorCode.BILLING_DISABLED)
-        row = await BillingCustomers.get(user_id, self.config().livemode)
+        row = await BillingCustomers.get(user_id, payments.livemode)
         if row is None or row.stripe_customer_id is None:
             return BillingSubscriptionResponse(plan="free", status="none")
         if row.subscription_snapshot is not None:
@@ -386,9 +328,9 @@ class BillingService:
             price_id = payments.price_ids().get((form.plan, form.currency))
             if not price_id:
                 raise BillingException(BillingErrorCode.BILLING_PLAN_UNAVAILABLE)
-            await self._price(client, form.plan, form.currency, price_id)
+            await billing.price(client, form.plan, form.currency, price_id)
             customer_id = await self._customer(client, user_id)
-            reservation = await BillingCheckouts.reserve(user_id, self.config().livemode, price_id)
+            reservation = await BillingCheckouts.reserve(user_id, payments.livemode, price_id)
             # This read follows reservation so a just-completed expired attempt is observed.
             if await self._subscriptions(client, customer_id):
                 raise BillingException(BillingErrorCode.BILLING_CHECKOUT_CONFLICT)
@@ -399,7 +341,7 @@ class BillingService:
             ):
                 # Never change the parameters of an ambiguous reserved attempt or extend it.
                 raise BillingException(BillingErrorCode.BILLING_CHECKOUT_CONFLICT)
-            session = await client.v1.checkout.sessions.create_async(
+            session = await client.create_checkout_session(
                 params={
                     "mode": "subscription",
                     "customer": customer_id,
@@ -410,9 +352,7 @@ class BillingService:
                     "expires_at": expires_at,
                     "subscription_data": {"metadata": {"user_id": str(user_id)}},
                 },
-                options={
-                    "idempotency_key": f"billing-checkout:{customer_id}:{reservation.creation_key}"
-                },
+                idempotency_key=f"billing-checkout:{customer_id}:{reservation.creation_key}",
             )
             if session.status != "open" or not session.url:
                 raise BillingException(BillingErrorCode.BILLING_CHECKOUT_CONFLICT)
@@ -423,17 +363,12 @@ class BillingService:
         if not payments.enabled:
             raise BillingException(BillingErrorCode.BILLING_DISABLED)
         async with self._provider() as client:
-            row = await BillingCustomers.get(user_id, self.config().livemode)
+            row = await BillingCustomers.get(user_id, payments.livemode)
             if row is None or row.stripe_customer_id is None:
                 raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
-            try:
-                session = await client.v1.checkout.sessions.retrieve_async(
-                    session_id, params={"expand": ["subscription"]}
-                )
-            except stripe.InvalidRequestError as exc:
-                if exc.code == "resource_missing":
-                    raise BillingException(BillingErrorCode.BILLING_NOT_FOUND) from None
-                raise
+            session = await client.get_checkout_session(
+                session_id, params={"expand": ["subscription"]}
+            )
             if (
                 session.mode != "subscription"
                 or session.customer != row.stripe_customer_id
@@ -456,7 +391,7 @@ class BillingService:
             return BillingCheckoutStatusResponse(id=session.id, status=session.status, paid=paid)
 
     async def _managed_response(
-        self, client: stripe.StripeClient, subscription: stripe.Subscription
+        self, client: PaymentSession, subscription: PaymentRecord
     ) -> BillingSubscriptionResponse:
         result = self._subscription_response(subscription)
         pending_update = getattr(subscription, "pending_update", None)
@@ -464,10 +399,10 @@ class BillingService:
         if pending_update:
             invoice_id = getattr(subscription, "latest_invoice", None)
             if invoice_id:
-                invoice = await client.v1.invoices.retrieve_async(invoice_id)
+                invoice = await client.get_invoice(invoice_id)
                 if (
                     invoice.customer != subscription.customer
-                    or invoice.livemode != self.config().livemode
+                    or invoice.livemode != payments.livemode
                 ):
                     raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
                 url = getattr(invoice, "hosted_invoice_url", None)
@@ -483,11 +418,7 @@ class BillingService:
                     result.payment_url = url
         item = subscription["items"].data[0] if len(subscription["items"].data) == 1 else None
         schedule_id = getattr(subscription, "schedule", None)
-        schedule = (
-            await client.v1.subscription_schedules.retrieve_async(schedule_id)
-            if schedule_id
-            else None
-        )
+        schedule = await client.get_schedule(schedule_id) if schedule_id else None
         owned = not schedule or (
             getattr(schedule.metadata, "b4a_managed", None) == "period_end_v1"
             and schedule.customer == subscription.customer
@@ -545,7 +476,7 @@ class BillingService:
                     "end": result.current_period_end,
                     "cancel": subscription.cancel_at_period_end,
                     "schedule": schedule_id,
-                    "future": [phase.to_dict() for phase in future],
+                    "future": [dict(phase) for phase in future],
                     "pending_update_expires_at": getattr(pending_update, "expires_at", None),
                 },
                 sort_keys=True,
@@ -573,7 +504,7 @@ class BillingService:
             raise BillingException(BillingErrorCode.BILLING_DISABLED)
         async with (
             self._provider() as client,
-            BillingCustomers.locked(user_id, self.config().livemode) as row,
+            BillingCustomers.locked(user_id, payments.livemode) as row,
         ):
             if row is None or not row.stripe_customer_id:
                 raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
@@ -589,15 +520,15 @@ class BillingService:
                 and not current.can_manage
                 and form.plan in ("monthly", "annual", "pro_monthly", "pro_annual")
             ):
-                schedule = await client.v1.subscription_schedules.retrieve_async(schedule_id)
+                schedule = await client.get_schedule(schedule_id)
                 # Recover only the exact creation request Stripe has already accepted.
                 # An unrelated request key cannot create a second schedule on this subscription.
-                snapshot = subscription.to_dict()
+                snapshot = dict(subscription)
                 snapshot["schedule"] = None
-                original = payments.subscription(snapshot)
+                original = PaymentRecord(snapshot)
                 original_state = await self._managed_response(client, original)
                 phases = list(schedule.phases)
-                unchanged = len(phases) <= 1 and not schedule.to_dict().get("metadata", {})
+                unchanged = len(phases) <= 1 and not schedule.get("metadata", {})
                 if phases:
                     phase_items = phases[0]["items"]
                     unchanged = (
@@ -611,9 +542,9 @@ class BillingService:
                     and original_state.can_manage
                     and original_state.change_version == form.expected_version
                 ):
-                    created = await client.v1.subscription_schedules.create_async(
+                    created = await client.create_schedule(
                         params={"from_subscription": subscription.id},
-                        options={"idempotency_key": prefix + ":create"},
+                        idempotency_key=prefix + ":create",
                     )
                     if created.id == schedule_id and created.customer == subscription.customer:
                         current = original_state
@@ -635,32 +566,32 @@ class BillingService:
             schedule_id = getattr(subscription, "schedule", None)
             if target in ("free", "keep"):
                 if schedule_id:
-                    await client.v1.subscription_schedules.release_async(
+                    await client.release_schedule(
                         schedule_id,
                         params={"preserve_cancel_date": False},
-                        options={"idempotency_key": prefix + ":release"},
+                        idempotency_key=prefix + ":release",
                     )
-                await client.v1.subscriptions.update_async(
+                await client.update_subscription(
                     subscription.id,
                     params={"cancel_at_period_end": target == "free", "proration_behavior": "none"},
-                    options={"idempotency_key": prefix + ":cancel"},
+                    idempotency_key=prefix + ":cancel",
                 )
             else:
                 price_id = payments.price_ids().get((target, current.currency))
                 if not price_id:
                     raise BillingException(BillingErrorCode.BILLING_PLAN_UNAVAILABLE)
-                await self._price(client, target, current.currency, price_id)
+                await billing.price(client, target, current.currency, price_id)
                 # A higher tier is available only after Stripe collects the prorated charge.
                 upgrading = target.startswith("pro_") and current.plan in ("monthly", "annual")
                 if upgrading:
                     if schedule_id:
-                        await client.v1.subscription_schedules.release_async(
+                        await client.release_schedule(
                             schedule_id,
                             params={"preserve_cancel_date": True},
-                            options={"idempotency_key": prefix + ":release-upgrade"},
+                            idempotency_key=prefix + ":release-upgrade",
                         )
                     item = subscription["items"].data[0]
-                    updated = await client.v1.subscriptions.update_async(
+                    updated = await client.update_subscription(
                         subscription.id,
                         params={
                             "items": [{"id": item.id, "price": price_id, "quantity": 1}],
@@ -668,27 +599,27 @@ class BillingService:
                             "proration_behavior": "always_invoice",
                             "cancel_at_period_end": False,
                         },
-                        options={"idempotency_key": prefix + ":upgrade"},
+                        idempotency_key=prefix + ":upgrade",
                     )
                     return BillingCustomers.save_subscription_snapshot(
                         row, await self._managed_response(client, updated), updated.id
                     )
                 if subscription.cancel_at_period_end:
-                    await client.v1.subscriptions.update_async(
+                    await client.update_subscription(
                         subscription.id,
                         params={"cancel_at_period_end": False, "proration_behavior": "none"},
-                        options={"idempotency_key": prefix + ":resume"},
+                        idempotency_key=prefix + ":resume",
                     )
                 if not schedule_id:
-                    schedule = await client.v1.subscription_schedules.create_async(
+                    schedule = await client.create_schedule(
                         params={"from_subscription": subscription.id},
-                        options={"idempotency_key": prefix + ":create"},
+                        idempotency_key=prefix + ":create",
                     )
                     schedule_id = schedule.id
                 else:
-                    schedule = await client.v1.subscription_schedules.retrieve_async(schedule_id)
+                    schedule = await client.get_schedule(schedule_id)
                 item = subscription["items"].data[0]
-                await client.v1.subscription_schedules.update_async(
+                await client.update_schedule(
                     schedule_id,
                     params={
                         "end_behavior": "release",
@@ -713,9 +644,9 @@ class BillingService:
                             },
                         ],
                     },
-                    options={"idempotency_key": prefix + ":update"},
+                    idempotency_key=prefix + ":update",
                 )
-            updated = await client.v1.subscriptions.retrieve_async(subscription.id)
+            updated = await client.get_subscription(subscription.id)
             return BillingCustomers.save_subscription_snapshot(
                 row, await self._managed_response(client, updated), updated.id
             )
@@ -723,10 +654,10 @@ class BillingService:
     @observe_service("billing.profile")
     async def profile(self, user_id: int) -> BillingProfileResponse:
         async with self._provider() as client:
-            row = await BillingCustomers.get(user_id, self.config().livemode)
+            row = await BillingCustomers.get(user_id, payments.livemode)
             if not row or not row.stripe_customer_id:
                 return BillingProfileResponse(portal_enabled=bool(payments.portal_id))
-            customer = await client.v1.customers.retrieve_async(row.stripe_customer_id)
+            customer = await client.get_customer(row.stripe_customer_id)
             if getattr(customer, "deleted", False):
                 raise BillingException(BillingErrorCode.BILLING_RECONCILIATION_REQUIRED)
             address = getattr(customer, "address", None)
@@ -760,15 +691,15 @@ class BillingService:
     ) -> BillingProfileResponse:
         async with self._provider() as client:
             customer_id = await self._customer(client, user_id)
-            async with BillingCustomers.locked(user_id, self.config().livemode):
-                await client.v1.customers.update_async(
+            async with BillingCustomers.locked(user_id, payments.livemode):
+                await client.update_customer(
                     customer_id,
                     params={
                         "email": form.email.strip(),
                         "name": form.name.strip(),
                         "address": form.address.model_dump(),
                     },
-                    options={"idempotency_key": f"profile:{customer_id}:{form.request_id}"},
+                    idempotency_key=f"profile:{customer_id}:{form.request_id}",
                 )
         return await self.profile(user_id)
 
@@ -778,17 +709,14 @@ class BillingService:
     ) -> BillingProfileResponse:
         async with (
             self._provider() as client,
-            BillingCustomers.locked(user_id, self.config().livemode) as row,
+            BillingCustomers.locked(user_id, payments.livemode) as row,
         ):
             if not row or not row.stripe_customer_id:
                 raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
-            method = await client.v1.payment_methods.retrieve_async(method_id)
-            if (
-                method.customer != row.stripe_customer_id
-                or method.livemode != self.config().livemode
-            ):
+            method = await client.get_payment_method(method_id)
+            if method.customer != row.stripe_customer_id or method.livemode != payments.livemode:
                 raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
-            customer = await client.v1.customers.retrieve_async(row.stripe_customer_id)
+            customer = await client.get_customer(row.stripe_customer_id)
             subscriptions = await self._subscriptions(client, row.stripe_customer_id)
             if len(subscriptions) > 1:
                 raise BillingException(BillingErrorCode.BILLING_RECONCILIATION_REQUIRED)
@@ -802,28 +730,26 @@ class BillingService:
             if form.action == "remove":
                 if active_default == method_id or (subscriptions and not active_default):
                     raise BillingException(BillingErrorCode.BILLING_METHOD_REQUIRED)
-                await client.v1.payment_methods.detach_async(
-                    method_id, options={"idempotency_key": prefix + ":detach"}
-                )
+                await client.detach_payment_method(method_id, idempotency_key=prefix + ":detach")
                 if default == method_id:
-                    await client.v1.customers.update_async(
+                    await client.update_customer(
                         row.stripe_customer_id,
                         params={"invoice_settings": {"default_payment_method": ""}},
-                        options={"idempotency_key": prefix + ":clear"},
+                        idempotency_key=prefix + ":clear",
                     )
             else:
                 if method.type not in ("card", "link"):
                     raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
-                await client.v1.customers.update_async(
+                await client.update_customer(
                     row.stripe_customer_id,
                     params={"invoice_settings": {"default_payment_method": method_id}},
-                    options={"idempotency_key": prefix + ":customer"},
+                    idempotency_key=prefix + ":customer",
                 )
                 for subscription in subscriptions:
-                    await client.v1.subscriptions.update_async(
+                    await client.update_subscription(
                         subscription.id,
                         params={"default_payment_method": method_id},
-                        options={"idempotency_key": prefix + ":subscription"},
+                        idempotency_key=prefix + ":subscription",
                     )
         return await self.profile(user_id)
 
@@ -831,32 +757,29 @@ class BillingService:
     async def create_card_setup(
         self, user_id: int, form: BillingSetupForm
     ) -> BillingCardSetupResponse:
-        if not self.config().publishable_key:
+        if not billing.config().publishable_key:
             raise BillingException(BillingErrorCode.BILLING_PLAN_UNAVAILABLE)
         async with self._provider() as client:
             customer_id = await self._customer(client, user_id)
-            intent = await client.v1.setup_intents.create_async(
+            intent = await client.create_setup_intent(
                 params={
                     "customer": customer_id,
                     "payment_method_types": ["card"],
                     "usage": "off_session",
                     "metadata": {"b4a_user_id": str(user_id)},
                 },
-                options={"idempotency_key": f"card-setup:{customer_id}:{form.request_id}"},
+                idempotency_key=f"card-setup:{customer_id}:{form.request_id}",
             )
             return BillingCardSetupResponse(id=intent.id, client_secret=intent.client_secret)
 
     @observe_service("billing.card_setup_status")
     async def card_setup_status(self, user_id: int, intent_id: str) -> BillingCardSetupStatus:
         async with self._provider() as client:
-            row = await BillingCustomers.get(user_id, self.config().livemode)
+            row = await BillingCustomers.get(user_id, payments.livemode)
             if not row or not row.stripe_customer_id:
                 raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
-            intent = await client.v1.setup_intents.retrieve_async(intent_id)
-            if (
-                intent.customer != row.stripe_customer_id
-                or intent.livemode != self.config().livemode
-            ):
+            intent = await client.get_setup_intent(intent_id)
+            if intent.customer != row.stripe_customer_id or intent.livemode != payments.livemode:
                 raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
             return BillingCardSetupStatus(
                 registered=intent.status == "succeeded" and bool(intent.payment_method)
@@ -879,19 +802,19 @@ class BillingService:
         self, user_id: int, limit: int = 4, starting_after: str | None = None
     ) -> BillingInvoicesResponse:
         async with self._provider() as client:
-            row = await BillingCustomers.get(user_id, self.config().livemode)
+            row = await BillingCustomers.get(user_id, payments.livemode)
             if not row or not row.stripe_customer_id:
                 return BillingInvoicesResponse(items=[], has_more=False)
             params = {"customer": row.stripe_customer_id, "limit": limit}
             if starting_after:
-                cursor = await client.v1.invoices.retrieve_async(starting_after)
+                cursor = await client.get_invoice(starting_after)
                 if (
                     cursor.customer != row.stripe_customer_id
-                    or cursor.livemode != self.config().livemode
+                    or cursor.livemode != payments.livemode
                 ):
                     raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
                 params["starting_after"] = starting_after
-            invoices = await client.v1.invoices.list_async(params=params)
+            invoices = await client.list_invoices(params=params)
             return BillingInvoicesResponse(
                 items=[self._invoice_summary(item) for item in invoices.data],
                 has_more=invoices.has_more,
@@ -901,11 +824,11 @@ class BillingService:
     @observe_service("billing.invoice_detail")
     async def invoice_detail(self, user_id: int, invoice_id: str) -> BillingInvoiceDetail:
         async with self._provider() as client:
-            row = await BillingCustomers.get(user_id, self.config().livemode)
+            row = await BillingCustomers.get(user_id, payments.livemode)
             if not row or not row.stripe_customer_id:
                 raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
-            item = await client.v1.invoices.retrieve_async(invoice_id)
-            if item.customer != row.stripe_customer_id or item.livemode != self.config().livemode:
+            item = await client.get_invoice(invoice_id)
+            if item.customer != row.stripe_customer_id or item.livemode != payments.livemode:
                 raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
             return BillingInvoiceDetail(
                 **self._invoice_summary(item).model_dump(),
@@ -950,18 +873,18 @@ class BillingService:
                         "redirect": {"return_url": return_url},
                     },
                 }
-            session = await client.v1.billing_portal.sessions.create_async(
+            session = await client.create_portal_session(
                 params=params,
-                options={"idempotency_key": f"billing-portal:{customer_id}:{form.request_id}"},
+                idempotency_key=f"billing-portal:{customer_id}:{form.request_id}",
             )
             return BillingSetupResponse(id=session.id, url=session.url)
 
-    async def _portal_configuration(self, client: stripe.StripeClient):
-        config = await client.v1.billing_portal.configurations.retrieve_async(payments.portal_id)
+    async def _portal_configuration(self, client: PaymentSession):
+        config = await client.get_portal_configuration(payments.portal_id)
         features = config.features
         if (
             not config.active
-            or config.livemode != self.config().livemode
+            or config.livemode != payments.livemode
             or features.subscription_cancel.enabled
             or features.subscription_update.enabled
             or not features.customer_update.enabled

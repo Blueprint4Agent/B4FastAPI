@@ -12,12 +12,14 @@ from app.core.error import (
     ServiceException,
     service_exception_to_http,
 )
+from app.core.error.billing_exception import BillingErrorCode, BillingException
 from app.core.error.inbox_exception import InboxErrorCode, InboxException
 from app.core.error.inquiry_exception import InquiryErrorCode, InquiryException
 from app.core.observability.error_logging import exception_log_level
 from app.core.observability.logging import get_logger
 from app.modules.api_key.exceptions import APIKeyError
 from app.modules.authorization.exceptions import CredentialOwnerMismatch, CredentialsRequired
+from app.modules.billing.exceptions import BillingError
 from app.modules.inbox.exceptions import InboxItemNotFound
 from app.modules.inquiry.exceptions import InquiryError
 from app.modules.oauth.exceptions import (
@@ -86,6 +88,12 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def inquiry_exception_handler(request: Request, exc: InquiryError):
         code = InquiryErrorCode[exc.code.removeprefix("INQUIRY_")]
         return await service_exception_handler(request, InquiryException(code))
+
+    @app.exception_handler(BillingError)
+    async def billing_exception_handler(request: Request, exc: BillingError):
+        return await service_exception_handler(
+            request, BillingException(BillingErrorCode[exc.code])
+        )
 
     @app.exception_handler(DomainError)
     async def domain_exception_handler(request: Request, exc: DomainError):

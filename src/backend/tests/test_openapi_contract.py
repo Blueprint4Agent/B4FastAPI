@@ -195,3 +195,16 @@ def test_workflow_and_nested_authentication_errors_are_documented(contract_app):
     assert "413" not in paths["/api/v1/auth/me/photo"]["delete"]["responses"]
     canonical = contract_app.openapi()["paths"]["/api/v1/auth/login"]["post"]["responses"]
     assert "examples" not in canonical["403"]["content"]["application/json"]
+
+
+def test_billing_catalog_swagger_errors(contract_app):
+    # Given/When: the two catalog endpoints have different failure paths.
+    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    settings = paths["/api/v1/billing/config"]["get"]["responses"]
+    plans = paths["/api/v1/billing/plans"]["get"]["responses"]
+    # Then: only the remote operation advertises provider failures.
+    assert "502" not in settings and "503" not in settings
+    assert set(plans["502"]["content"]["application/json"]["examples"]) == {"BILLING_UNAVAILABLE"}
+    assert set(plans["503"]["content"]["application/json"]["examples"]) == {
+        "BILLING_PLAN_UNAVAILABLE"
+    }

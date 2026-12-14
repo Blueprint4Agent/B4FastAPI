@@ -167,12 +167,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         "livemode": False,
         "items": {"data": [{"price": {"id": "price_MONTHLY_KRW"}}]},
     }
-    sub = stripe.StripeObject.construct_from(obj, None)
-    provider = SimpleNamespace(
-        v1=SimpleNamespace(
-            subscriptions=SimpleNamespace(retrieve_async=AsyncMock(return_value=sub))
-        )
-    )
+    provider = SimpleNamespace(get_subscription=AsyncMock(return_value=obj))
 
     @asynccontextmanager
     async def context(self):
