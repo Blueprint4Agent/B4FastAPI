@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 
@@ -6,25 +6,17 @@ from app.core.error.billing_exception import billing_error_responses
 from app.core.error.response_contracts import current_user_error_responses
 from app.deps import get_current_user
 from app.models.billing import (
-    BillingCardSetupResponse,
-    BillingCardSetupStatus,
     BillingChangeForm,
     BillingCheckoutForm,
     BillingCheckoutStatusResponse,
     BillingInvoiceDetail,
     BillingInvoicesResponse,
-    BillingMethodForm,
-    BillingPaymentMethodsResponse,
     BillingPortalForm,
-    BillingProfileForm,
-    BillingProfileResponse,
-    BillingSetupForm,
-    BillingSetupResponse,
-    BillingSetupStatusResponse,
     BillingSubscriptionResponse,
 )
 from app.services.billing import BillingService
 from app.usecases.contracts.account import UserResponse
+from app.usecases.contracts.billing_account import BillingSetupResponse
 
 
 def no_store(response: Response) -> None:
@@ -37,39 +29,6 @@ router = APIRouter(
         billing_error_responses(),
     ),
 )
-
-
-@router.post(
-    "/setup-sessions", response_model=BillingSetupResponse, status_code=status.HTTP_201_CREATED
-)
-async def create_setup(
-    form: BillingSetupForm,
-    current_user: UserResponse = Depends(get_current_user),
-    service: BillingService = Depends(BillingService),
-) -> BillingSetupResponse:
-    return await service.create_setup(current_user.id, form)
-
-
-@router.get("/setup-sessions/{session_id}", response_model=BillingSetupStatusResponse)
-async def setup_status(
-    session_id: Annotated[str, Path(pattern=r"^cs_[A-Za-z0-9_]+$", max_length=255)],
-    current_user: UserResponse = Depends(get_current_user),
-    service: BillingService = Depends(BillingService),
-) -> BillingSetupStatusResponse:
-    return await service.setup_status(current_user.id, session_id)
-
-
-@router.get("/payment-methods", response_model=BillingPaymentMethodsResponse)
-async def list_payment_methods(
-    method_type: Literal["card", "link"] = "card",
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    starting_after: Annotated[
-        str | None, Query(pattern=r"^pm_[A-Za-z0-9]+$", max_length=255)
-    ] = None,
-    current_user: UserResponse = Depends(get_current_user),
-    service: BillingService = Depends(BillingService),
-) -> BillingPaymentMethodsResponse:
-    return await service.list_payment_methods(current_user.id, method_type, limit, starting_after)
 
 
 @router.get("/subscription", response_model=BillingSubscriptionResponse)
@@ -109,14 +68,6 @@ async def change_subscription(
     return await service.change_subscription(current_user.id, form)
 
 
-@router.get("/profile", response_model=BillingProfileResponse)
-async def billing_profile(
-    current_user: UserResponse = Depends(get_current_user),
-    service: BillingService = Depends(BillingService),
-) -> BillingProfileResponse:
-    return await service.profile(current_user.id)
-
-
 @router.get("/invoices", response_model=BillingInvoicesResponse)
 async def billing_invoices(
     limit: Annotated[int, Query(ge=1, le=100)] = 4,
@@ -147,42 +98,3 @@ async def billing_portal(
     service: BillingService = Depends(BillingService),
 ) -> BillingSetupResponse:
     return await service.portal(current_user.id, form)
-
-
-@router.put("/profile", response_model=BillingProfileResponse)
-async def update_billing_profile(
-    form: BillingProfileForm,
-    current_user: UserResponse = Depends(get_current_user),
-    service: BillingService = Depends(BillingService),
-) -> BillingProfileResponse:
-    return await service.update_profile(current_user.id, form)
-
-
-@router.post("/payment-methods/{method_id}", response_model=BillingProfileResponse)
-async def manage_billing_method(
-    method_id: Annotated[str, Path(pattern=r"^pm_[A-Za-z0-9]+$", max_length=255)],
-    form: BillingMethodForm,
-    current_user: UserResponse = Depends(get_current_user),
-    service: BillingService = Depends(BillingService),
-) -> BillingProfileResponse:
-    return await service.manage_method(current_user.id, method_id, form)
-
-
-@router.post(
-    "/card-setups", response_model=BillingCardSetupResponse, status_code=status.HTTP_201_CREATED
-)
-async def create_card_setup(
-    form: BillingSetupForm,
-    current_user: UserResponse = Depends(get_current_user),
-    service: BillingService = Depends(BillingService),
-) -> BillingCardSetupResponse:
-    return await service.create_card_setup(current_user.id, form)
-
-
-@router.get("/card-setups/{intent_id}", response_model=BillingCardSetupStatus)
-async def card_setup_status(
-    intent_id: Annotated[str, Path(pattern=r"^seti_[A-Za-z0-9]+$", max_length=255)],
-    current_user: UserResponse = Depends(get_current_user),
-    service: BillingService = Depends(BillingService),
-) -> BillingCardSetupStatus:
-    return await service.card_setup_status(current_user.id, intent_id)

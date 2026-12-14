@@ -509,7 +509,7 @@ def test_server_reconciliation_repairs_missing_webhook(integration_client, manag
     from sqlalchemy import update
 
     from app.common.providers.database import get_db
-    from app.models.billing import BillingCustomer
+    from app.modules.billing.infrastructure.schema import BillingCustomer
     from app.services.billing_reconciliation import reconcile_subscriptions
 
     provider, _state = managed

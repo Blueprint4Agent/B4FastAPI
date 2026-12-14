@@ -7,10 +7,10 @@ from fastapi.testclient import TestClient
 from app.config.runtime import billing_config
 from app.deps import get_current_user
 from app.main import register_exception_handlers
-from app.models.billing import BillingSetupResponse
 from app.routers.v1.billing import router
+from app.routers.v1.billing_account import router as account_router
 from app.routers.v1.billing_catalog import router as catalog_router
-from app.services.billing import BillingService
+from app.usecases.contracts.billing_account import BillingSetupResponse
 from tests.fixtures.billing_data import SETUP_REQUEST
 
 pytestmark = pytest.mark.api_test
@@ -22,24 +22,24 @@ def billing_app():
     register_exception_handlers(app)
     app.include_router(router, prefix="/api/v1/billing")
     app.include_router(catalog_router, prefix="/api/v1/billing")
+    app.include_router(account_router, prefix="/api/v1/billing")
     return app
 
 
-def test_setup_success_passes_session_owner(billing_app, sample_user):
+def test_setup_success_passes_session_owner(billing_app, sample_user, monkeypatch):
     """Scenario: the route uses the authenticated owner and disables response caching."""
-    # Given: a fake domain service and an authenticated principal.
-    service = BillingService()
-    service.create_setup = AsyncMock(
+    # Given: a fake public action and an authenticated principal.
+    create_setup = AsyncMock(
         return_value=BillingSetupResponse(id="cs_test_fixture", url="https://checkout.stripe.com/x")
     )
     billing_app.dependency_overrides[get_current_user] = lambda: sample_user
-    billing_app.dependency_overrides[BillingService] = lambda: service
+    monkeypatch.setattr("app.usecases.billing_account.create_setup", create_setup)
     # When: a valid setup request is posted.
     response = TestClient(billing_app).post("/api/v1/billing/setup-sessions", json=SETUP_REQUEST)
     # Then: a hosted URL is returned and no caller-selected user is used.
     assert response.status_code == 201
     assert response.headers["cache-control"] == "no-store"
-    assert service.create_setup.call_args.args[0] == sample_user.id
+    assert create_setup.call_args.args[0] == sample_user.id
 
 
 @pytest.mark.parametrize(

@@ -67,6 +67,7 @@ src/backend/
     usecases/
       inbox/
       inquiry/
+      billing_account/
       billing_catalog/
       notifications/
       events/
@@ -206,6 +207,10 @@ src/backend/
 1. 서비스 간 공유 가능한 재사용 기술 헬퍼
 2. 쿠키 이름과 속성 등 HTTP 처리에 필요한 기술 함수
 3. 도메인 정책 결정 로직 보유 금지
+
+- `app/usecases/billing_account/`와 `app/modules/billing/`
+1. 결제 수단 등록 세션, 카드 등록, 결제 수단 관리, 고객 정보 조회·수정을 여덟 개 유즈케이스로 처리한다. 인증된 사용자로 고객을 식별한다. 모듈은 소유권, 운영 모드, 등록 완료 여부와 삭제 시 구독의 기본 결제 수단을 확인한다.
+2. SQL 어댑터는 외부 호출 전에 재시도 키를 커밋하고 고객 ID를 최초 한 번만 연결한다. 변경 작업은 구독 관리와 같은 고객 행을 잠근다. 결제 테이블 두 개의 매핑은 모듈 인프라에 둔다.
 
 - `app/usecases/billing_catalog/`와 `app/modules/billing/`
 1. 결제 설정과 요금제 조회 라우터는 공개 유즈케이스를 호출한다. 두 API 모두 인증이 필요하고 캐시를 금지한다. 결제가 비활성화되었거나 설정이 유효하지 않으면 결제 세션을 열지 않고 빈 요금제 목록을 반환한다.

@@ -220,3 +220,30 @@ def test_invoice_history_paging_and_detail_are_customer_scoped(integration_clien
         ).status_code
         == 404
     )
+
+
+@pytest.mark.parametrize("incomplete", [True, False])
+def test_removal_requires_complete_subscription_state_and_safe_default(
+    integration_client, native, incomplete
+):
+    # Given: the subscription default is expanded and differs from the customer default.
+    headers = mapped(integration_client)
+    page = native.v1.subscriptions.list_async.return_value
+    page.data[0].default_payment_method = stripe_object(id="pm_fixture")
+    page.has_more = incomplete
+    native.v1.customers.retrieve_async.return_value.invoice_settings.default_payment_method = (
+        "pm_other"
+    )
+    # When: the owner attempts to detach the active default.
+    response = integration_client.post(
+        "/api/v1/billing/payment-methods/pm_fixture",
+        headers=headers,
+        json={**SETUP_REQUEST, "action": "remove"},
+    )
+    # Then: incomplete data and an active default both prevent provider writes.
+    assert response.status_code == 409
+    expected = "BILLING_RECONCILIATION_REQUIRED" if incomplete else "BILLING_METHOD_REQUIRED"
+    assert response.json()["detail"]["error"] == expected
+    native.v1.payment_methods.detach_async.assert_not_awaited()
+    native.v1.customers.update_async.assert_not_awaited()
+    native.v1.subscriptions.update_async.assert_not_awaited()

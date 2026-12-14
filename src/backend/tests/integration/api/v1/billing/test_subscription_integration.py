@@ -11,7 +11,8 @@ from sqlalchemy import update
 
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config
-from app.models.billing import BillingCheckout, BillingCheckouts
+from app.models.billing import BillingCheckouts
+from app.modules.billing.infrastructure.schema import BillingCheckout
 from app.services.billing import BillingService
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object

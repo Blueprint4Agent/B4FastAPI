@@ -5,9 +5,9 @@ import pytest
 import stripe
 from sqlalchemy import delete
 
+from app.bindings.billing import billing_repository
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config
-from app.models.billing import BillingCustomers
 from app.models.user import User
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
@@ -60,8 +60,8 @@ def test_card_setup_from_empty_state_reuses_customer(integration_client, provide
         assert result.status_code == 201, result.text
     # Then: one customer mapping is persisted and real service status validates ownership.
     provider.v1.customers.create_async.assert_awaited_once()
-    row = asyncio.run(BillingCustomers.get(user_id, False))
-    assert row.stripe_customer_id == "cus_fixture"
+    row = asyncio.run(billing_repository.get(user_id, False))
+    assert row.customer_id == "cus_fixture"
     result = client.get("/api/v1/billing/setup-sessions/cs_test_fixture", headers=headers)
     assert result.status_code == 200
     assert result.json()["registered"] is True
@@ -86,19 +86,19 @@ def test_customer_reservation_is_concurrent_and_mode_isolated(integration_client
 
     async def exercise():
         # When: requests race before either has created a remote customer.
-        rows = await asyncio.gather(*[BillingCustomers.reserve(user_id, False) for _ in range(4)])
-        live = await BillingCustomers.reserve(user_id, True)
+        rows = await asyncio.gather(*[billing_repository.reserve(user_id, False) for _ in range(4)])
+        live = await billing_repository.reserve(user_id, True)
         # Then: the durable idempotency identity is shared only within the same mode.
         assert len({row.creation_key for row in rows}) == 1
         assert live.creation_key != rows[0].creation_key
-        await BillingCustomers.bind(user_id, False, "cus_first")
-        assert await BillingCustomers.bind(user_id, False, "cus_late") == "cus_first"
+        await billing_repository.bind(user_id, False, "cus_first")
+        assert await billing_repository.bind(user_id, False, "cus_late") == "cus_first"
         # When/Then: deleting an owner cascades the local identities without remote calls.
         async with get_db() as db:
             await db.execute(delete(User).where(User.id == user_id))
             await db.commit()
-        assert await BillingCustomers.get(user_id, False) is None
-        assert await BillingCustomers.get(user_id, True) is None
+        assert await billing_repository.get(user_id, False) is None
+        assert await billing_repository.get(user_id, True) is None
 
     asyncio.run(exercise())
 
@@ -146,5 +146,5 @@ def test_existing_account_can_add_billing_identity(seeded_primary_client, provid
     assert result.status_code == 201
     after = client.get("/api/v1/auth/me", headers=headers).json()
     assert before == after
-    row = asyncio.run(BillingCustomers.get(before["id"], False))
-    assert row.stripe_customer_id == "cus_fixture"
+    row = asyncio.run(billing_repository.get(before["id"], False))
+    assert row.customer_id == "cus_fixture"

@@ -8,9 +8,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import stripe
 
+from app.bindings.billing import billing_repository
 from app.config.runtime import billing_config
-from app.models.billing import BillingCustomers, BillingSetupForm
-from app.services.billing import BillingService
+from app.usecases import billing_account
+from app.usecases.contracts.billing_account import BillingSetupForm
 from tests.fixtures.billing_data import SETUP_REQUEST
 
 
@@ -24,9 +25,9 @@ def test_actual_sdk_setup_status_and_customer_method_protocol(monkeypatch):
         "STRIPE_SETUP_CANCEL_URL": "http://localhost:5173/settings",
     }.items():
         monkeypatch.setattr(billing_config, key, value)
-    row = SimpleNamespace(stripe_customer_id="cus_fixture", livemode=False)
-    monkeypatch.setattr(BillingCustomers, "get", AsyncMock(return_value=row))
-    monkeypatch.setattr(BillingCustomers, "reserve", AsyncMock(return_value=row))
+    row = SimpleNamespace(customer_id="cus_fixture", livemode=False)
+    monkeypatch.setattr(billing_repository, "get", AsyncMock(return_value=row))
+    monkeypatch.setattr(billing_repository, "reserve", AsyncMock(return_value=row))
     requests = []
 
     async def transport(self, method, url, headers, post_data=None, **kwargs):
@@ -83,7 +84,7 @@ def test_actual_sdk_setup_status_and_customer_method_protocol(monkeypatch):
 
     async def exercise():
         # When: all registration operations use the actual installed Stripe SDK.
-        service = BillingService()
+        service = billing_account
         setup = await service.create_setup(1, BillingSetupForm(**SETUP_REQUEST))
         status = await service.setup_status(1, setup.id)
         methods = await service.list_payment_methods(1, "card", 20, "pm_previous")

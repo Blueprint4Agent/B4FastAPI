@@ -54,7 +54,10 @@ PHOTO_ERRORS = (
 
 
 def _contract(node: Dependant):
-    if getattr(node.call, "__module__", None) == "app.routers.v1.billing_catalog":
+    if getattr(node.call, "__module__", None) in {
+        "app.routers.v1.billing_catalog",
+        "app.routers.v1.billing_account",
+    }:
         return current_user_error_responses(billing_error_responses())
     operation = getattr(node.call, "error_codes", ())
     dependencies = list(

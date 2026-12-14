@@ -27,3 +27,15 @@ class PermissionDenied(ProviderUnavailable):
 
 class SessionNotFound(BillingError):
     code = "BILLING_NOT_FOUND"
+
+
+class BillingDisabled(BillingError):
+    code = "BILLING_DISABLED"
+
+
+class ReconciliationRequired(BillingError):
+    code = "BILLING_RECONCILIATION_REQUIRED"
+
+
+class PaymentMethodRequired(BillingError):
+    code = "BILLING_METHOD_REQUIRED"

@@ -208,3 +208,16 @@ def test_billing_catalog_swagger_errors(contract_app):
     assert set(plans["503"]["content"]["application/json"]["examples"]) == {
         "BILLING_PLAN_UNAVAILABLE"
     }
+
+
+def test_billing_account_swagger_errors(contract_app):
+    # Given: a payment method change and a read-only method list.
+    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    methods = paths["/api/v1/billing/payment-methods"]
+    change = paths["/api/v1/billing/payment-methods/{method_id}"]
+    # Then: only changes can conflict with a subscription.
+    assert "409" not in methods["get"]["responses"]
+    assert set(change["post"]["responses"]["409"]["content"]["application/json"]["examples"]) == {
+        "BILLING_RECONCILIATION_REQUIRED",
+        "BILLING_METHOD_REQUIRED",
+    }

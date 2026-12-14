@@ -67,6 +67,7 @@ src/backend/
     usecases/
       inbox/
       inquiry/
+      billing_account/
       billing_catalog/
       notifications/
       events/
@@ -209,6 +210,10 @@ src/backend/
 1. Reusable technical helpers shared across services
 2. Transport helpers such as cookie names and attributes
 3. Should not own domain policy decisions
+
+- `app/usecases/billing_account/` and `app/modules/billing/`
+1. Hosted setup, native card registration, payment methods and customer profiles use eight actions. The authenticated user determines the customer. The module checks ownership, mode, registration status and the subscription default before removal.
+2. The SQL adapter commits the retry identity before provider calls, then binds the customer once. Changes use the same customer row lock as subscription management. Both billing tables are mapped in module infrastructure.
 
 - `app/usecases/billing_catalog/` and `app/modules/billing/`
 1. The catalog router calls public config and plan actions. Both require authentication and disable caching. Disabled or invalid configuration produces an empty catalog without opening a payment session.

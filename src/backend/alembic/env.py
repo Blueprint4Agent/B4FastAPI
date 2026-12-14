@@ -13,9 +13,9 @@ from app.infrastructure.database.base import Base
 # Ensure models are imported so Base.metadata includes every mapped table.
 from app.models import (
     api_key,  # noqa: F401
-    billing,  # noqa: F401
     user,  # noqa: F401
 )
+from app.modules.billing.infrastructure.schema import BillingCheckout, BillingCustomer  # noqa: F401
 from app.modules.inbox.infrastructure.schema import InboxRow  # noqa: F401
 from app.modules.inquiry.infrastructure.schema import InquiryMessageRow, InquiryRow  # noqa: F401
 from app.modules.notification.infrastructure.schema import NotificationRow  # noqa: F401

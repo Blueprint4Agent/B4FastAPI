@@ -55,7 +55,6 @@ def qualified(node: ast.expr, bindings: dict[str, str]) -> str:
 # The phased migration reuses only the exact legacy row belonging to each adapter.
 ADAPTER_IMPORTS = {
     "api_key": {"app.models.api_key.APIKey"},
-    "billing": {"app.models.billing.BillingCheckout"},
     "profile_photo": {
         "app.models.profile_photo.PhotoPersistenceError", "app.models.profile_photo.ProfilePhotos",
         "app.core.observability.logging.get_logger",
@@ -79,7 +78,7 @@ ADAPTER_IMPORTS = {
 
 SESSION_WORKFLOWS = {"sign_in", "oauth", "session"}
 ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
-    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog",
+    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog", "billing_account",
 }
 
 # Public packages assemble operations from shared ports. Leaf use cases stay injectable.
@@ -164,6 +163,12 @@ def modular_import_allowed(module: str, target: str) -> bool:
                 return True
             if within(target, module) or target in WORKFLOW_IMPORTS:
                 return True
+        if within(module, "app.usecases.billing_account") and target in {
+            "app.modules.billing.interface.HostedSetup", "app.modules.billing.interface.HostedStatus",
+            "app.modules.billing.interface.CardSetup", "app.modules.billing.interface.CardStatus",
+            "app.modules.billing.interface.MethodPage", "app.modules.billing.interface.Profile",
+        }:
+            return True
         if module == "app.usecases.billing_catalog.config" and target == "app.modules.billing.interface.BillingSettings":
             return True
         if module == "app.usecases.billing_catalog.plans" and target == "app.modules.billing.interface.PlanCatalog":
@@ -203,7 +208,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return True
     if layer == "exceptions":
         return target == "app.common.exceptions.DomainError"
-    if module in {"app.modules.notification.infrastructure.schema", "app.modules.inbox.infrastructure.schema", "app.modules.inquiry.infrastructure.schema"} and target == "app.infrastructure.database.base.Base":
+    if module in {"app.modules.notification.infrastructure.schema", "app.modules.inbox.infrastructure.schema", "app.modules.inquiry.infrastructure.schema", "app.modules.billing.infrastructure.schema"} and target == "app.infrastructure.database.base.Base":
         return True
     if module == "app.modules.user.infrastructure.accounts" and target in {
         "app.models.user.Users",
@@ -263,7 +268,7 @@ def main() -> int:
     schemas = set(SCHEMA_BASES)
     classes = {}
     for module, tree, refs in files.values():
-        if not (within(module, "app.models") or module == "app.common.pagination"):
+        if not (within(module, "app.models") or within(module, "app.usecases.contracts") or module == "app.common.pagination"):
             continue
         bindings = {
             local: target if not direct or local != target.split(".")[0] else local

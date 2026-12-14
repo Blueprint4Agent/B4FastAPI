@@ -6,11 +6,11 @@ from unittest.mock import AsyncMock
 import pytest
 import stripe
 
-from app.bindings.billing import billing
+from app.bindings.billing import billing, billing_repository
 from app.config.runtime import billing_config
-from app.core.error.billing_exception import BillingException
-from app.models.billing import BillingCustomers, BillingSetupForm
-from app.services.billing import BillingService
+from app.modules.billing.exceptions import BillingError
+from app.usecases import billing_account
+from app.usecases.contracts.billing_account import BillingSetupForm
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
 
 
@@ -26,21 +26,21 @@ def provider(monkeypatch):
     client = provider_stub()
     monkeypatch.setattr(stripe, "StripeClient", lambda *args, **kwargs: client)
     row = SimpleNamespace(
-        stripe_customer_id="cus_fixture",
+        customer_id="cus_fixture",
         livemode=False,
         creation_key="stable",
         created_at=datetime.now(UTC),
     )
-    monkeypatch.setattr(BillingCustomers, "get", AsyncMock(return_value=row))
-    monkeypatch.setattr(BillingCustomers, "reserve", AsyncMock(return_value=row))
-    monkeypatch.setattr(BillingCustomers, "bind", AsyncMock(return_value="cus_fixture"))
+    monkeypatch.setattr(billing_repository, "get", AsyncMock(return_value=row))
+    monkeypatch.setattr(billing_repository, "reserve", AsyncMock(return_value=row))
+    monkeypatch.setattr(billing_repository, "bind", AsyncMock(return_value="cus_fixture"))
     return client
 
 
 def test_setup_has_no_charge_and_reuses_request_key(provider):
     """Scenario: setup retries preserve customer-scoped idempotency and enable card/Link."""
     # Given: the same logical request twice.
-    service = BillingService()
+    service = billing_account
     form = BillingSetupForm(**SETUP_REQUEST)
     # When: setup is retried.
     asyncio.run(service.create_setup(1, form))
@@ -69,9 +69,9 @@ def test_session_ownership_checked(provider, field, value):
     # Given: a session that does not match this registration owner.
     provider.v1.checkout.sessions.retrieve_async.return_value[field] = value
     # When/Then: retrieval fails with a nondisclosing not-found error.
-    with pytest.raises(BillingException) as exc:
-        asyncio.run(BillingService().setup_status(1, "cs_test_fixture"))
-    assert exc.value.code.error == "BILLING_NOT_FOUND"
+    with pytest.raises(BillingError) as exc:
+        asyncio.run(billing_account.setup_status(1, "cs_test_fixture"))
+    assert exc.value.code == "BILLING_NOT_FOUND"
 
 
 @pytest.mark.parametrize(
@@ -90,33 +90,33 @@ def test_registration_requires_successful_setup_intent(provider, status, intent_
     session.status = status
     session.setup_intent.status = intent_status
     # When/Then: both completion conditions must hold.
-    result = asyncio.run(BillingService().setup_status(1, session.id))
+    result = asyncio.run(billing_account.setup_status(1, session.id))
     assert result.registered is registered
 
 
 def test_customer_retry_uses_persisted_identity(provider):
     """Scenario: ambiguous customer creation is retried with the persisted stable key."""
     # Given: an unbound durable reservation.
-    BillingCustomers.reserve.return_value.stripe_customer_id = None
+    billing_repository.reserve.return_value.customer_id = None
     # When: setup creates and binds the customer.
-    asyncio.run(BillingService().create_setup(1, BillingSetupForm(**SETUP_REQUEST)))
+    asyncio.run(billing_account.create_setup(1, BillingSetupForm(**SETUP_REQUEST)))
     # Then: mutable email/name are absent from idempotent parameters.
     call = provider.v1.customers.create_async.call_args
     assert call.kwargs["options"]["idempotency_key"] == "billing-customer:stable"
     assert call.kwargs["params"] == {"metadata": {"billing_identity": "stable", "user_id": "1"}}
-    BillingCustomers.bind.assert_awaited_once_with(1, False, "cus_fixture")
+    billing_repository.bind.assert_awaited_once_with(1, False, "cus_fixture")
 
 
 def test_expired_customer_retry_fails_closed(provider):
     """Scenario: expired Stripe idempotency retention cannot silently create duplicates."""
     # Given: an unresolved reservation older than the safe retry window.
-    row = BillingCustomers.reserve.return_value
-    row.stripe_customer_id = None
+    row = billing_repository.reserve.return_value
+    row.customer_id = None
     row.created_at = datetime.now(UTC) - timedelta(days=2)
     # When/Then: reconciliation is required and Stripe receives no create request.
-    with pytest.raises(BillingException) as exc:
-        asyncio.run(BillingService().create_setup(1, BillingSetupForm(**SETUP_REQUEST)))
-    assert exc.value.code.error == "BILLING_RECONCILIATION_REQUIRED"
+    with pytest.raises(BillingError) as exc:
+        asyncio.run(billing_account.create_setup(1, BillingSetupForm(**SETUP_REQUEST)))
+    assert exc.value.code == "BILLING_RECONCILIATION_REQUIRED"
     provider.v1.customers.create_async.assert_not_called()
 
 
@@ -128,9 +128,9 @@ def test_provider_failure_is_sanitized(provider, error):
     # Given: provider creation fails.
     provider.v1.checkout.sessions.create_async.side_effect = error
     # When/Then: a typed, sanitized failure propagates.
-    with pytest.raises(BillingException) as exc:
-        asyncio.run(BillingService().create_setup(1, BillingSetupForm(**SETUP_REQUEST)))
-    assert exc.value.code.error == "BILLING_UNAVAILABLE"
+    with pytest.raises(BillingError) as exc:
+        asyncio.run(billing_account.create_setup(1, BillingSetupForm(**SETUP_REQUEST)))
+    assert exc.value.code == "BILLING_UNAVAILABLE"
     assert "sensitive" not in str(exc.value)
 
 
@@ -155,7 +155,7 @@ def test_list_is_customer_scoped_and_returns_safe_fields(provider):
         ],
     )
     # When: a customer-scoped page is requested.
-    result = asyncio.run(BillingService().list_payment_methods(1, "card", 20, "pm_previous"))
+    result = asyncio.run(billing_account.list_payment_methods(1, "card", 20, "pm_previous"))
     # Then: pagination is explicit and only allowlisted fields survive.
     assert result.next_cursor == "pm_fixture"
     assert "fingerprint" not in result.model_dump_json()
@@ -173,7 +173,7 @@ def test_link_summary_does_not_assume_card_shape(provider):
         data=[{"id": "pm_link", "type": "link", "link": {"email": "private@example.com"}}],
     )
     # When/Then: the summary tolerates absent card details and redacts email.
-    result = asyncio.run(BillingService().list_payment_methods(1, "link", 20, None))
+    result = asyncio.run(billing_account.list_payment_methods(1, "link", 20, None))
     assert result.items[0].last4 is None
     assert "private@" not in result.model_dump_json()
 
@@ -194,9 +194,9 @@ def test_invalid_configuration_disables_billing(provider, monkeypatch, setting, 
     monkeypatch.setattr(billing_config, setting, value)
     # When/Then: all mutation traffic fails closed.
     assert billing.config().enabled is False
-    with pytest.raises(BillingException) as exc:
-        asyncio.run(BillingService().create_setup(1, BillingSetupForm(**SETUP_REQUEST)))
-    assert exc.value.code.error == "BILLING_DISABLED"
+    with pytest.raises(BillingError) as exc:
+        asyncio.run(billing_account.create_setup(1, BillingSetupForm(**SETUP_REQUEST)))
+    assert exc.value.code == "BILLING_DISABLED"
     provider.v1.checkout.sessions.create_async.assert_not_called()
 
 
@@ -206,6 +206,6 @@ def test_setup_requires_expanded_intent_mode(provider, mode):
     # Given: a complete owner-matched session with an inconsistent intent mode.
     provider.v1.checkout.sessions.retrieve_async.return_value.setup_intent.livemode = mode
     # When: the server confirms registration.
-    result = asyncio.run(BillingService().setup_status(1, "cs_test_fixture"))
+    result = asyncio.run(billing_account.setup_status(1, "cs_test_fixture"))
     # Then: the enclosing session alone cannot establish registration.
     assert result.registered is False
