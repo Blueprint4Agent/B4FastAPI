@@ -1,4 +1,5 @@
 from contextlib import AbstractAsyncContextManager
+from datetime import datetime
 from typing import Protocol
 
 from .domain.entity import CheckoutReservation, CustomerIdentity
@@ -19,6 +20,10 @@ class BillingRepository(Protocol):
     async def reserve_checkout(
         self, user_id: int, livemode: bool, price_id: str
     ) -> CheckoutReservation: ...
+
+    async def list_reconciliation_user_ids(
+        self, *, livemode: bool, cutoff: datetime, limit: int
+    ) -> list[int]: ...
 
     async def owner_id(self, customer_id: str, livemode: bool) -> int | None: ...
     async def has_checkout(self, user_id: int) -> bool: ...

@@ -148,7 +148,6 @@ src/backend/
         events.py
     services/
       billing.py
-      billing_reconciliation.py
     utils/
       cookies.py
     deps.py
@@ -226,6 +225,7 @@ src/backend/
 1. The subscription router uses four actions for reading the current plan, starting checkout, checking its status and changing plans. Checkout retries share a durable reservation per customer and mode.
 2. Read the stored snapshot first. On a miss, lock the customer and check again. Webhook and scheduled reconciliation callers use `sync_subscription` to refresh from the provider under the same lock.
 3. The subscription entity checks the requested version and effective date. After a change conflict, release the lock before refreshing the snapshot. Failed refreshes preserve the previous state.
+4. Celery calls the `reconcile_subscriptions` use case. Billing selects the batch policy and isolates each refresh. Its repository queries only customers in the configured mode.
 
 - `app/usecases/billing_account/` and `app/modules/billing/`
 1. Hosted setup, native card registration, payment methods and customer profiles use eight actions. The authenticated user determines the customer. The module checks ownership, mode, registration status and the subscription default before removal.

@@ -11,6 +11,7 @@ from app.usecases.contracts.billing_subscription import (
 from .change_subscription import ChangeSubscription, Input as ChangeSubscriptionInput
 from .checkout_status import GetCheckoutStatus, Input as GetCheckoutStatusInput
 from .create_checkout import CreateCheckout, Input as CreateCheckoutInput
+from .reconcile_subscriptions import Input as ReconcileInput, ReconcileSubscriptions
 from .subscription import GetSubscription, Input as GetSubscriptionInput
 from .sync_subscription import Input as SyncSubscriptionInput, SyncSubscription
 
@@ -76,3 +77,8 @@ async def change_subscription(user_id: int, form: BillingChangeForm) -> BillingS
     data = ChangeSubscriptionInput(user_id, form.plan, form.expected_version, str(form.request_id))
     output = await ChangeSubscription(billing).execute(data)
     return BillingSubscriptionResponse.model_validate(output.result, from_attributes=True)
+
+
+async def reconcile_subscriptions() -> tuple[int, ...]:
+    result = await ReconcileSubscriptions(billing).execute(ReconcileInput())
+    return result.failed_user_ids

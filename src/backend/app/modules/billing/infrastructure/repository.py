@@ -3,7 +3,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import select, text, update
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,6 +60,31 @@ class SqlBillingRepository(BillingRepository):
     ):
         self._db = db
         self._session = session
+
+    async def list_reconciliation_user_ids(
+        self, *, livemode: bool, cutoff: datetime, limit: int
+    ) -> list[int]:
+        async with self._db() as db:
+            return list(
+                (
+                    await db.scalars(
+                        select(BillingCustomer.user_id)
+                        .where(
+                            BillingCustomer.livemode == livemode,
+                            BillingCustomer.stripe_customer_id.is_not(None),
+                            or_(
+                                BillingCustomer.subscription_synced_at.is_(None),
+                                BillingCustomer.subscription_synced_at < cutoff,
+                            ),
+                        )
+                        .order_by(
+                            BillingCustomer.subscription_synced_at.asc().nulls_first(),
+                            BillingCustomer.user_id,
+                        )
+                        .limit(limit)
+                    )
+                ).all()
+            )
 
     async def owner_id(self, customer_id: str, livemode: bool) -> int | None:
         async with self._db() as db:

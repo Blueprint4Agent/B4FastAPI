@@ -118,6 +118,12 @@ def modular_import_allowed(module: str, target: str) -> bool:
     parts = module.split(".")
     dependency = target.split(".")
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
+    if module == "app.core.celery.billing":
+        return standard or target in {
+            "app.common.providers.database.dispose_db", "app.core.celery.app.celery_app",
+            "app.core.observability.logging.get_logger",
+            "app.usecases.billing_subscription.reconcile_subscriptions",
+        }
     if module == "app.deps" or (module.startswith("app.routers.v1.") and parts[3] in ACCOUNT_ROUTES):
         workflow = "request_access" if module == "app.deps" else parts[3]
         if within(target, "app.usecases.contracts"):

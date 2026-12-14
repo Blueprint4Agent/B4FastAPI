@@ -516,7 +516,7 @@ def test_server_reconciliation_repairs_missing_webhook(integration_client, manag
 
     from sqlalchemy import update
 
-    from app.services.billing_reconciliation import reconcile_subscriptions
+    from app.usecases.billing_subscription import reconcile_subscriptions
 
     provider, _state = managed
     headers = ready(integration_client)
@@ -945,3 +945,54 @@ def test_webhook_ignores_unknown_and_inactive_owners(integration_client, managed
     event["data"]["object"]["customer"] = "cus_fixture"
     assert signed_event(integration_client, event).json() == {"status": "received"}
     provider.v1.subscriptions.list_async.assert_not_awaited()
+
+
+def test_reconciliation_selects_only_stale_mapped_customers_in_order(
+    integration_client, managed, monkeypatch
+):
+    """Scenario: the scheduled batch repairs the oldest test-mode snapshots first."""
+    from datetime import timedelta
+
+    from app.bindings.billing import billing
+    from app.models.user import User
+    from app.usecases.billing_subscription import reconcile_subscriptions
+
+    sync = AsyncMock()
+    monkeypatch.setattr(billing, "sync_subscription", sync)
+
+    async def scenario():
+        now = datetime.now(UTC)
+        stale = now - timedelta(minutes=6)
+        # Given: fresh, stale, unsynced, live and unmapped accounts.
+        rows = [
+            (now, False),
+            (stale, False),
+            (None, False),
+            (None, True),
+            (None, False),
+            (stale, False),
+            (stale - timedelta(minutes=1), False),
+        ]
+        async with get_db() as db:
+            users = [User(email=f"batch{i}@example.com", name="Batch") for i in range(len(rows))]
+            db.add_all(users)
+            await db.flush()
+            ids = [user.id for user in users]
+            for i, (synced, live) in enumerate(rows):
+                db.add(
+                    BillingCustomer(
+                        user_id=ids[i],
+                        livemode=live,
+                        creation_key=str(uuid4()),
+                        stripe_customer_id=None if i == 4 else f"cus_batch{i}",
+                        subscription_synced_at=synced,
+                        created_at=now,
+                    )
+                )
+            await db.commit()
+        # When: one batch runs without provider I/O.
+        assert await reconcile_subscriptions() == ()
+        # Then: null first, oldest next, and ties by user ID.
+        assert [c.args[0] for c in sync.await_args_list] == [ids[2], ids[6], ids[1], ids[5]]
+
+    asyncio.run(scenario())

@@ -209,3 +209,25 @@ def test_setup_requires_expanded_intent_mode(provider, mode):
     result = asyncio.run(billing_account.setup_status(1, "cs_test_fixture"))
     # Then: the enclosing session alone cannot establish registration.
     assert result.registered is False
+
+
+def test_reconciliation_is_bounded_and_isolates_failed_refreshes(monkeypatch):
+    from app.usecases.billing_subscription import reconcile_subscriptions
+
+    candidates = AsyncMock(return_value=[11, 12, 13])
+    sync = AsyncMock(side_effect=[RuntimeError("provider unavailable"), None, None])
+    monkeypatch.setattr(billing_repository, "list_reconciliation_user_ids", candidates)
+    monkeypatch.setattr(billing, "sync_subscription", sync)
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
+    assert asyncio.run(reconcile_subscriptions()) == ()
+    candidates.assert_not_awaited()
+
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_live_fixture")
+    before = datetime.now(UTC) - timedelta(minutes=5)
+    assert asyncio.run(reconcile_subscriptions()) == (11,)
+    options = candidates.await_args.kwargs
+    assert options["livemode"] is True
+    assert options["limit"] == 50
+    assert before <= options["cutoff"] <= datetime.now(UTC) - timedelta(minutes=5)
+    assert [c.args[0] for c in sync.await_args_list] == [11, 12, 13]

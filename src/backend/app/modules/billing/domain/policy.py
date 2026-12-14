@@ -13,6 +13,9 @@ from .entity import PaymentRecord, Price
 
 
 class BillingPolicy:
+    RECONCILIATION_AGE = timedelta(minutes=5)
+    RECONCILIATION_LIMIT = 50
+
     @staticmethod
     def authorize_deletion(has_checkout: bool) -> None:
         if has_checkout:

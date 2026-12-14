@@ -341,6 +341,23 @@ class BillingModuleImpl(BillingModule):
         # Another worker may have populated the snapshot since this read.
         return await self._sync(user_id, only_missing=True)
 
+    async def reconciliation_user_ids(self) -> list[int]:
+        if not self._payments.enabled:
+            return []
+        return await self._repository.list_reconciliation_user_ids(
+            livemode=self._payments.livemode,
+            cutoff=datetime.now(UTC) - BillingPolicy.RECONCILIATION_AGE,
+            limit=BillingPolicy.RECONCILIATION_LIMIT,
+        )
+
+    async def try_sync_subscription(self, user_id: int) -> bool:
+        """Isolate each scheduled refresh. Webhook failures still propagate for redelivery."""
+        try:
+            await self.sync_subscription(user_id)
+        except Exception:
+            return False
+        return True
+
     async def sync_subscription(self, user_id: int) -> SubscriptionInfo:
         return await self._sync(user_id, only_missing=False)
 

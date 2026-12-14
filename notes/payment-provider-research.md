@@ -58,7 +58,7 @@ these numbers alone. No comparable KRW quote is inferred by converting currencie
 | Area | Observed dependency | Required boundary if adopted |
 | --- | --- | --- |
 | `app/services/billing.py` | Direct Stripe SDK, recurring Price allowlist, SetupIntent, Checkout, Subscription/Schedule, portal, hosted invoice URLs | Provider adapter behind service orchestration; provider-specific capabilities and error normalization |
-| `app/models/billing.py` | Customer primary key `(user_id, livemode)`, stripe customer/subscription IDs; same owner/mode Checkout reservation | Provider/account/environment identity and namespace-aware unique keys; preserve existing Stripe rows |
+| `app/modules/billing/infrastructure/schema.py` | Customer primary key `(user_id, livemode)`, stripe customer/subscription IDs; same owner/mode Checkout reservation | Provider/account/environment identity and namespace-aware unique keys; preserve existing Stripe rows |
 | `app/routers/v1/billing.py` | cs_/pm_/in_ path validation and current provider response shape | Versioned provider-neutral public references or provider-routed endpoints; regenerate backend/child contracts together |
 | `billing_notifications.py` / reconciliation | Stripe signatures, event names, current-state reads and Stripe-enabled scans | Isolated verification adapters → normalized confirmed events; provider/mode/event ID dedupe and per-provider reconciliation |
 | B4React BillingCardDialog | Stripe Elements and client secret | Capability-selected registration component, with no raw PAN/CVC on our server |

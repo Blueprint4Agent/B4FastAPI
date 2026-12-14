@@ -53,7 +53,7 @@ Stripe의 위 국내 카드 예시와 Billing 0.7%를 합치면 USD 0.44364(약 
 | 영역 | 현재 의존성 | 도입 시 분리할 경계 |
 | --- | --- | --- |
 | `app/services/billing.py` | Stripe SDK·Price 목록·SetupIntent·Checkout·Subscription/Schedule·Portal·청구서 URL | 도메인 서비스 아래 제공자 어댑터, 기능 지원 여부와 오류 정규화 |
-| `app/models/billing.py` | `(user_id, livemode)` 고객 PK·stripe 고객/구독 ID·같은 고객/모드 Checkout 예약 | 제공자/가맹점/환경 식별과 고유키, 기존 Stripe 행 보존 |
+| `app/modules/billing/infrastructure/schema.py` | `(user_id, livemode)` 고객 PK·stripe 고객/구독 ID·같은 고객/모드 Checkout 예약 | 제공자/가맹점/환경 식별과 고유키, 기존 Stripe 행 보존 |
 | `app/routers/v1/billing.py` | cs_/pm_/in_ 경로 검증·현재 응답 구조 | 버전된 중립 식별자 또는 제공자 라우팅, 상위/하위 계약 함께 갱신 |
 | 알림·재조정 | Stripe 서명·이벤트·현재 상태 조회·STRIPE_ENABLED 기반 스캔 | 제공자 검증 어댑터→확정 이벤트, 제공자/모드/이벤트 ID 중복 제거·개별 재조정 |
 | B4React BillingCardDialog | Stripe Elements·client secret | 지원 기능에 따른 등록 UI. 자체 서버에서 카드 번호/CVC 처리 금지 |

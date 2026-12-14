@@ -1,0 +1,26 @@
+from dataclasses import dataclass
+
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.modules.billing.interface import BillingModule
+
+
+@dataclass(frozen=True, slots=True)
+class Input(BaseInput):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class Output(BaseOutput):
+    failed_user_ids: tuple[int, ...]
+
+
+class ReconcileSubscriptions(BaseUseCase[Input, Output]):
+    def __init__(self, billing: BillingModule):
+        self._billing = billing
+
+    async def execute(self, data: Input) -> Output:
+        failed = []
+        for user_id in await self._billing.reconciliation_user_ids():
+            if not await self._billing.try_sync_subscription(user_id):
+                failed.append(user_id)
+        return Output(tuple(failed))
