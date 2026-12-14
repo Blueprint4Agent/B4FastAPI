@@ -238,3 +238,16 @@ def test_subscription_conflicts_are_specific_to_the_operation(contract_app):
         "BILLING_CHANGE_CONFLICT",
         "BILLING_RECONCILIATION_REQUIRED",
     }
+
+
+def test_invoice_and_portal_swagger_errors(contract_app):
+    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    for path in ("invoices", "invoices/{invoice_id}"):
+        responses = paths["/api/v1/billing/" + path]["get"]["responses"]
+        assert "BILLING_NOT_FOUND" in responses["404"]["content"]["application/json"]["examples"]
+        assert "409" not in responses
+    portal = paths["/api/v1/billing/portal-sessions"]["post"]["responses"]
+    assert set(portal["503"]["content"]["application/json"]["examples"]) == {
+        "BILLING_DISABLED",
+        "BILLING_PLAN_UNAVAILABLE",
+    }

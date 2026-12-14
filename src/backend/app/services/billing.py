@@ -1,24 +1,13 @@
-"""Invoice, portal and startup operations awaiting migration."""
+"""Provider health, startup and webhook operations awaiting migration."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from app.bindings.billing import billing, payments
 from app.core.error.billing_exception import BillingErrorCode, BillingException
 from app.core.observability.logging import get_logger
-from app.core.observability.service import observe_service
-from app.models.billing import (
-    BillingCustomers,
-    BillingInvoiceDetail,
-    BillingInvoiceLine,
-    BillingInvoiceResponse,
-    BillingInvoicesResponse,
-    BillingPortalForm,
-)
 from app.modules.billing.domain.provider import PaymentSession
 from app.modules.billing.exceptions import AuthenticationRejected, BillingError, PermissionDenied
-from app.usecases.contracts.billing_account import BillingSetupResponse
 from app.utils.billing import subscription_price_id
 
 logger = get_logger("app.service.billing")
@@ -90,7 +79,7 @@ class BillingService:
                 # Read at most one entry; never create resources or log its contents.
                 await client.list_checkout_sessions(params={"limit": 1})
                 if payments.portal_id:
-                    await self._portal_configuration(client)
+                    await billing.portal_configuration_id(client)
                 if payments.enabled:
                     for (plan, currency), price_id in payments.price_ids().items():
                         await billing.price(client, plan, currency, price_id)
@@ -126,113 +115,3 @@ class BillingService:
             if startup and isinstance(exc, (AuthenticationRejected, PermissionDenied)):
                 raise
             raise BillingException(BillingErrorCode[exc.code]) from None
-
-    @staticmethod
-    def _invoice_summary(item) -> BillingInvoiceResponse:
-        return BillingInvoiceResponse(
-            id=item.id,
-            number=item.number,
-            created=item.created,
-            status=item.status or "draft",
-            amount=item.amount_paid if item.status == "paid" else item.amount_due,
-            currency=item.currency,
-            url=item.hosted_invoice_url,
-        )
-
-    @observe_service("billing.invoices")
-    async def invoices(
-        self, user_id: int, limit: int = 4, starting_after: str | None = None
-    ) -> BillingInvoicesResponse:
-        async with self._provider() as client:
-            row = await BillingCustomers.get(user_id, payments.livemode)
-            if not row or not row.stripe_customer_id:
-                return BillingInvoicesResponse(items=[], has_more=False)
-            params = {"customer": row.stripe_customer_id, "limit": limit}
-            if starting_after:
-                cursor = await client.get_invoice(starting_after)
-                if (
-                    cursor.customer != row.stripe_customer_id
-                    or cursor.livemode != payments.livemode
-                ):
-                    raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
-                params["starting_after"] = starting_after
-            invoices = await client.list_invoices(params=params)
-            return BillingInvoicesResponse(
-                items=[self._invoice_summary(item) for item in invoices.data],
-                has_more=invoices.has_more,
-                next_cursor=invoices.data[-1].id if invoices.has_more and invoices.data else None,
-            )
-
-    @observe_service("billing.invoice_detail")
-    async def invoice_detail(self, user_id: int, invoice_id: str) -> BillingInvoiceDetail:
-        async with self._provider() as client:
-            row = await BillingCustomers.get(user_id, payments.livemode)
-            if not row or not row.stripe_customer_id:
-                raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
-            item = await client.get_invoice(invoice_id)
-            if item.customer != row.stripe_customer_id or item.livemode != payments.livemode:
-                raise BillingException(BillingErrorCode.BILLING_NOT_FOUND)
-            return BillingInvoiceDetail(
-                **self._invoice_summary(item).model_dump(),
-                subtotal=item.subtotal,
-                total=item.total,
-                amount_paid=item.amount_paid,
-                amount_due=item.amount_due,
-                pdf_url=item.invoice_pdf,
-                lines=[
-                    BillingInvoiceLine(
-                        description=line.description or "",
-                        amount=line.amount,
-                        quantity=line.quantity,
-                    )
-                    for line in item.lines.data
-                ],
-                lines_has_more=item.lines.has_more,
-            )
-
-    @observe_service("billing.portal")
-    async def portal(self, user_id: int, form: BillingPortalForm) -> BillingSetupResponse:
-        if not payments.portal_id:
-            raise BillingException(BillingErrorCode.BILLING_PLAN_UNAVAILABLE)
-        async with self._provider() as client:
-            # Restrict portal editing to profile/cards/invoices; plan policy stays in this service.
-            config = await self._portal_configuration(client)
-            customer_id = await billing.customer_id(client, user_id)
-            parts = urlsplit(payments.setup_cancel_url)
-            query = [
-                (k, v)
-                for k, v in parse_qsl(parts.query)
-                if k not in ("billing_setup", "billing_checkout", "section")
-            ]
-            query.append(("section", "billing"))
-            return_url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
-            params = {"customer": customer_id, "configuration": config.id, "return_url": return_url}
-            if form.flow == "payment_method_update":
-                params["flow_data"] = {
-                    "type": form.flow,
-                    "after_completion": {
-                        "type": "redirect",
-                        "redirect": {"return_url": return_url},
-                    },
-                }
-            session = await client.create_portal_session(
-                params=params,
-                idempotency_key=f"billing-portal:{customer_id}:{form.request_id}",
-            )
-            return BillingSetupResponse(id=session.id, url=session.url)
-
-    async def _portal_configuration(self, client: PaymentSession):
-        config = await client.get_portal_configuration(payments.portal_id)
-        features = config.features
-        if (
-            not config.active
-            or config.livemode != payments.livemode
-            or features.subscription_cancel.enabled
-            or features.subscription_update.enabled
-            or not features.customer_update.enabled
-            or not features.payment_method_update.enabled
-            or not features.invoice_history.enabled
-            or not {"email", "name", "address"}.issubset(features.customer_update.allowed_updates)
-        ):
-            raise BillingException(BillingErrorCode.BILLING_PLAN_UNAVAILABLE)
-        return config

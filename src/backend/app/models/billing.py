@@ -1,14 +1,11 @@
-"""Remaining webhook, reconciliation and invoice data access and contracts."""
+"""Remaining webhook and reconciliation queries."""
 
 from datetime import datetime
-from typing import Literal
 
-from pydantic import BaseModel
 from sqlalchemy import or_, select
 
 from app.common.providers.database import get_db
 from app.modules.billing.infrastructure.schema import BillingCustomer
-from app.usecases.contracts.billing_account import BillingSetupForm
 
 
 class BillingCustomers:
@@ -39,11 +36,6 @@ class BillingCustomers:
             )
 
     @staticmethod
-    async def get(user_id: int, livemode: bool) -> BillingCustomer | None:
-        async with get_db() as db:
-            return await db.get(BillingCustomer, (user_id, livemode))
-
-    @staticmethod
     async def owner(customer_id: str, livemode: bool):
         from app.models.user import User
         from app.usecases.contracts.account import UserResponse
@@ -59,39 +51,3 @@ class BillingCustomers:
                 )
             )
             return UserResponse.model_validate(user) if user else None
-
-
-class BillingInvoiceResponse(BaseModel):
-    id: str
-    number: str | None = None
-    created: int
-    status: str
-    amount: int
-    currency: str
-    url: str | None = None
-
-
-class BillingInvoiceLine(BaseModel):
-    description: str
-    amount: int
-    quantity: int | None = None
-
-
-class BillingInvoiceDetail(BillingInvoiceResponse):
-    subtotal: int
-    total: int
-    amount_paid: int
-    amount_due: int
-    pdf_url: str | None = None
-    lines: list[BillingInvoiceLine]
-    lines_has_more: bool = False
-
-
-class BillingInvoicesResponse(BaseModel):
-    items: list[BillingInvoiceResponse]
-    has_more: bool
-    next_cursor: str | None = None
-
-
-class BillingPortalForm(BillingSetupForm):
-    flow: Literal["overview", "payment_method_update", "customer_update"] = "overview"

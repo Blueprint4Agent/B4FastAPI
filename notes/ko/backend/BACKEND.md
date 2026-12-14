@@ -67,6 +67,8 @@ src/backend/
     usecases/
       inbox/
       inquiry/
+      billing_invoices/
+      billing_portal/
       billing_subscription/
       billing_account/
       billing_catalog/
@@ -209,6 +211,10 @@ src/backend/
 2. 쿠키 이름과 속성 등 HTTP 처리에 필요한 기술 함수
 3. 도메인 정책 결정 로직 보유 금지
 
+- `app/usecases/billing_invoices/`와 `app/usecases/billing_portal/`
+1. Billing 모듈은 청구서 목록의 커서와 각 항목, 상세 조회 결과의 고객 ID와 운영 모드를 확인한다. 연결된 고객이 없으면 빈 목록을 반환한다.
+2. 서버 시작과 세션 생성 시 같은 포털 설정 검증을 사용한다. 고객 ID, 복귀 URL과 재시도 키는 서버가 결정한다. 구독 변경과 취소는 구독 유즈케이스에서 처리한다.
+
 - `app/usecases/billing_subscription/`와 `app/modules/billing/`
 1. 구독 라우터는 현재 요금제 조회, 결제 시작, 결제 상태 조회, 요금제 변경을 각각 유즈케이스에 위임한다. 결제 재시도 시 고객과 운영 모드별로 DB에 저장한 예약을 재사용한다.
 2. 저장된 구독 상태가 없으면 고객 행을 잠근 뒤 다시 확인한다. 웹훅과 정기 동기화 작업은 공통 `sync_subscription` 유즈케이스를 호출해 같은 잠금 안에서 결제사의 최신 상태를 반영한다.
@@ -221,7 +227,7 @@ src/backend/
 - `app/usecases/billing_catalog/`와 `app/modules/billing/`
 1. 결제 설정과 요금제 조회 라우터는 공개 유즈케이스를 호출한다. 두 API 모두 인증이 필요하고 캐시를 금지한다. 결제가 비활성화되었거나 설정이 유효하지 않으면 결제 세션을 열지 않고 빈 요금제 목록을 반환한다.
 2. Billing 모듈은 통화, 운영 모드, 정기 결제 조건을 검증한다. 서버 시작, 결제, 요금제 변경에도 같은 가격 정책을 적용한다.
-3. `PaymentProvider`를 주입하고 `PaymentSession`의 연산을 사용한다. Billing 인프라만 Stripe SDK를 가져오고 클라이언트 종료와 SDK 예외 변환을 담당한다. 청구서와 결제 포털 라우터는 아직 기존 결제 서비스를 사용한다.
+3. `PaymentProvider`를 주입하고 `PaymentSession`의 연산을 사용한다. Billing 인프라만 Stripe SDK를 가져오고 클라이언트 종료와 SDK 예외 변환을 담당한다.
 
 - `app/usecases/inquiry/`와 `app/modules/inquiry/`
 1. User 모듈은 요청자 정보를 일괄 조회하고 활성 관리자 ID를 제공한다. Inquiry 모듈은 문의 접근 범위, 중복 요청, 답변 제한과 알림 수신 대상을 결정한다.

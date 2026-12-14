@@ -7,9 +7,10 @@ from fastapi.testclient import TestClient
 from app.config.runtime import billing_config
 from app.deps import get_current_user
 from app.main import register_exception_handlers
-from app.routers.v1.billing import router
 from app.routers.v1.billing_account import router as account_router
 from app.routers.v1.billing_catalog import router as catalog_router
+from app.routers.v1.billing_invoices import router as invoice_router
+from app.routers.v1.billing_portal import router as portal_router
 from app.routers.v1.billing_subscription import router as subscription_router
 from app.usecases.contracts.billing_account import BillingSetupResponse
 from tests.fixtures.billing_data import SETUP_REQUEST
@@ -21,7 +22,8 @@ pytestmark = pytest.mark.api_test
 def billing_app():
     app = FastAPI()
     register_exception_handlers(app)
-    app.include_router(router, prefix="/api/v1/billing")
+    app.include_router(invoice_router, prefix="/api/v1/billing")
+    app.include_router(portal_router, prefix="/api/v1/billing")
     app.include_router(catalog_router, prefix="/api/v1/billing")
     app.include_router(account_router, prefix="/api/v1/billing")
     app.include_router(subscription_router, prefix="/api/v1/billing")
@@ -45,7 +47,15 @@ def test_setup_success_passes_session_owner(billing_app, sample_user, monkeypatc
 
 
 @pytest.mark.parametrize(
-    "path", ["config", "plans", "payment-methods", "setup-sessions/cs_test_fixture"]
+    "path",
+    [
+        "config",
+        "plans",
+        "payment-methods",
+        "setup-sessions/cs_test_fixture",
+        "invoices",
+        "invoices/in_fixture",
+    ],
 )
 def test_billing_requires_authentication(billing_app, path):
     """Scenario: billing reads reject anonymous requests."""
@@ -56,10 +66,11 @@ def test_billing_requires_authentication(billing_app, path):
     assert response.json()["detail"]["error"] == "INVALID_TOKEN"
 
 
-def test_setup_mutation_requires_authentication(billing_app):
+@pytest.mark.parametrize("path", ["setup-sessions", "portal-sessions"])
+def test_setup_mutation_requires_authentication(billing_app, path):
     """Scenario: unauthenticated requests cannot create Stripe resources."""
     # Given/When: setup creation is requested without a session.
-    response = TestClient(billing_app).post("/api/v1/billing/setup-sessions", json=SETUP_REQUEST)
+    response = TestClient(billing_app).post(f"/api/v1/billing/{path}", json=SETUP_REQUEST)
     # Then: authentication fails before service invocation.
     assert response.status_code == 401
 

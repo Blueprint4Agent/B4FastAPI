@@ -56,6 +56,8 @@ PHOTO_ERRORS = (
 def _contract(node: Dependant):
     if getattr(node.call, "__module__", None) in {
         "app.routers.v1.billing_catalog",
+        "app.routers.v1.billing_invoices",
+        "app.routers.v1.billing_portal",
         "app.routers.v1.billing_account",
         "app.routers.v1.billing_subscription",
     }:

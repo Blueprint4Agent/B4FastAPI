@@ -23,6 +23,10 @@ from .interface import (
     CheckoutStatus,
     HostedSetup,
     HostedStatus,
+    InvoiceDetail,
+    InvoiceLine,
+    InvoicePage,
+    InvoiceSummary,
     MethodPage,
     MethodSummary,
     PlanCatalog,
@@ -538,3 +542,95 @@ class BillingModuleImpl(BillingModule):
             },
             idempotency_key=prefix + ":update",
         )
+
+    @staticmethod
+    def _invoice_summary(item: PaymentRecord) -> InvoiceSummary:
+        return InvoiceSummary(
+            id=item.id,
+            number=item.number,
+            created=item.created,
+            status=item.status or "draft",
+            amount=item.amount_paid if item.status == "paid" else item.amount_due,
+            currency=item.currency,
+            url=item.hosted_invoice_url,
+        )
+
+    async def list_invoices(
+        self, user_id: int, limit: int, starting_after: str | None
+    ) -> InvoicePage:
+        async with self._provider() as client:
+            owner = await self._repository.get(user_id, self._payments.livemode)
+            if not owner or not owner.customer_id:
+                return InvoicePage(items=(), has_more=False)
+            params = {"customer": owner.customer_id, "limit": limit}
+            if starting_after:
+                cursor = await client.get_invoice(starting_after)
+                BillingPolicy.check_owner(cursor, owner.customer_id, owner.livemode)
+                params["starting_after"] = starting_after
+            page = await client.list_invoices(params=params)
+            for item in page.data:
+                BillingPolicy.check_owner(item, owner.customer_id, owner.livemode)
+            return InvoicePage(
+                items=tuple(self._invoice_summary(item) for item in page.data),
+                has_more=page.has_more,
+                next_cursor=page.data[-1].id if page.has_more and page.data else None,
+            )
+
+    async def invoice_detail(self, user_id: int, invoice_id: str) -> InvoiceDetail:
+        async with self._provider() as client:
+            owner = await self._repository.get(user_id, self._payments.livemode)
+            if not owner or not owner.customer_id:
+                raise SessionNotFound()
+            item = await client.get_invoice(invoice_id)
+            BillingPolicy.check_owner(item, owner.customer_id, owner.livemode)
+            return InvoiceDetail(
+                **asdict(self._invoice_summary(item)),
+                subtotal=item.subtotal,
+                total=item.total,
+                amount_paid=item.amount_paid,
+                amount_due=item.amount_due,
+                pdf_url=item.invoice_pdf,
+                lines=tuple(
+                    InvoiceLine(
+                        description=line.description or "",
+                        amount=line.amount,
+                        quantity=line.quantity,
+                    )
+                    for line in item.lines.data
+                ),
+                lines_has_more=item.lines.has_more,
+            )
+
+    async def portal_configuration_id(self, client: PaymentSession) -> str:
+        portal_id = self._payments.portal_id
+        if not portal_id:
+            raise PlanUnavailable()
+        config = await client.get_portal_configuration(portal_id)
+        BillingPolicy.check_portal(config, portal_id, self._payments.livemode)
+        return config.id
+
+    async def create_portal_session(self, user_id: int, request_id: str, flow: str) -> HostedSetup:
+        if not self._payments.portal_id:
+            raise PlanUnavailable()
+        async with self._provider() as client:
+            configuration_id = await self.portal_configuration_id(client)
+            customer_id = await self.customer_id(client, user_id)
+            return_url = BillingPolicy.portal_return_url(self._payments.setup_cancel_url)
+            params = {
+                "customer": customer_id,
+                "configuration": configuration_id,
+                "return_url": return_url,
+            }
+            if flow == "payment_method_update":
+                params["flow_data"] = {
+                    "type": flow,
+                    "after_completion": {
+                        "type": "redirect",
+                        "redirect": {"return_url": return_url},
+                    },
+                }
+            session = await client.create_portal_session(
+                params=params,
+                idempotency_key=f"billing-portal:{customer_id}:{request_id}",
+            )
+            return HostedSetup(id=session.id, url=session.url)

@@ -9,8 +9,9 @@ from uuid import uuid4
 
 import pytest
 
+from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config
-from app.models.billing import BillingCustomers
+from app.modules.billing.infrastructure.schema import BillingCustomer
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
 from tests.integration.api.v1.billing.test_subscription_integration import (
@@ -104,6 +105,8 @@ def managed(provider, monkeypatch):
                 data=[
                     {
                         "id": "in_fixture",
+                        "customer": "cus_fixture",
+                        "livemode": False,
                         "number": "INV-1",
                         "created": now,
                         "status": "paid",
@@ -314,7 +317,12 @@ def test_tier_catalog_preserves_legacy_plus_and_upgrades_pro(
     assert changed.json()["plan"] == "pro_monthly"
     assert changed.json()["pending_plan"] is None
     owner = integration_client.get("/api/v1/auth/me", headers=headers).json()["id"]
-    stored = asyncio.run(BillingCustomers.get(owner, False))
+
+    async def stored_customer():
+        async with get_db() as db:
+            return await db.get(BillingCustomer, (owner, False))
+
+    stored = asyncio.run(stored_customer())
     assert stored.stripe_subscription_id == state["subscription"].id
     assert stored.subscription_snapshot == changed.json()
     params = provider.v1.subscriptions.update_async.call_args.kwargs["params"]
@@ -508,8 +516,6 @@ def test_server_reconciliation_repairs_missing_webhook(integration_client, manag
 
     from sqlalchemy import update
 
-    from app.common.providers.database import get_db
-    from app.modules.billing.infrastructure.schema import BillingCustomer
     from app.services.billing_reconciliation import reconcile_subscriptions
 
     provider, _state = managed
@@ -589,7 +595,6 @@ def test_billing_mail_deduplicates_and_ignores_obsolete_plan_event(
     """Scenario: duplicate starts and plan events queue once; delayed obsolete changes queue nothing."""
     from sqlalchemy import select
 
-    from app.common.providers.database import get_db
     from app.modules.notification.infrastructure.schema import NotificationRow as Notification
 
     # Given: real DB outbox and signed events, without broker or SMTP I/O.
@@ -654,7 +659,6 @@ def test_late_initial_invoice_does_not_announce_a_later_plan(
     """Scenario: a delayed initial invoice cannot label a later subscription plan as newly purchased."""
     from sqlalchemy import select
 
-    from app.common.providers.database import get_db
     from app.modules.notification.infrastructure.schema import NotificationRow as Notification
 
     # Given: the customer has already changed from monthly to annual.
@@ -707,7 +711,6 @@ def test_same_second_plan_events_keep_distinct_identity_and_customer_locale(
 
     from sqlalchemy import select
 
-    from app.common.providers.database import get_db
     from app.config.runtime import session_config
     from app.modules.notification.infrastructure.repository import outbox_cipher
     from app.modules.notification.infrastructure.schema import NotificationRow as Notification
@@ -761,7 +764,6 @@ def test_cancellation_notice_requires_no_replacement_subscription(
 
     from sqlalchemy import select
 
-    from app.common.providers.database import get_db
     from app.config.runtime import session_config
     from app.modules.notification.infrastructure.repository import outbox_cipher
     from app.modules.notification.infrastructure.schema import NotificationRow as Notification
@@ -830,3 +832,71 @@ def test_sync_rejects_foreign_subscription_without_overwriting_snapshot(
     assert response.status_code == 404 and response.json()["detail"]["error"] == "BILLING_NOT_FOUND"
     provider.v1.subscriptions.update_async.assert_not_awaited()
     assert integration_client.get(path, headers=headers).json() == before.json()
+
+
+@pytest.mark.parametrize(
+    "field,value", [("customer", "cus_other"), ("livemode", True), ("livemode", None)]
+)
+def test_invoice_page_rejects_foreign_records(integration_client, managed, field, value):
+    # Given: a provider returns an unrelated invoice despite the customer filter.
+    provider, _ = managed
+    headers = ready(integration_client)
+    page = provider.v1.invoices.list_async.return_value
+    if value is None:
+        del page.data[0][field]
+    else:
+        page.data[0][field] = value
+    # When/Then: no invoice information is disclosed.
+    response = integration_client.get("/api/v1/billing/invoices", headers=headers)
+    assert response.status_code == 404 and response.json()["detail"]["error"] == "BILLING_NOT_FOUND"
+    assert "INV-1" not in response.text
+
+
+def test_portal_retries_keep_identity_and_redirect(integration_client, managed, monkeypatch):
+    # Given: the configured URL includes flags from earlier checkout attempts.
+    provider, _ = managed
+    headers = ready(integration_client)
+    monkeypatch.setattr(
+        billing_config,
+        "STRIPE_SETUP_CANCEL_URL",
+        "http://localhost/settings?section=profile&lang=ko&billing_setup=cancelled&billing_checkout=ok",
+    )
+    # When: the same payment method flow is retried.
+    for _ in range(2):
+        response = integration_client.post(
+            "/api/v1/billing/portal-sessions",
+            headers=headers,
+            json={**SETUP_REQUEST, "flow": "payment_method_update"},
+        )
+        assert response.status_code == 201 and response.headers["cache-control"] == "no-store"
+    # Then: both calls have the same customer-scoped key and server-controlled destination.
+    first, second = provider.v1.billing_portal.sessions.create_async.call_args_list
+    assert first == second
+    assert (
+        first.kwargs["options"]["idempotency_key"]
+        == "billing-portal:cus_fixture:" + SETUP_REQUEST["request_id"]
+    )
+    params = first.kwargs["params"]
+    assert params["return_url"] == "http://localhost/settings?lang=ko&section=billing"
+    assert params["flow_data"]["after_completion"]["redirect"]["return_url"] == params["return_url"]
+
+
+def test_portal_configuration_shared_by_startup_and_requests(integration_client, managed):
+    from app.services.billing import BillingService
+
+    # Given: provider-side subscription updates could bypass local plan policy.
+    provider, _ = managed
+    headers = login(integration_client)
+    provider.v1.billing_portal.configurations.retrieve_async.return_value.features.subscription_update.enabled = True
+    # When/Then: startup and a request both reject this configuration before any write.
+    with pytest.raises(RuntimeError, match="portal policy"):
+        asyncio.run(BillingService().initialize())
+    response = integration_client.post(
+        "/api/v1/billing/portal-sessions", headers=headers, json=SETUP_REQUEST
+    )
+    assert (
+        response.status_code == 503
+        and response.json()["detail"]["error"] == "BILLING_PLAN_UNAVAILABLE"
+    )
+    provider.v1.billing_portal.sessions.create_async.assert_not_awaited()
+    provider.v1.customers.create_async.assert_not_awaited()

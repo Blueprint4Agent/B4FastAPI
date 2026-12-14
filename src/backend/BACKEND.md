@@ -67,6 +67,8 @@ src/backend/
     usecases/
       inbox/
       inquiry/
+      billing_invoices/
+      billing_portal/
       billing_subscription/
       billing_account/
       billing_catalog/
@@ -212,6 +214,10 @@ src/backend/
 2. Transport helpers such as cookie names and attributes
 3. Should not own domain policy decisions
 
+- `app/usecases/billing_invoices/` and `app/usecases/billing_portal/`
+1. Billing checks the customer and mode on the invoice cursor, every returned invoice and invoice details. An unmapped customer has an empty list.
+2. Startup and session creation share portal configuration validation. The server controls the customer, return URL and retry key. Subscription changes and cancellations stay in the subscription workflow.
+
 - `app/usecases/billing_subscription/` and `app/modules/billing/`
 1. The subscription router uses four actions for reading the current plan, starting checkout, checking its status and changing plans. Checkout retries share a durable reservation per customer and mode.
 2. Read the stored snapshot first. On a miss, lock the customer and check again. Webhook and scheduled reconciliation callers use `sync_subscription` to refresh from the provider under the same lock.
@@ -224,7 +230,7 @@ src/backend/
 - `app/usecases/billing_catalog/` and `app/modules/billing/`
 1. The catalog router calls public config and plan actions. Both require authentication and disable caching. Disabled or invalid configuration produces an empty catalog without opening a payment session.
 2. Billing validates prices against the configured currency, mode and recurring terms. Startup, checkout and plan changes share this policy.
-3. Inject `PaymentProvider` and use `PaymentSession` operations. Only Billing infrastructure imports the Stripe SDK, owns client cleanup and translates SDK errors. Invoice and portal routes still use the billing service.
+3. Inject `PaymentProvider` and use `PaymentSession` operations. Only Billing infrastructure imports the Stripe SDK, owns client cleanup and translates SDK errors.
 
 - `app/usecases/inquiry/` and `app/modules/inquiry/`
 1. User resolves requester contacts in a batch and supplies active administrator IDs. Inquiry owns thread access, duplicate requests, reply limits and notification recipients.

@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from ..exceptions import (
     BillingReviewRequired,
@@ -42,7 +42,10 @@ class BillingPolicy:
 
     @staticmethod
     def check_owner(resource: PaymentRecord, customer_id: str, livemode: bool) -> None:
-        if resource.customer != customer_id or resource.livemode != livemode:
+        if (
+            getattr(resource, "customer", None) != customer_id
+            or getattr(resource, "livemode", None) is not livemode
+        ):
             raise SessionNotFound()
 
     @classmethod
@@ -191,3 +194,30 @@ class BillingPolicy:
             and not getattr(subscription, "transfer_data", None)
             and owned
         )
+
+    @staticmethod
+    def check_portal(config: PaymentRecord, portal_id: str, livemode: bool) -> None:
+        features = config.features
+        if (
+            config.id != portal_id
+            or not config.active
+            or config.livemode != livemode
+            or features.subscription_cancel.enabled
+            or features.subscription_update.enabled
+            or not features.customer_update.enabled
+            or not features.payment_method_update.enabled
+            or not features.invoice_history.enabled
+            or not {"email", "name", "address"}.issubset(features.customer_update.allowed_updates)
+        ):
+            raise PlanUnavailable()
+
+    @staticmethod
+    def portal_return_url(cancel_url: str) -> str:
+        parts = urlsplit(cancel_url)
+        query = [
+            (k, v)
+            for k, v in parse_qsl(parts.query)
+            if k not in ("billing_setup", "billing_checkout", "section")
+        ]
+        query.append(("section", "billing"))
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))

@@ -34,9 +34,10 @@ from app.routers.frontend import PrefixPathMiddleware, RuntimeStaticFiles, valid
 from app.routers.v1 import (
     account_routers,
     admin,
-    billing,
     billing_account,
     billing_catalog,
+    billing_invoices,
+    billing_portal,
     billing_subscription,
     billing_webhook,
     developer_access,
@@ -177,7 +178,8 @@ def create_app() -> FastAPI:
     app.include_router(billing_account.router, prefix="/api/v1/billing", tags=["Billing"])
     app.include_router(billing_subscription.router, prefix="/api/v1/billing", tags=["Billing"])
     app.include_router(billing_catalog.router, prefix="/api/v1/billing", tags=["Billing"])
-    app.include_router(billing.router, prefix="/api/v1/billing", tags=["Billing"])
+    app.include_router(billing_invoices.router, prefix="/api/v1/billing", tags=["Billing"])
+    app.include_router(billing_portal.router, prefix="/api/v1/billing", tags=["Billing"])
     app.include_router(events.router, prefix="/api/v1/events", tags=["Events"])
 
     if static_dist_dir.exists():
