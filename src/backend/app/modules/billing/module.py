@@ -1,10 +1,15 @@
 from contextlib import AbstractAsyncContextManager
+from dataclasses import asdict
+from datetime import UTC, datetime
 
 from .domain.entity import PaymentRecord
 from .domain.policy import BillingPolicy
 from .domain.provider import PaymentProvider, PaymentSession
+from .domain.subscription import Subscription
 from .exceptions import (
     BillingDisabled,
+    ChangeConflict,
+    CheckoutConflict,
     PlanUnavailable,
     ProviderUnavailable,
     ReconciliationRequired,
@@ -15,6 +20,7 @@ from .interface import (
     BillingSettings,
     CardSetup,
     CardStatus,
+    CheckoutStatus,
     HostedSetup,
     HostedStatus,
     MethodPage,
@@ -22,8 +28,9 @@ from .interface import (
     PlanCatalog,
     PlanPrice,
     Profile,
+    SubscriptionInfo,
 )
-from .repository import BillingRepository
+from .repository import BillingRepository, LockedSubscription
 
 
 class BillingModuleImpl(BillingModule):
@@ -259,3 +266,275 @@ class BillingModuleImpl(BillingModule):
             return CardStatus(
                 registered=intent.status == "succeeded" and bool(intent.payment_method)
             )
+
+    async def subscription(self, user_id: int) -> SubscriptionInfo:
+        if not self._payments.enabled:
+            raise BillingDisabled()
+        row = await self._repository.get(user_id, self._payments.livemode)
+        if not row or not row.customer_id:
+            return SubscriptionInfo(plan="free", status="none")
+        if row.subscription_snapshot is not None:
+            return SubscriptionInfo(**row.subscription_snapshot)
+        # Another worker may have populated the snapshot since this read.
+        return await self._sync(user_id, only_missing=True)
+
+    async def sync_subscription(self, user_id: int) -> SubscriptionInfo:
+        return await self._sync(user_id, only_missing=False)
+
+    async def _sync(self, user_id: int, *, only_missing: bool) -> SubscriptionInfo:
+        if not self._payments.enabled:
+            raise BillingDisabled()
+        async with self._repository.subscription_lock(user_id, self._payments.livemode) as account:
+            if account is None:
+                return SubscriptionInfo(plan="free", status="none")
+            if only_missing and account.snapshot is not None:
+                return SubscriptionInfo(**account.snapshot)
+            async with self._provider() as client:
+                records = await self.current_subscriptions(client, account.customer_id)
+                if len(records) == 1:
+                    return await self._save_subscription(account, client, records[0])
+                # Multiple active subscriptions cannot be represented as one paid tier.
+                result = (
+                    SubscriptionInfo(
+                        plan="unknown", status="reconciliation_required", has_subscription=True
+                    )
+                    if records
+                    else SubscriptionInfo(plan="free", status="none")
+                )
+                account.save(asdict(result), None)
+                return result
+
+    async def _save_subscription(
+        self, account: LockedSubscription, client: PaymentSession, record: PaymentRecord
+    ) -> SubscriptionInfo:
+        BillingPolicy.check_owner(record, account.customer_id, self._payments.livemode)
+        state = await self._subscription_state(client, record)
+        snapshot = asdict(state)
+        account.save(snapshot, record.id)
+        return SubscriptionInfo(**snapshot)
+
+    async def _subscription_state(
+        self, client: PaymentSession, record: PaymentRecord
+    ) -> Subscription:
+        payment_url = None
+        if record.get("pending_update") and record.get("latest_invoice"):
+            invoice = await client.get_invoice(record.latest_invoice)
+            BillingPolicy.check_owner(invoice, record.customer, self._payments.livemode)
+            payment_url = BillingPolicy.payment_url(invoice.get("hosted_invoice_url"))
+        schedule = await client.get_schedule(record.schedule) if record.get("schedule") else None
+        return Subscription.from_provider(
+            record,
+            mapped=self._payments.known_prices(),
+            enabled=self._payments.enabled,
+            schedule=schedule,
+            payment_url=payment_url,
+        )
+
+    async def _price_id(self, client: PaymentSession, plan: str, currency: str | None) -> str:
+        if not currency:
+            raise PlanUnavailable()
+        price_id = self._payments.price_ids().get((plan, currency))
+        if not price_id:
+            raise PlanUnavailable()
+        await self.price(client, plan, currency, price_id)
+        return price_id
+
+    async def create_checkout(self, user_id: int, plan: str, currency: str) -> HostedSetup:
+        async with self._provider() as client:
+            price_id = await self._price_id(client, plan, currency)
+            customer_id = await self.customer_id(client, user_id)
+            reservation = await self._repository.reserve_checkout(
+                user_id, self._payments.livemode, price_id
+            )
+            # Read after reservation to catch completed attempts that just expired.
+            if await self.current_subscriptions(client, customer_id):
+                raise CheckoutConflict()
+            expires_at = reservation.checked_expiry(price_id, datetime.now(UTC))
+            session = await client.create_checkout_session(
+                params={
+                    "mode": "subscription",
+                    "customer": customer_id,
+                    "client_reference_id": str(user_id),
+                    "line_items": [{"price": price_id, "quantity": 1}],
+                    "payment_method_types": ["card", "link"],
+                    **self._payments.checkout_urls(),
+                    "expires_at": expires_at,
+                    "subscription_data": {"metadata": {"user_id": str(user_id)}},
+                },
+                idempotency_key=f"billing-checkout:{customer_id}:{reservation.creation_key}",
+            )
+            BillingPolicy.check_checkout(session)
+            return HostedSetup(id=session.id, url=session.url)
+
+    async def checkout_status(self, user_id: int, session_id: str) -> CheckoutStatus:
+        async with self._provider() as client:
+            row = await self._repository.get(user_id, self._payments.livemode)
+            if not row or not row.customer_id:
+                raise SessionNotFound()
+            session = await client.get_checkout_session(
+                session_id, params={"expand": ["subscription"]}
+            )
+            paid = BillingPolicy.checkout_paid(session, user_id, row.customer_id, row.livemode)
+            if session.status == "complete":
+                await self.sync_subscription(user_id)
+            return CheckoutStatus(id=session.id, status=session.status, paid=paid)
+
+    async def change_subscription(
+        self, user_id: int, plan: str, expected_version: str, request_id: str
+    ) -> SubscriptionInfo:
+        try:
+            async with (
+                self._provider() as client,
+                self._repository.subscription_lock(user_id, self._payments.livemode) as account,
+            ):
+                if account is None:
+                    raise SessionNotFound()
+                records = await self.current_subscriptions(client, account.customer_id)
+                if len(records) != 1:
+                    raise ChangeConflict()
+                record = records[0]
+                BillingPolicy.check_owner(record, account.customer_id, self._payments.livemode)
+                updated = await self._change_plan(
+                    client, record, plan, expected_version, request_id
+                )
+                return await self._save_subscription(account, client, updated)
+        except ChangeConflict:
+            # Refresh only after the failed change has released the row lock.
+            await self.sync_subscription(user_id)
+            raise
+
+    async def _change_plan(
+        self,
+        client: PaymentSession,
+        subscription: PaymentRecord,
+        plan: str,
+        expected_version: str,
+        request_id: str,
+    ) -> PaymentRecord:
+        current = await self._subscription_state(client, subscription)
+        prefix = f"billing-change:{subscription.id}:{request_id}"
+        schedule_id = subscription.get("schedule")
+        if schedule_id and not current.can_manage and plan in BillingPolicy.PAID_PLANS:
+            current = await self._recover_schedule(client, subscription, expected_version, prefix)
+        target = current.change_target(plan, expected_version, datetime.now(UTC))
+        if target in ("free", "keep"):
+            await self._set_cancellation(client, subscription, target, prefix)
+        else:
+            price_id = await self._price_id(client, target, current.currency)
+            if BillingPolicy.is_upgrade(current.plan, target):
+                return await self._upgrade(client, subscription, price_id, prefix)
+            await self._schedule_change(client, subscription, current, target, price_id, prefix)
+        return await client.get_subscription(subscription.id)
+
+    async def _recover_schedule(
+        self,
+        client: PaymentSession,
+        subscription: PaymentRecord,
+        expected_version: str,
+        prefix: str,
+    ) -> Subscription:
+        schedule = await client.get_schedule(subscription.schedule)
+        if not BillingPolicy.can_recover_schedule(schedule, subscription):
+            raise ChangeConflict()
+        original = PaymentRecord(subscription, schedule=None)
+        state = await self._subscription_state(client, original)
+        if not state.can_manage or state.change_version != expected_version:
+            raise ChangeConflict()
+        # Replay only the original create key before continuing the second step.
+        created = await client.create_schedule(
+            params={"from_subscription": subscription.id}, idempotency_key=prefix + ":create"
+        )
+        if created.id != subscription.schedule or created.customer != subscription.customer:
+            raise ChangeConflict()
+        return state
+
+    async def _set_cancellation(
+        self, client: PaymentSession, subscription: PaymentRecord, target: str, prefix: str
+    ) -> None:
+        schedule_id = subscription.get("schedule")
+        if schedule_id:
+            await client.release_schedule(
+                schedule_id,
+                params={"preserve_cancel_date": False},
+                idempotency_key=prefix + ":release",
+            )
+        await client.update_subscription(
+            subscription.id,
+            params={"cancel_at_period_end": target == "free", "proration_behavior": "none"},
+            idempotency_key=prefix + ":cancel",
+        )
+
+    async def _upgrade(
+        self, client: PaymentSession, subscription: PaymentRecord, price_id: str, prefix: str
+    ) -> PaymentRecord:
+        schedule_id = subscription.get("schedule")
+        if schedule_id:
+            await client.release_schedule(
+                schedule_id,
+                params={"preserve_cancel_date": True},
+                idempotency_key=prefix + ":release-upgrade",
+            )
+        item = subscription["items"].data[0]
+        return await client.update_subscription(
+            subscription.id,
+            params={
+                "items": [{"id": item.id, "price": price_id, "quantity": 1}],
+                "payment_behavior": "pending_if_incomplete",
+                "proration_behavior": "always_invoice",
+                "cancel_at_period_end": False,
+            },
+            idempotency_key=prefix + ":upgrade",
+        )
+
+    async def _schedule_change(
+        self,
+        client: PaymentSession,
+        subscription: PaymentRecord,
+        current: Subscription,
+        target: str,
+        price_id: str,
+        prefix: str,
+    ) -> None:
+        schedule_id = subscription.get("schedule")
+        if subscription.cancel_at_period_end:
+            await client.update_subscription(
+                subscription.id,
+                params={"cancel_at_period_end": False, "proration_behavior": "none"},
+                idempotency_key=prefix + ":resume",
+            )
+        if not schedule_id:
+            schedule = await client.create_schedule(
+                params={"from_subscription": subscription.id},
+                idempotency_key=prefix + ":create",
+            )
+            schedule_id = schedule.id
+        else:
+            schedule = await client.get_schedule(schedule_id)
+        item = subscription["items"].data[0]
+        await client.update_schedule(
+            schedule_id,
+            params={
+                "end_behavior": "release",
+                "proration_behavior": "none",
+                "metadata": {"b4a_managed": "period_end_v1"},
+                "phases": [
+                    {
+                        "start_date": schedule.current_phase.start_date,
+                        "end_date": current.current_period_end,
+                        "items": [{"price": item.price.id, "quantity": 1}],
+                        "proration_behavior": "none",
+                    },
+                    {
+                        "start_date": current.current_period_end,
+                        "duration": {
+                            "interval": "month" if target.endswith("monthly") else "year",
+                            "interval_count": 1,
+                        },
+                        "items": [{"price": price_id, "quantity": 1}],
+                        "proration_behavior": "none",
+                        "billing_cycle_anchor": "phase_start",
+                    },
+                ],
+            },
+            idempotency_key=prefix + ":update",
+        )

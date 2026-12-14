@@ -67,6 +67,7 @@ src/backend/
     usecases/
       inbox/
       inquiry/
+      billing_subscription/
       billing_account/
       billing_catalog/
       notifications/
@@ -211,6 +212,11 @@ src/backend/
 2. Transport helpers such as cookie names and attributes
 3. Should not own domain policy decisions
 
+- `app/usecases/billing_subscription/` and `app/modules/billing/`
+1. The subscription router uses four actions for reading the current plan, starting checkout, checking its status and changing plans. Checkout retries share a durable reservation per customer and mode.
+2. Read the stored snapshot first. On a miss, lock the customer and check again. Webhook and scheduled reconciliation callers use `sync_subscription` to refresh from the provider under the same lock.
+3. The subscription entity checks the requested version and effective date. After a change conflict, release the lock before refreshing the snapshot. Failed refreshes preserve the previous state.
+
 - `app/usecases/billing_account/` and `app/modules/billing/`
 1. Hosted setup, native card registration, payment methods and customer profiles use eight actions. The authenticated user determines the customer. The module checks ownership, mode, registration status and the subscription default before removal.
 2. The SQL adapter commits the retry identity before provider calls, then binds the customer once. Changes use the same customer row lock as subscription management. Both billing tables are mapped in module infrastructure.
@@ -218,7 +224,7 @@ src/backend/
 - `app/usecases/billing_catalog/` and `app/modules/billing/`
 1. The catalog router calls public config and plan actions. Both require authentication and disable caching. Disabled or invalid configuration produces an empty catalog without opening a payment session.
 2. Billing validates prices against the configured currency, mode and recurring terms. Startup, checkout and plan changes share this policy.
-3. Inject `PaymentProvider` and use `PaymentSession` operations. Only Billing infrastructure imports the Stripe SDK, owns client cleanup and translates SDK errors. Other billing endpoints still use the service during migration.
+3. Inject `PaymentProvider` and use `PaymentSession` operations. Only Billing infrastructure imports the Stripe SDK, owns client cleanup and translates SDK errors. Invoice and portal routes still use the billing service.
 
 - `app/usecases/inquiry/` and `app/modules/inquiry/`
 1. User resolves requester contacts in a batch and supplies active administrator IDs. Inquiry owns thread access, duplicate requests, reply limits and notification recipients.

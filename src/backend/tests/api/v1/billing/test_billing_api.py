@@ -10,6 +10,7 @@ from app.main import register_exception_handlers
 from app.routers.v1.billing import router
 from app.routers.v1.billing_account import router as account_router
 from app.routers.v1.billing_catalog import router as catalog_router
+from app.routers.v1.billing_subscription import router as subscription_router
 from app.usecases.contracts.billing_account import BillingSetupResponse
 from tests.fixtures.billing_data import SETUP_REQUEST
 
@@ -23,6 +24,7 @@ def billing_app():
     app.include_router(router, prefix="/api/v1/billing")
     app.include_router(catalog_router, prefix="/api/v1/billing")
     app.include_router(account_router, prefix="/api/v1/billing")
+    app.include_router(subscription_router, prefix="/api/v1/billing")
     return app
 
 

@@ -9,11 +9,12 @@ import pytest
 import stripe
 from sqlalchemy import update
 
+from app.bindings.billing import billing_repository
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config
-from app.models.billing import BillingCheckouts
 from app.modules.billing.infrastructure.schema import BillingCheckout
 from app.services.billing import BillingService
+from app.usecases import billing_subscription
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
@@ -175,7 +176,10 @@ def test_reservation_races_and_ambiguous_retry(integration_client, provider):
 
     async def reserve():
         return await asyncio.gather(
-            *[BillingCheckouts.reserve(owner, False, "price_monthly_krw") for _ in range(4)]
+            *[
+                billing_repository.reserve_checkout(owner, False, "price_monthly_krw")
+                for _ in range(4)
+            ]
         )
 
     rows = asyncio.run(reserve())
@@ -261,10 +265,10 @@ def test_unknown_subscription_and_pagination_never_look_free(integration_client,
     provider.v1.subscriptions.list_async.return_value.has_more = True
     # Provider changes are reconciled by synchronization, not every GET.
     owner = integration_client.get("/api/v1/auth/me", headers=headers).json()["id"]
-    from app.core.error.billing_exception import BillingException
+    from app.modules.billing.exceptions import ReconciliationRequired
 
-    with pytest.raises(BillingException):
-        asyncio.run(BillingService().sync_subscription(owner))
+    with pytest.raises(ReconciliationRequired):
+        asyncio.run(billing_subscription.sync_subscription(owner))
     # A failed synchronization cannot turn the last known unknown plan into Free.
     assert (
         integration_client.get("/api/v1/billing/subscription", headers=headers).json()["plan"]

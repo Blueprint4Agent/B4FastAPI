@@ -221,3 +221,20 @@ def test_billing_account_swagger_errors(contract_app):
         "BILLING_RECONCILIATION_REQUIRED",
         "BILLING_METHOD_REQUIRED",
     }
+
+
+def test_subscription_conflicts_are_specific_to_the_operation(contract_app):
+    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+
+    def conflicts(path):
+        response = paths["/api/v1/billing/" + path]["post"]["responses"]["409"]
+        return set(response["content"]["application/json"]["examples"])
+
+    assert conflicts("checkout-sessions") == {
+        "BILLING_CHECKOUT_CONFLICT",
+        "BILLING_RECONCILIATION_REQUIRED",
+    }
+    assert conflicts("subscription/change") == {
+        "BILLING_CHANGE_CONFLICT",
+        "BILLING_RECONCILIATION_REQUIRED",
+    }

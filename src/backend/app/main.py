@@ -37,6 +37,7 @@ from app.routers.v1 import (
     billing,
     billing_account,
     billing_catalog,
+    billing_subscription,
     billing_webhook,
     developer_access,
     events,
@@ -174,6 +175,7 @@ def create_app() -> FastAPI:
     app.include_router(developer_access.router, prefix="/api/v1/api-keys", tags=["API Keys"])
     app.include_router(billing_webhook.router, prefix="/api/v1/billing", tags=["Billing"])
     app.include_router(billing_account.router, prefix="/api/v1/billing", tags=["Billing"])
+    app.include_router(billing_subscription.router, prefix="/api/v1/billing", tags=["Billing"])
     app.include_router(billing_catalog.router, prefix="/api/v1/billing", tags=["Billing"])
     app.include_router(billing.router, prefix="/api/v1/billing", tags=["Billing"])
     app.include_router(events.router, prefix="/api/v1/events", tags=["Events"])

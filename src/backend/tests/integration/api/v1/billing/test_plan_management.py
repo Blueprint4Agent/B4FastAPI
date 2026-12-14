@@ -804,3 +804,29 @@ def test_cancellation_notice_requires_no_replacement_subscription(
                 )
 
     asyncio.run(inspect())
+
+
+@pytest.mark.parametrize("field,value", [("customer", "cus_other"), ("livemode", True)])
+def test_sync_rejects_foreign_subscription_without_overwriting_snapshot(
+    integration_client, managed, field, value
+):
+    from app.modules.billing.exceptions import SessionNotFound
+    from app.usecases import billing_subscription
+
+    # Given: a stored plan and an inconsistent provider response.
+    provider, state = managed
+    headers = ready(integration_client)
+    owner = integration_client.get("/api/v1/auth/me", headers=headers).json()["id"]
+    path = "/api/v1/billing/subscription"
+    before = integration_client.get(path, headers=headers)
+    assert before.status_code == 200 and before.headers["cache-control"] == "no-store"
+    state["subscription"][field] = value
+    state["subscription"].cancel_at_period_end = True
+    # When: background synchronization and a change both encounter a mismatch.
+    with pytest.raises(SessionNotFound):
+        asyncio.run(billing_subscription.sync_subscription(owner))
+    response = change(integration_client, headers, "free")
+    # Then: no mutation is sent and the original snapshot remains readable.
+    assert response.status_code == 404 and response.json()["detail"]["error"] == "BILLING_NOT_FOUND"
+    provider.v1.subscriptions.update_async.assert_not_awaited()
+    assert integration_client.get(path, headers=headers).json() == before.json()

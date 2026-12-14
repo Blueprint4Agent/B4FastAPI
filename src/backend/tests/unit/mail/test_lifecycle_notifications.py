@@ -86,9 +86,7 @@ def test_signed_webhook_rejects_tampering_and_ignores_failure_renewal(monkeypatc
     monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")
     monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
-    monkeypatch.setattr(
-        "app.services.billing_notifications.BillingService.sync_subscription", AsyncMock()
-    )
+    monkeypatch.setattr("app.usecases.billing_subscription.sync_subscription", AsyncMock())
     queue = AsyncMock()
     monkeypatch.setattr("app.services.billing_notifications.queue_notification", queue)
     monkeypatch.setattr(

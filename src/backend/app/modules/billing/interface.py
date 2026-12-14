@@ -74,7 +74,38 @@ class CardStatus:
     registered: bool
 
 
+@dataclass(frozen=True, slots=True)
+class SubscriptionInfo:
+    plan: str
+    status: str
+    currency: str | None = None
+    current_period_end: int | None = None
+    cancel_at_period_end: bool = False
+    has_subscription: bool = False
+    can_manage: bool = False
+    payment_required: bool = False
+    payment_url: str | None = None
+    change_version: str | None = None
+    pending_plan: str | None = None
+    pending_effective_at: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CheckoutStatus:
+    id: str
+    status: str
+    paid: bool
+
+
 class BillingModule(Protocol):
+    async def subscription(self, user_id: int) -> SubscriptionInfo: ...
+    async def sync_subscription(self, user_id: int) -> SubscriptionInfo: ...
+    async def create_checkout(self, user_id: int, plan: str, currency: str) -> HostedSetup: ...
+    async def checkout_status(self, user_id: int, session_id: str) -> CheckoutStatus: ...
+    async def change_subscription(
+        self, user_id: int, plan: str, expected_version: str, request_id: str
+    ) -> SubscriptionInfo: ...
+
     async def authorize_deletion(self, user_id: int) -> None: ...
     def config(self) -> BillingSettings: ...
     async def plans(self) -> PlanCatalog: ...

@@ -39,3 +39,11 @@ class ReconciliationRequired(BillingError):
 
 class PaymentMethodRequired(BillingError):
     code = "BILLING_METHOD_REQUIRED"
+
+
+class CheckoutConflict(BillingError):
+    code = "BILLING_CHECKOUT_CONFLICT"
+
+
+class ChangeConflict(BillingError):
+    code = "BILLING_CHANGE_CONFLICT"

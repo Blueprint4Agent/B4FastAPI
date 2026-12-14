@@ -174,9 +174,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         yield provider
 
     monkeypatch.setattr("app.services.billing_notifications.BillingService._provider", context)
-    monkeypatch.setattr(
-        "app.services.billing_notifications.BillingService.sync_subscription", AsyncMock()
-    )
+    monkeypatch.setattr("app.usecases.billing_subscription.sync_subscription", AsyncMock())
     publish = AsyncMock()
     monkeypatch.setattr("app.bindings.inbox.publish_user_notification", publish)
 

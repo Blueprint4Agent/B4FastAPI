@@ -26,6 +26,23 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.usecases.sign_in.login", "app.bindings.access.users"))
         self.assertFalse(allowed("app.modules.user.infrastructure.accounts", "app.models.api_key.APIKey"))
 
+    def test_billing_subscription_ownership(self):
+        allowed = checker.modular_import_allowed
+        route = "app.routers.v1.billing_subscription"
+        self.assertTrue(allowed(route, "app.usecases.billing_subscription"))
+        self.assertTrue(allowed(route, "app.usecases.contracts.billing_subscription.BillingChangeForm"))
+        for target in (
+            "app.models.billing.BillingCustomers", "app.services.billing.BillingService",
+            "app.modules.billing.interface.BillingModule", "app.bindings.billing.billing",
+            "app.modules.billing.infrastructure.schema.BillingCheckout",
+        ):
+            self.assertFalse(allowed(route, target), target)
+        action = "app.usecases.billing_subscription.sync_subscription"
+        self.assertTrue(allowed(action, "app.modules.billing.interface.BillingModule"))
+        for target in ("app.modules.billing.repository.BillingRepository", "app.bindings.billing.billing",
+                       "app.modules.billing.domain.provider.PaymentSession", "app.services.billing.BillingService"):
+            self.assertFalse(allowed(action, target), target)
+
     def test_billing_account_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing_account"

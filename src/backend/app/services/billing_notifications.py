@@ -5,7 +5,7 @@ from app.bindings.billing import payments
 from app.core.error.billing_exception import BillingErrorCode, BillingException
 from app.models.billing import BillingCustomers
 from app.services.billing import BillingService
-from app.usecases import inbox
+from app.usecases import billing_subscription, inbox
 from app.usecases.notifications import queue_notification
 from app.utils.billing import subscription_price_id
 
@@ -66,7 +66,7 @@ class BillingNotificationService:
         if event_type in sync_events:
             # Fetch current provider state under a customer lock: duplicate or older payloads
             # cannot roll the DB back to an obsolete plan. Failure returns non-2xx for redelivery.
-            await billing.sync_subscription(user.id)
+            await billing_subscription.sync_subscription(user.id)
         kind, plan, key = None, None, None
         previous_key = None
         if (

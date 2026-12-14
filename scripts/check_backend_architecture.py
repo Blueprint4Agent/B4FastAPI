@@ -78,7 +78,7 @@ ADAPTER_IMPORTS = {
 
 SESSION_WORKFLOWS = {"sign_in", "oauth", "session"}
 ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
-    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog", "billing_account",
+    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog", "billing_account", "billing_subscription",
 }
 
 # Public packages assemble operations from shared ports. Leaf use cases stay injectable.
@@ -163,6 +163,11 @@ def modular_import_allowed(module: str, target: str) -> bool:
                 return True
             if within(target, module) or target in WORKFLOW_IMPORTS:
                 return True
+        if within(module, "app.usecases.billing_subscription") and target in {
+            "app.modules.billing.interface.HostedSetup", "app.modules.billing.interface.CheckoutStatus",
+            "app.modules.billing.interface.SubscriptionInfo",
+        }:
+            return True
         if within(module, "app.usecases.billing_account") and target in {
             "app.modules.billing.interface.HostedSetup", "app.modules.billing.interface.HostedStatus",
             "app.modules.billing.interface.CardSetup", "app.modules.billing.interface.CardStatus",

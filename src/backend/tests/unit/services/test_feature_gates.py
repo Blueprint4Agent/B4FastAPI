@@ -6,13 +6,13 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from fastapi.testclient import TestClient
 
+from app.bindings.billing import payments
 from app.common.exceptions import DomainError
 from app.common.providers.database import transactions
 from app.config.runtime import application_config, billing_config, mail_config, oauth_config
-from app.core.error.billing_exception import BillingException
 from app.main import create_app
-from app.services.billing import BillingService
-from app.usecases import account_recovery, oauth, registration, session
+from app.modules.billing.exceptions import BillingDisabled
+from app.usecases import account_recovery, billing_subscription, oauth, registration, session
 
 
 @pytest.mark.parametrize("billing", [False, True])
@@ -89,15 +89,14 @@ def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
 def test_billing_disabled_skips_provider(monkeypatch, operation):
     # Given: one switch disables all payment and subscription operations.
     monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
-    service = BillingService()
     provider = Mock(side_effect=AssertionError("Provider must not be constructed"))
-    monkeypatch.setattr(service, "_provider", provider)
+    monkeypatch.setattr(payments, "session", provider)
     # When/Then: subscription reads and checkout returns reject without provider I/O.
-    with pytest.raises(BillingException) as error:
+    with pytest.raises(BillingDisabled) as error:
         asyncio.run(
-            service.subscription(1)
+            billing_subscription.subscription(1)
             if operation == "subscription"
-            else service.checkout_status(1, "cs_fixture")
+            else billing_subscription.checkout_status(1, "cs_fixture")
         )
-    assert error.value.code.error == "BILLING_DISABLED"
+    assert error.value.code == "BILLING_DISABLED"
     provider.assert_not_called()
