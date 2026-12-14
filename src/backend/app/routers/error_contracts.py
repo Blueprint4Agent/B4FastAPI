@@ -16,6 +16,7 @@ from app.core.error import (
     api_key_error_responses,
     auth_error_responses,
 )
+from app.core.error.inbox_exception import InboxErrorCode, inbox_error_responses
 from app.core.error.response_contracts import current_user_error_responses
 
 
@@ -68,6 +69,8 @@ def _contract(node: Dependant):
         mixed = True
     elif "OAUTH_PROVIDER_CONFIG_INVALID" in operation:
         operation = (*operation, "OAUTH_PROVIDER_NOT_ENABLED")
+    if "INBOX_NOT_FOUND" in operation:
+        return current_user_error_responses(inbox_error_responses(InboxErrorCode.NOT_FOUND))
     if not mixed:
         return auth_error_responses(*(AuthErrorCode[key] for key in (*dependencies, *operation)))
     auth = auth_error_responses(
@@ -97,7 +100,9 @@ def swagger_schema(app: FastAPI) -> dict[str, Any]:
             responses = schema["paths"][route.path_format][method.lower()]["responses"]
             declared = set()
             for key in dict.fromkeys(_codes(route.dependant)):
-                if key in AuthErrorCode.__members__:
+                if key == "INBOX_NOT_FOUND":
+                    entry = inbox_error_responses(InboxErrorCode.NOT_FOUND)
+                elif key in AuthErrorCode.__members__:
                     entry = auth_error_responses(AuthErrorCode[key])
                 else:
                     entry = api_key_error_responses(APIKeyErrorCode[key])

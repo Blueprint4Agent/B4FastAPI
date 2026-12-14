@@ -14,10 +14,10 @@ from app.infrastructure.database.base import Base
 from app.models import (
     api_key,  # noqa: F401
     billing,  # noqa: F401
-    inbox,  # noqa: F401
     inquiry,  # noqa: F401
     user,  # noqa: F401
 )
+from app.modules.inbox.infrastructure.schema import InboxRow  # noqa: F401
 from app.modules.notification.infrastructure.schema import NotificationRow  # noqa: F401
 
 config = context.config

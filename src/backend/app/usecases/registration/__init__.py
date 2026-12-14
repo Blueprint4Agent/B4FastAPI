@@ -1,5 +1,6 @@
 from app.bindings.access import access_policy, credentials, identities, users
-from app.bindings.notifications import inbox, notifications, verification
+from app.bindings.inbox import inbox
+from app.bindings.notifications import notifications, verification
 from app.common.providers.database import transactions
 from app.common.usecase import errors
 from app.modules.user.exceptions import InvalidRegistration

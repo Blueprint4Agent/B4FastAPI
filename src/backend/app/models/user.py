@@ -188,10 +188,9 @@ class UserRepository:
 
             try:
                 await db.flush()
-                from app.models.inbox import add_inbox_notification
+                from app.bindings.inbox import inbox as bound_inbox
 
-                await add_inbox_notification(
-                    db,
+                bound_inbox(db).record(
                     user_id=user.id,
                     kind="welcome",
                     title=welcome_title,

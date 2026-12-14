@@ -46,6 +46,7 @@ src/backend/
         celery.py
         storage.py
     bindings/
+      inbox.py
       access.py
       billing.py
       events.py
@@ -63,6 +64,7 @@ src/backend/
         domain/
         infrastructure/
     usecases/
+      inbox/
       notifications/
       events/
       registration/
@@ -204,6 +206,11 @@ src/backend/
 1. Reusable technical helpers shared across services
 2. Transport helpers such as cookie names and attributes
 3. Should not own domain policy decisions
+
+- `app/usecases/inbox/` and `app/modules/inbox/`
+1. Inbox routes call the public workflow and use the request and response types in `usecases/contracts/inbox.py`.
+2. The module maps the existing table in `infrastructure/schema.py`. Queries and updates enforce ownership and visibility. Soft deletion retains the delivery key.
+3. Account and inquiry producers record items in their current transaction. Billing delivery deduplicates before publishing. Read, delete and delivery events follow a successful commit.
 
 - `app/core/realtime/`
 1. Realtime transport primitives for SSE delivery

@@ -1,5 +1,5 @@
 from app.bindings.access import access_policy, accounts, bootstrap_profile
-from app.bindings.notifications import welcome_message
+from app.bindings.inbox import welcome_message
 from app.bindings.oauth import provider_names
 from app.bindings.session import tokens
 from app.bindings.web import public_paths

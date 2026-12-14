@@ -46,6 +46,7 @@ src/backend/
         celery.py
         storage.py
     bindings/
+      inbox.py
       access.py
       billing.py
       events.py
@@ -63,6 +64,7 @@ src/backend/
         domain/
         infrastructure/
     usecases/
+      inbox/
       notifications/
       events/
       registration/
@@ -201,6 +203,11 @@ src/backend/
 1. 서비스 간 공유 가능한 재사용 기술 헬퍼
 2. 쿠키 이름과 속성 등 HTTP 처리에 필요한 기술 함수
 3. 도메인 정책 결정 로직 보유 금지
+
+- `app/usecases/inbox/`와 `app/modules/inbox/`
+1. 알림함 라우터는 공개 유즈케이스와 `usecases/contracts/inbox.py`의 입출력만 사용한다.
+2. `infrastructure/schema.py`는 기존 테이블을 매핑한다. 저장소는 소유자별로 삭제되지 않은 알림만 조회·변경하며 삭제 시 중복 방지 키를 보존한다.
+3. 가입과 문의는 기존 트랜잭션에 알림을 기록한다. 결제 웹훅은 중복을 확인해 저장하고 커밋된 새 알림만 실시간으로 알린다. 읽음과 삭제도 커밋 후에 발행한다.
 
 - `app/core/realtime/`
 1. SSE 전달을 위한 실시간 전송 프리미티브

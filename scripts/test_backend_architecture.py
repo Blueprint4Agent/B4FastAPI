@@ -26,6 +26,21 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.usecases.sign_in.login", "app.bindings.access.users"))
         self.assertFalse(allowed("app.modules.user.infrastructure.accounts", "app.models.api_key.APIKey"))
 
+    def test_inbox_ownership(self):
+        allowed = checker.modular_import_allowed
+        route = "app.routers.v1.inbox"
+        self.assertTrue(allowed(route, "app.usecases.inbox"))
+        self.assertTrue(allowed(route, "app.usecases.contracts.inbox.InboxItem"))
+        for target in (
+            "app.services.inbox.InboxService", "app.models.inbox.InboxPage",
+            "app.modules.inbox.interface.InboxModule", "app.bindings.inbox.inbox",
+            "app.modules.inbox.infrastructure.schema.InboxRow",
+        ):
+            self.assertFalse(allowed(route, target), target)
+        self.assertFalse(allowed("app.modules.inbox.infrastructure.repository", "app.models.user.User"))
+        self.assertFalse(allowed("app.modules.inbox.infrastructure.repository", "app.modules.user.repository.UserRepository"))
+        self.assertFalse(allowed("app.usecases.inbox.read_item", "app.bindings.inbox.inbox"))
+
     def test_outbox_actions_only_consume_the_notification_contract(self):
         allowed = checker.modular_import_allowed
         action = "app.usecases.notifications.deliver_notifications"

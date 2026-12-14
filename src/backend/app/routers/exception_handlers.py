@@ -12,10 +12,12 @@ from app.core.error import (
     ServiceException,
     service_exception_to_http,
 )
+from app.core.error.inbox_exception import InboxErrorCode, InboxException
 from app.core.observability.error_logging import exception_log_level
 from app.core.observability.logging import get_logger
 from app.modules.api_key.exceptions import APIKeyError
 from app.modules.authorization.exceptions import CredentialOwnerMismatch, CredentialsRequired
+from app.modules.inbox.exceptions import InboxItemNotFound
 from app.modules.oauth.exceptions import (
     IncompleteProfile,
     InvalidState,
@@ -73,6 +75,10 @@ def register_exception_handlers(app: FastAPI) -> None:
     ):
         error = APIKeyException(APIKeyErrorCode[exc.code], details=exc.details)
         return await service_exception_handler(request, error)
+
+    @app.exception_handler(InboxItemNotFound)
+    async def inbox_exception_handler(request: Request, exc: InboxItemNotFound):
+        return await service_exception_handler(request, InboxException(InboxErrorCode.NOT_FOUND))
 
     @app.exception_handler(DomainError)
     async def domain_exception_handler(request: Request, exc: DomainError):

@@ -66,7 +66,6 @@ ADAPTER_IMPORTS = {
     "user": {"app.models.user.User"},
     "credential": {"app.models.user.Credential"},
     "identity": {"app.models.user.AuthIdentity"},
-    "inbox": {"app.models.inbox.InboxNotification"},
     "notification": {
         "app.infrastructure.redis.interface.HashWriter",
         "app.infrastructure.mail.interface.MailMessage",
@@ -80,14 +79,15 @@ ADAPTER_IMPORTS = {
 
 SESSION_WORKFLOWS = {"sign_in", "oauth", "session"}
 ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
-    "registration", "my_account", "account_recovery", "user_directory", "developer_access",
+    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox",
 }
 
 # Public packages assemble operations from shared ports. Leaf use cases stay injectable.
 WORKFLOW_BINDINGS = {
     "access": "access_policy accounts attempt_budget authorization bootstrap_profile credentials identities keys users users_for_change",
     "billing": "billing", "database": "transactions",
-    "notifications": "code_window inbox notifications verification welcome_message",
+    "notifications": "code_window notifications verification",
+    "inbox": "inbox welcome_message",
     "oauth": "callback_destination enabled_providers oauth provider_names require_provider",
     "session": "session tokens cleanup_deleted_tokens", "web": "public_paths",
     "profile": "profile_photos", "usecase": "errors", "failures": "operation_failure",
@@ -159,6 +159,10 @@ def modular_import_allowed(module: str, target: str) -> bool:
                 return True
             if within(target, module) or target in WORKFLOW_IMPORTS:
                 return True
+        if within(module, "app.usecases.inbox") and target in {
+            "app.modules.inbox.interface.InboxItemInfo", "app.modules.inbox.interface.InboxSummaryInfo",
+        }:
+            return True
         # Only public, immutable result types used in these operations may cross the boundary.
         if module in {"app.usecases.request_access.authenticate_api_key","app.usecases.request_access.authenticate_user","app.usecases.sign_in.login"} and target=="app.usecases.contracts.principal.Principal":
             return True
@@ -185,7 +189,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return True
     if layer == "exceptions":
         return target == "app.common.exceptions.DomainError"
-    if module == "app.modules.notification.infrastructure.schema" and target == "app.infrastructure.database.base.Base":
+    if module in {"app.modules.notification.infrastructure.schema", "app.modules.inbox.infrastructure.schema"} and target == "app.infrastructure.database.base.Base":
         return True
     if module == "app.modules.user.infrastructure.accounts" and target in {
         "app.models.user.Users",
@@ -212,7 +216,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
 ACTION_PORTS = {
     "sign_in.login": {"access", "database", "session"},
     "oauth.start_login": {"oauth"},
-    "oauth.complete_login": {"oauth", "access", "database", "notifications", "session"},
+    "oauth.complete_login": {"inbox", "oauth", "access", "database", "notifications", "session"},
     "oauth.list_providers": {"oauth"},
     "session.refresh_token": {"access", "database", "session"},
     "session.logout": {"session"},

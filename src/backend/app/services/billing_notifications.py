@@ -6,9 +6,8 @@ from app.bindings.access import access_policy
 from app.bindings.billing import payments
 from app.core.error.billing_exception import BillingErrorCode, BillingException
 from app.models.billing import BillingCustomers
-from app.models.inbox import INBOX
 from app.services.billing import BillingService
-from app.services.inbox import InboxService
+from app.usecases import inbox
 from app.usecases.notifications import queue_notification
 from app.utils.billing import subscription_price_id
 
@@ -134,7 +133,7 @@ class BillingNotificationService:
             kind, plan, key = "plan_changed", "Free", f"subscription-ended:{obj['id']}"
         if kind is None or plan is None:
             return
-        created = await INBOX.deliver(
+        await inbox.deliver(
             key=key,
             user_id=user.id,
             kind=kind,
@@ -142,8 +141,6 @@ class BillingNotificationService:
             body=plan,
             action_path="/settings?section=billing",
         )
-        if created:
-            await InboxService().changed(user.id)
         if not access_policy().email:
             return
         # Provider customer locales survive invoice metadata differences and delayed events.

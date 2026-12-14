@@ -21,11 +21,11 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.bindings.inbox import inbox as bound_inbox
 from app.common.pagination import PageResponse
 from app.common.providers.database import get_db
 from app.core.error.inquiry_exception import InquiryErrorCode, InquiryException
 from app.infrastructure.database.base import Base
-from app.models.inbox import add_inbox_notification
 from app.models.user import User
 
 
@@ -139,14 +139,14 @@ async def _notify(
     )
     if owner:
         recipients.add(row.user_id)
+    inbox = bound_inbox(db)
     for user_id in recipients:
         path = (
             f"/settings?section=support&inquiry={row.id}"
             if user_id == row.user_id
             else f"/admin/inquiries?inquiry={row.id}"
         )
-        await add_inbox_notification(
-            db,
+        inbox.record(
             user_id=user_id,
             kind=kind,
             title="Support request updated",

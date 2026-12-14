@@ -12,10 +12,6 @@ from app.config.runtime import (
     session_config,
     verification_config,
 )
-from app.modules.inbox.domain.welcome import Welcome
-from app.modules.inbox.infrastructure.repository import SqlInboxRepository
-from app.modules.inbox.interface import InboxModule
-from app.modules.inbox.module import InboxModuleImpl
 from app.modules.notification.domain.mail import (
     MailDelivery,
     MailFailureArchive,
@@ -56,10 +52,6 @@ mail_queue: MailQueue = NotificationQueue(
 mail_delivery: MailDelivery = NotificationDelivery(mail_options, mail_transport)
 
 
-def welcome_message() -> Welcome:
-    return Welcome(mail_config.EMAIL_BRAND_NAME)
-
-
 def mail_publisher() -> MailJobPublisher:
     return QueuedMailPublisher(application_config.APP_BASE_URL, mail_queue)
 
@@ -85,10 +77,6 @@ def notifications() -> NotificationModule:
         mail_delivery,
         OutboxPolicy(mail_config.EMAIL_ENABLED, billing_config.STRIPE_ENABLED),
     )
-
-
-def inbox() -> InboxModule:
-    return InboxModuleImpl(SqlInboxRepository(transactions.current_session), welcome_message())
 
 
 def code_window() -> tuple[int, int]:

@@ -14,7 +14,7 @@ pytestmark = pytest.mark.primary_data
 
 def test_private_inquiry_lifecycle_and_notifications(integration_client, monkeypatch):
     client = integration_client
-    monkeypatch.setattr("app.services.inbox.publish_user_notification", AsyncMock())
+    monkeypatch.setattr("app.bindings.inbox.publish_user_notification", AsyncMock())
     headers = []
     for email in [
         "support-owner@example.com",

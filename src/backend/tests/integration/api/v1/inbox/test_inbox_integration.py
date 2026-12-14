@@ -4,10 +4,11 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import delete, select
 
+from app.bindings.inbox import inbox as bound_inbox
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config
-from app.models.inbox import InboxNotification, add_inbox_notification
 from app.models.user import User
+from app.modules.inbox.infrastructure.schema import InboxRow as InboxNotification
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -33,7 +34,7 @@ def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, 
                 )
             )
         else:
-            from app.bindings.notifications import welcome_message
+            from app.bindings.inbox import welcome_message
 
             user = await repository.create_oauth_user(
                 welcome_title=welcome_message().title,
@@ -76,8 +77,8 @@ def test_inbox_ownership_read_idempotency_and_high_water(integration_client, mon
             users = (await db.scalars(select(User).order_by(User.id))).all()
             users[1].role = "admin"
             for owner in users:
-                await add_inbox_notification(
-                    db, user_id=owner.id, kind="test", title="Update", body="Stored message"
+                bound_inbox(db).record(
+                    user_id=owner.id, kind="test", title="Update", body="Stored message"
                 )
             await db.commit()
             return users[0].id
@@ -85,14 +86,17 @@ def test_inbox_ownership_read_idempotency_and_high_water(integration_client, mon
     owner = asyncio.run(seed())
     # Given: a committed record for each owner and best-effort realtime publication.
     publish = AsyncMock()
-    monkeypatch.setattr("app.services.inbox.publish_user_notification", publish)
+    monkeypatch.setattr("app.bindings.inbox.publish_user_notification", publish)
     first = client.get("/api/v1/inbox", headers=headers[0])
     assert first.headers["cache-control"] == "no-store"
     data = first.json()
     assert data["total"] == 1 and data["summary"]["unread_count"] == 1
     key = data["items"][0]["id"]
     # When: another user, including an admin, guesses a private ID.
-    assert client.post(f"/api/v1/inbox/{key}/read", headers=headers[1]).status_code == 404
+    denied = client.post(f"/api/v1/inbox/{key}/read", headers=headers[1])
+    assert denied.status_code == 404
+    assert denied.json()["detail"]["error"] == "INBOX_NOT_FOUND"
+    publish.assert_not_awaited()
     assert client.get("/api/v1/inbox", headers=headers[1]).json()["items"][0]["id"] != key
     # Then: repeat reads are idempotent and do not move read_at.
     a = client.post(f"/api/v1/inbox/{key}/read", headers=headers[0]).json()
@@ -107,8 +111,8 @@ def test_inbox_ownership_read_idempotency_and_high_water(integration_client, mon
 
     async def later():
         async with get_db() as db:
-            await add_inbox_notification(
-                db, user_id=owner, kind="test", title="New", body="Arrived after snapshot"
+            bound_inbox(db).record(
+                user_id=owner, kind="test", title="New", body="Arrived after snapshot"
             )
             await db.commit()
 
@@ -179,7 +183,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         "app.services.billing_notifications.BillingService.sync_subscription", AsyncMock()
     )
     publish = AsyncMock()
-    monkeypatch.setattr("app.services.inbox.publish_user_notification", publish)
+    monkeypatch.setattr("app.bindings.inbox.publish_user_notification", publish)
 
     async def scenario():
         user = await Users.get_auth_user_by_email(email)
@@ -225,11 +229,11 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
 def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
     integration_client, monkeypatch
 ):
-    from app.models.inbox import INBOX
     from app.models.user import Users
+    from app.usecases import inbox
 
     client = integration_client
-    monkeypatch.setattr("app.services.inbox.publish_user_notification", AsyncMock())
+    monkeypatch.setattr("app.bindings.inbox.publish_user_notification", AsyncMock())
     headers = []
     for email in ["delete-owner@example.com", "delete-other@example.com"]:
         client.post("/api/v1/auth/signup", json=build_signup_payload(email=email))
@@ -240,7 +244,7 @@ def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
 
     async def seed():
         owner = await Users.get_auth_user_by_email("delete-owner@example.com")
-        await INBOX.deliver(
+        await inbox.deliver(
             key="billing-fixture",
             user_id=owner.id,
             kind="plan_changed",
@@ -282,7 +286,7 @@ def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
             row = await db.get(InboxNotification, own)
             assert row.deleted_at is not None
             assert row.title == row.body == "" and row.action_path is None
-        assert not await INBOX.deliver(
+        assert not await inbox.deliver(
             key="billing-fixture",
             user_id=owner_id,
             kind="plan_changed",
@@ -292,3 +296,51 @@ def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
         )
 
     asyncio.run(retained_key())
+
+
+def test_inbox_rollback_does_not_publish(integration_client, monkeypatch):
+    """Scenario: a failed summary after updating rows rolls back before realtime publication."""
+    from app.modules.inbox.infrastructure.repository import SqlInboxRepository
+    from app.usecases import inbox
+
+    client = integration_client
+    email = "rollback-inbox@example.com"
+    assert (
+        client.post("/api/v1/auth/signup", json=build_signup_payload(email=email)).status_code
+        == 200
+    )
+    publish = AsyncMock()
+    monkeypatch.setattr("app.bindings.inbox.publish_user_notification", publish)
+
+    async def scenario():
+        # Given: one unread welcome item.
+        async with get_db() as db:
+            item = await db.scalar(select(InboxNotification))
+            assert item.read_at is None
+        # When: the second statement fails in the same transaction.
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                SqlInboxRepository,
+                "summary",
+                AsyncMock(side_effect=RuntimeError("summary unavailable")),
+            )
+            with pytest.raises(RuntimeError, match="summary unavailable"):
+                await inbox.read_all(item.user_id, item.id)
+        # Then: the read mark and publication are both absent.
+        publish.assert_not_awaited()
+        assert (await inbox.summary(item.user_id)).unread_count == 1
+
+    asyncio.run(scenario())
+
+
+def test_inbox_swagger_error_is_specific_to_read(integration_client):
+    """Scenario: only reading an individual inbox item exposes INBOX_NOT_FOUND."""
+    from app.routers.error_contracts import swagger_schema
+
+    # Given / When: enrich the public schema for Swagger.
+    paths = swagger_schema(integration_client.app)["paths"]
+    # Then: the summary can still return the shared user error.
+    responses = paths["/api/v1/inbox/{notification_id}/read"]["post"]["responses"]
+    assert "INBOX_NOT_FOUND" in responses["404"]["content"]["application/json"]["examples"]
+    summary = paths["/api/v1/inbox/summary"]["get"]["responses"]
+    assert set(summary["404"]["content"]["application/json"]["examples"]) == {"USER_NOT_FOUND"}

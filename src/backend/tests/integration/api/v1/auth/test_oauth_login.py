@@ -10,9 +10,9 @@ from sqlalchemy.exc import IntegrityError
 
 from app.common.providers.database import get_db
 from app.config.runtime import oauth_config, redis_config
-from app.models.inbox import InboxNotification
 from app.models.user import AuthIdentity, User
-from app.modules.inbox.infrastructure.repository import SqlInboxRepository
+from app.modules.inbox.infrastructure.schema import InboxRow as InboxNotification
+from app.modules.inbox.module import InboxModuleImpl
 from app.modules.session.infrastructure.repository import RedisSessionRepository
 from app.utils.cookies import refresh_cookie_names
 from tests.fixtures.payload_data import build_signup_payload
@@ -175,8 +175,8 @@ def test_oauth_signup_failure_rolls_back_all_writes(integration_client, oauth, m
     store = AsyncMock()
     monkeypatch.setattr(RedisSessionRepository, "store", store)
     monkeypatch.setattr(
-        SqlInboxRepository,
-        "add_welcome",
+        InboxModuleImpl,
+        "welcome",
         AsyncMock(side_effect=IntegrityError("inbox", {}, ValueError())),
     )
     state = start(integration_client)

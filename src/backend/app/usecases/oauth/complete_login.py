@@ -1,7 +1,8 @@
 from dataclasses import dataclass, field
 
 from app.bindings.access import identities, users
-from app.bindings.notifications import inbox, notifications
+from app.bindings.inbox import inbox
+from app.bindings.notifications import notifications
 from app.bindings.oauth import callback_destination, oauth, require_provider
 from app.bindings.session import session
 from app.common.providers.database import transactions

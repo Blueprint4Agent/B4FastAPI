@@ -6,10 +6,10 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.common.providers.database import get_db
+from app.common.providers.database import get_db, transactions
 from app.config.runtime import attempts_config, mail_config, redis_config
 from app.models.user import User, Users
-from app.modules.inbox.infrastructure.repository import SqlInboxRepository
+from app.modules.inbox.module import InboxModuleImpl
 from app.modules.session.infrastructure.repository import RedisSessionRepository
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
@@ -28,8 +28,8 @@ def test_signup_rolls_back_before_mail(email_enabled_integration_client, monkeyp
     client = email_enabled_integration_client
     payload = build_signup_payload()
 
-    async def fail(self, user_id, title, body):
-        await self._db.flush()
+    async def fail(self, user_id):
+        await transactions.current_session().flush()
         raise IntegrityError("inbox", {}, ValueError("unavailable"))
 
     async def lookup():
@@ -38,7 +38,7 @@ def test_signup_rolls_back_before_mail(email_enabled_integration_client, monkeyp
 
     # Given / When: earlier module inserts have reached the DB when inbox fails.
     with monkeypatch.context() as patch:
-        patch.setattr(SqlInboxRepository, "add_welcome", fail)
+        patch.setattr(InboxModuleImpl, "welcome", fail)
         response = client.post("/api/v1/auth/signup", json=payload)
     # Then: no partial commit, no post-commit work, and the same signup can retry.
     assert response.json()["detail"]["error"] == "SIGNUP_FAILED"

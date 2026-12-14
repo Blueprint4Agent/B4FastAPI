@@ -9,14 +9,14 @@ from app.models.inquiry import (
     InquiryReply,
     InquiryStatus,
 )
-from app.services.inbox import InboxService
+from app.usecases import inbox
 from app.usecases.contracts.account import UserResponse, UserRole
 
 
 class InquiryService:
     async def _publish(self, recipients: list[int]) -> None:
         for user_id in recipients:
-            await InboxService().changed(user_id)
+            await inbox.changed(user_id)
 
     @observe_service("inquiries.list")
     async def list(
