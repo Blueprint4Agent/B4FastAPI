@@ -1,4 +1,4 @@
-"""Remaining webhook and reconciliation queries."""
+"""Remaining reconciliation queries."""
 
 from datetime import datetime
 
@@ -34,20 +34,3 @@ class BillingCustomers:
                     )
                 ).all()
             )
-
-    @staticmethod
-    async def owner(customer_id: str, livemode: bool):
-        from app.models.user import User
-        from app.usecases.contracts.account import UserResponse
-
-        async with get_db() as db:
-            user = await db.scalar(
-                select(User)
-                .join(BillingCustomer, BillingCustomer.user_id == User.id)
-                .where(
-                    BillingCustomer.stripe_customer_id == customer_id,
-                    BillingCustomer.livemode == livemode,
-                    User.is_active.is_(True),
-                )
-            )
-            return UserResponse.model_validate(user) if user else None

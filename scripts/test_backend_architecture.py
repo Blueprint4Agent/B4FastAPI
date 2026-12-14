@@ -26,6 +26,17 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.usecases.sign_in.login", "app.bindings.access.users"))
         self.assertFalse(allowed("app.modules.user.infrastructure.accounts", "app.models.api_key.APIKey"))
 
+    def test_webhook_boundaries(self):
+        allowed = checker.modular_import_allowed
+        route = "app.routers.v1.billing_webhook"
+        self.assertTrue(allowed(route, "app.usecases.billing_webhook"))
+        for target in ("app.services.billing_notifications.BillingNotificationService",
+                       "app.models.billing.BillingCustomers", "app.bindings.billing.payments",
+                       "app.usecases.billing_subscription.sync_subscription"):
+            self.assertFalse(allowed(route, target))
+            self.assertFalse(allowed("app.usecases.billing_webhook.receive", target))
+        self.assertFalse(allowed("app.modules.billing.infrastructure.repository", "app.models.user.User"))
+
     def test_invoice_and_portal_boundaries(self):
         allowed = checker.modular_import_allowed
         for workflow, contract, action in (

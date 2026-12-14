@@ -61,6 +61,15 @@ class SqlBillingRepository(BillingRepository):
         self._db = db
         self._session = session
 
+    async def owner_id(self, customer_id: str, livemode: bool) -> int | None:
+        async with self._db() as db:
+            return await db.scalar(
+                select(BillingCustomer.user_id).where(
+                    BillingCustomer.stripe_customer_id == customer_id,
+                    BillingCustomer.livemode == livemode,
+                )
+            )
+
     async def has_checkout(self, user_id: int) -> bool:
         query = select(BillingCheckout.user_id).where(BillingCheckout.user_id == user_id)
         return await self._session().scalar(query.limit(1)) is not None

@@ -1,23 +1,12 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Request
 
-from app.core.error.billing_exception import (
-    BillingErrorCode,
-    BillingException,
-    billing_error_responses,
-)
-from app.services.billing_notifications import BillingNotificationService
+from app.routers.error_contracts import AccountRoute, errors_from
+from app.usecases import billing_webhook as webhook
 
-router = APIRouter()
+router = APIRouter(route_class=AccountRoute)
 
 
-@router.post("/webhook", responses=billing_error_responses())
-async def billing_webhook(
-    request: Request, service: BillingNotificationService = Depends(BillingNotificationService)
-) -> dict[str, str]:
-    payload = bytearray()
-    async for chunk in request.stream():
-        payload.extend(chunk)
-        if len(payload) > 262144:
-            raise BillingException(BillingErrorCode.BILLING_WEBHOOK_INVALID)
-    await service.receive(bytes(payload), request.headers.get("stripe-signature", ""))
-    return {"status": "received"}
+@router.post("/webhook")
+@errors_from(webhook.receive)
+async def billing_webhook(request: Request) -> dict[str, str]:
+    return await webhook.receive(request.stream(), request.headers.get("stripe-signature", ""))

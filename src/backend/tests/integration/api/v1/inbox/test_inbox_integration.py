@@ -149,7 +149,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
     import stripe
 
     from app.models.user import Users
-    from app.services.billing_notifications import BillingNotificationService
+    from app.usecases import billing_webhook
 
     client = integration_client
     email = "billing-inbox@example.com"
@@ -173,16 +173,16 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
     async def context(self):
         yield provider
 
-    monkeypatch.setattr("app.services.billing_notifications.BillingService._provider", context)
-    monkeypatch.setattr("app.usecases.billing_subscription.sync_subscription", AsyncMock())
+    monkeypatch.setattr("app.modules.billing.module.BillingModuleImpl._provider", context)
+    monkeypatch.setattr("app.bindings.billing.billing.sync_subscription", AsyncMock())
     publish = AsyncMock()
     monkeypatch.setattr("app.bindings.inbox.publish_user_notification", publish)
 
     async def scenario():
         user = await Users.get_auth_user_by_email(email)
         monkeypatch.setattr(
-            "app.services.billing_notifications.BillingCustomers.owner",
-            AsyncMock(return_value=user),
+            "app.modules.billing.infrastructure.repository.SqlBillingRepository.owner_id",
+            AsyncMock(return_value=user.id),
         )
         payload = {
             "id": "evt_plan",
@@ -198,9 +198,12 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
             "construct_event",
             lambda *args: stripe.StripeObject.construct_from(payload, None),
         )
-        service = BillingNotificationService()
-        await service.receive(b"fixture", "fixture")
-        await service.receive(b"fixture", "fixture")
+
+        async def chunks():
+            yield b"fixture"
+
+        await billing_webhook.receive(chunks(), "fixture")
+        await billing_webhook.receive(chunks(), "fixture")
         async with get_db() as db:
             rows = (
                 await db.scalars(
@@ -213,7 +216,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         # Pending changes must never be reported as applied.
         payload["id"] = "evt_pending"
         obj["pending_update"] = {"expires_at": 123}
-        await service.receive(b"fixture", "fixture")
+        await billing_webhook.receive(chunks(), "fixture")
         assert publish.await_count == 1
 
     asyncio.run(scenario())

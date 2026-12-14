@@ -47,3 +47,11 @@ class CheckoutConflict(BillingError):
 
 class ChangeConflict(BillingError):
     code = "BILLING_CHANGE_CONFLICT"
+
+
+class WebhookInvalid(BillingError):
+    code = "BILLING_WEBHOOK_INVALID"
+
+
+class WebhookUnavailable(BillingError):
+    code = "BILLING_WEBHOOK_UNAVAILABLE"

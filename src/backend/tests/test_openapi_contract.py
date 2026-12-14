@@ -251,3 +251,15 @@ def test_invoice_and_portal_swagger_errors(contract_app):
         "BILLING_DISABLED",
         "BILLING_PLAN_UNAVAILABLE",
     }
+
+
+def test_webhook_swagger_errors_do_not_require_login(contract_app):
+    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    responses = paths["/api/v1/billing/webhook"]["post"]["responses"]
+    assert "401" not in responses
+    assert set(responses["400"]["content"]["application/json"]["examples"]) == {
+        "BILLING_WEBHOOK_INVALID"
+    }
+    assert (
+        "BILLING_WEBHOOK_UNAVAILABLE" in responses["503"]["content"]["application/json"]["examples"]
+    )

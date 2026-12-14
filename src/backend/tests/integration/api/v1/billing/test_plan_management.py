@@ -900,3 +900,48 @@ def test_portal_configuration_shared_by_startup_and_requests(integration_client,
     )
     provider.v1.billing_portal.sessions.create_async.assert_not_awaited()
     provider.v1.customers.create_async.assert_not_awaited()
+
+
+def test_webhook_body_limit_and_configuration(integration_client, managed, monkeypatch):
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "")
+    post = integration_client.post
+    path = "/api/v1/billing/webhook"
+    assert post(path, content=b"x" * 262144).status_code == 503
+    assert post(path, content=b"x" * 262145).status_code == 400
+
+
+def test_webhook_ignores_unknown_and_inactive_owners(integration_client, managed, monkeypatch):
+    from sqlalchemy import select, update
+
+    from app.models.user import User
+
+    provider, _ = managed
+    ready(integration_client)
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
+    provider.v1.subscriptions.list_async.reset_mock()
+    event = {
+        "id": "evt_owner",
+        "type": "invoice.payment_failed",
+        "livemode": True,
+        "data": {"object": {"customer": "cus_fixture"}},
+    }
+    assert signed_event(integration_client, event).status_code == 400
+    event["livemode"] = False
+    event["data"]["object"]["customer"] = "cus_unknown"
+    assert signed_event(integration_client, event).json() == {"status": "received"}
+
+    async def deactivate():
+        async with get_db() as db:
+            owner = await db.scalar(
+                select(BillingCustomer.user_id).where(
+                    BillingCustomer.stripe_customer_id == "cus_fixture"
+                )
+            )
+            assert owner is not None
+            await db.execute(update(User).where(User.id == owner).values(is_active=False))
+            await db.commit()
+
+    asyncio.run(deactivate())
+    event["data"]["object"]["customer"] = "cus_fixture"
+    assert signed_event(integration_client, event).json() == {"status": "received"}
+    provider.v1.subscriptions.list_async.assert_not_awaited()

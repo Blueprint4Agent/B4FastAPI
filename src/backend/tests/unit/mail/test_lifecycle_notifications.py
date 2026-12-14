@@ -14,12 +14,11 @@ from sqlalchemy import select
 from app.bindings.notifications import mail_delivery, mail_queue, outbox
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config
-from app.core.error.billing_exception import BillingException
+from app.modules.billing.exceptions import WebhookInvalid
 from app.modules.notification.domain.outbox import Notice
 from app.modules.notification.infrastructure.repository import notification_id
 from app.modules.notification.infrastructure.schema import NotificationRow as Notification
-from app.services.billing_notifications import BillingNotificationService
-from app.usecases import notifications
+from app.usecases import billing_webhook, notifications
 
 
 def test_outbox_deduplicates_encrypts_and_erases_after_delivery(integration_client, monkeypatch):
@@ -86,13 +85,22 @@ def test_signed_webhook_rejects_tampering_and_ignores_failure_renewal(monkeypatc
     monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")
     monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
-    monkeypatch.setattr("app.usecases.billing_subscription.sync_subscription", AsyncMock())
+    sync = AsyncMock()
+    monkeypatch.setattr("app.bindings.billing.billing.sync_subscription", sync)
     queue = AsyncMock()
-    monkeypatch.setattr("app.services.billing_notifications.queue_notification", queue)
+    monkeypatch.setattr("app.modules.notification.module.NotificationModuleImpl.enqueue", queue)
     monkeypatch.setattr(
-        "app.services.billing_notifications.BillingCustomers.owner",
-        AsyncMock(return_value=sample_user),
+        "app.modules.billing.infrastructure.repository.SqlBillingRepository.owner_id",
+        AsyncMock(return_value=sample_user.id),
     )
+    monkeypatch.setattr(
+        "app.bindings.access.accounts.find_profile",
+        AsyncMock(return_value={"email": sample_user.email, "name": sample_user.name}),
+    )
+
+    async def stream(payload):
+        yield payload[:20]
+        yield payload[20:]
 
     async def scenario():
         for kind in ["invoice.payment_failed", "invoice.paid"]:
@@ -115,9 +123,10 @@ def test_signed_webhook_rejects_tampering_and_ignores_failure_renewal(monkeypatc
                 b"whsec_fixture", stamp.encode() + b"." + payload, hashlib.sha256
             ).hexdigest()
             header = f"t={stamp},v1={signature}"
-            await BillingNotificationService().receive(payload, header)
-            with pytest.raises(BillingException):
-                await BillingNotificationService().receive(payload + b" ", header)
+            await billing_webhook.receive(stream(payload), header)
+            with pytest.raises(WebhookInvalid):
+                await billing_webhook.receive(stream(payload + b" "), header)
+        assert sync.await_count == 2
         queue.assert_not_called()
 
     asyncio.run(scenario())

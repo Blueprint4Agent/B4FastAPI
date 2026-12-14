@@ -78,7 +78,7 @@ ADAPTER_IMPORTS = {
 
 SESSION_WORKFLOWS = {"sign_in", "oauth", "session"}
 ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
-    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog", "billing_account", "billing_subscription", "billing_invoices", "billing_portal",
+    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog", "billing_account", "billing_subscription", "billing_invoices", "billing_portal", "billing_webhook",
 }
 
 # Public packages assemble operations from shared ports. Leaf use cases stay injectable.

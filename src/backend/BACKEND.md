@@ -67,6 +67,7 @@ src/backend/
     usecases/
       inbox/
       inquiry/
+      billing_webhook/
       billing_invoices/
       billing_portal/
       billing_subscription/
@@ -147,9 +148,8 @@ src/backend/
         events.py
     services/
       billing.py
-      billing_notifications.py
+      billing_reconciliation.py
     utils/
-      billing.py
       cookies.py
     deps.py
     main.py
@@ -213,6 +213,10 @@ src/backend/
 1. Reusable technical helpers shared across services
 2. Transport helpers such as cookie names and attributes
 3. Should not own domain policy decisions
+
+- `app/usecases/billing_webhook/`
+1. Billing limits streamed input to 256 KiB, verifies the signature and mode, and resolves the owner ID. The account module looks up the active profile before any subscription refresh.
+2. Refresh from the provider even when mail is disabled. Only confirmed changes create inbox entries and optional outbox mail. Preserve delivery keys across retries and publish inbox changes only for new entries.
 
 - `app/usecases/billing_invoices/` and `app/usecases/billing_portal/`
 1. Billing checks the customer and mode on the invoice cursor, every returned invoice and invoice details. An unmapped customer has an empty list.

@@ -67,6 +67,7 @@ src/backend/
     usecases/
       inbox/
       inquiry/
+      billing_webhook/
       billing_invoices/
       billing_portal/
       billing_subscription/
@@ -147,9 +148,8 @@ src/backend/
         events.py
     services/
       billing.py
-      billing_notifications.py
+      billing_reconciliation.py
     utils/
-      billing.py
       cookies.py
     deps.py
     main.py
@@ -211,13 +211,17 @@ src/backend/
 2. 쿠키 이름과 속성 등 HTTP 처리에 필요한 기술 함수
 3. 도메인 정책 결정 로직 보유 금지
 
+- `app/usecases/billing_webhook/`
+1. 결제 모듈이 본문을 256 KiB로 제한하고 서명과 운영 모드를 검증한 뒤 고객의 사용자 ID를 조회한다. 사용자 모듈에서 활성 계정이 확인된 경우에만 구독을 갱신한다.
+2. 이메일이 꺼져 있어도 구독을 동기화한다. 결제사가 확인한 변경만 알림함과 이메일 발송함에 기록한다. 재시도 때 같은 키를 쓰고 새 알림만 실시간으로 발행한다.
+
 - `app/usecases/billing_invoices/`와 `app/usecases/billing_portal/`
 1. Billing 모듈은 청구서 목록의 커서와 각 항목, 상세 조회 결과의 고객 ID와 운영 모드를 확인한다. 연결된 고객이 없으면 빈 목록을 반환한다.
 2. 서버 시작과 세션 생성 시 같은 포털 설정 검증을 사용한다. 고객 ID, 복귀 URL과 재시도 키는 서버가 결정한다. 구독 변경과 취소는 구독 유즈케이스에서 처리한다.
 
 - `app/usecases/billing_subscription/`와 `app/modules/billing/`
 1. 구독 라우터는 현재 요금제 조회, 결제 시작, 결제 상태 조회, 요금제 변경을 각각 유즈케이스에 위임한다. 결제 재시도 시 고객과 운영 모드별로 DB에 저장한 예약을 재사용한다.
-2. 저장된 구독 상태가 없으면 고객 행을 잠근 뒤 다시 확인한다. 웹훅과 정기 동기화 작업은 공통 `sync_subscription` 유즈케이스를 호출해 같은 잠금 안에서 결제사의 최신 상태를 반영한다.
+2. 저장된 구독 상태가 없으면 고객 행을 잠근 뒤 다시 확인한다. 웹훅과 정기 동기화 작업은 결제 모듈의 `sync_subscription`을 호출해 같은 잠금 안에서 결제사의 최신 상태를 반영한다.
 3. 구독 엔티티는 요청 버전과 변경 시점을 검증한다. 변경 충돌 시 잠금을 해제한 뒤 상태를 다시 조회한다. 동기화가 실패하면 기존 상태를 유지한다.
 
 - `app/usecases/billing_account/`와 `app/modules/billing/`
@@ -902,7 +906,7 @@ EMAIL_ENABLED=false인 경우에도 우회하지 않습니다. 가입·비밀번
 ## 결제 기반
 
 Bearer 세션 또는 앱 API 키 인증을 사용하는 Stripe·Link 등록은 라우터/서비스/저장소 구조를 따릅니다.
-상태 원본은 Stripe이며 웹훅 기반 로컬 상태나 결제 워커는 아직 없습니다.
+구독 상태의 원본은 Stripe이며 서명된 웹훅과 Beat 정기 작업이 저장된 상태를 갱신합니다.
 [설정·소유권·재시도·제한](../billing.md)을 확인하세요.
 
 Stripe 활성화 시 lifespan은 마이그레이션과 요청 수신 전에 BillingService.initialize를

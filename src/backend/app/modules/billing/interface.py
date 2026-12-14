@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterable
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -133,7 +134,33 @@ class InvoicePage:
     next_cursor: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class WebhookNotice:
+    subscription_id: str
+    kind: str
+    key: str
+    price_id: str | None
+    previous_key: str | None
+
+    @property
+    def title(self) -> str:
+        return "Subscription started" if self.kind == "subscription_started" else "Plan changed"
+
+
+@dataclass(frozen=True, slots=True)
+class WebhookEvent:
+    user_id: int
+    customer_id: str
+    notice: WebhookNotice | None
+
+
 class BillingModule(Protocol):
+    async def verify_webhook(
+        self, chunks: AsyncIterable[bytes], signature: str
+    ) -> WebhookEvent | None: ...
+    async def refresh_from_webhook(self, event: WebhookEvent) -> str | None: ...
+    async def notification_language(self, customer_id: str) -> str: ...
+
     async def list_invoices(
         self, user_id: int, limit: int, starting_after: str | None
     ) -> InvoicePage: ...

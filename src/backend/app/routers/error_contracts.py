@@ -54,6 +54,8 @@ PHOTO_ERRORS = (
 
 
 def _contract(node: Dependant):
+    if getattr(node.call, "__module__", None) == "app.routers.v1.billing_webhook":
+        return billing_error_responses()
     if getattr(node.call, "__module__", None) in {
         "app.routers.v1.billing_catalog",
         "app.routers.v1.billing_invoices",
