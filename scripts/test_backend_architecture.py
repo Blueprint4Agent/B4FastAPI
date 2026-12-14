@@ -26,6 +26,20 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.usecases.sign_in.login", "app.bindings.access.users"))
         self.assertFalse(allowed("app.modules.user.infrastructure.accounts", "app.models.api_key.APIKey"))
 
+    def test_outbox_actions_only_consume_the_notification_contract(self):
+        allowed = checker.modular_import_allowed
+        action = "app.usecases.notifications.deliver_notifications"
+        self.assertTrue(allowed(action, "app.modules.notification.interface.NotificationModule"))
+        for target in (
+            "app.bindings.notifications.outbox", "app.services.notifications.deliver_notifications",
+            "app.modules.notification.infrastructure.schema.NotificationRow", "app.models.notification.Notification",
+        ):
+            self.assertFalse(allowed(action, target), target)
+        adapter = "app.modules.notification.infrastructure.repository"
+        self.assertFalse(allowed(adapter, "app.models.notification.Notification"))
+        self.assertFalse(allowed(adapter, "app.modules.billing.repository.BillingRepository"))
+        self.assertFalse(allowed(adapter, "app.common.providers.database.get_db"))
+
     def test_notification_adapters_depend_only_on_transport_interfaces(self):
         allowed = checker.modular_import_allowed
         adapter = "app.modules.notification.infrastructure.delivery"

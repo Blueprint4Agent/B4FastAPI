@@ -9,7 +9,7 @@ from app.models.billing import BillingCustomers
 from app.models.inbox import INBOX
 from app.services.billing import BillingService
 from app.services.inbox import InboxService
-from app.services.notifications import queue_notification
+from app.usecases.notifications import queue_notification
 from app.utils.billing import subscription_price_id
 
 

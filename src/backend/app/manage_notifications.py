@@ -4,24 +4,17 @@ import argparse
 import asyncio
 import getpass
 import json
-import re
-
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.common.providers.database import dispose_db
-from app.config.runtime import mail_config
 from app.core.observability.logging import get_logger
-from app.models.notification import Notifications
+from app.modules.notification.exceptions import OutboxStorageError
+from app.usecases import notifications
 
 logger = get_logger("app.operator.notifications")
 
 
 async def retry_notification(key: str) -> bool:
-    if not re.fullmatch(r"[0-9a-f]{64}", key):
-        raise ValueError("Use a 64-character notification ID from the failure list.")
-    if not mail_config.EMAIL_ENABLED:
-        raise ValueError("Email must be enabled before retrying a notification.")
-    changed = await Notifications.retry(key)
+    changed = await notifications.retry_notification(key)
     logger.warning(
         "Lifecycle mail retry requested (operator=%s, id=%s, queued=%s).",
         getpass.getuser(),
@@ -35,7 +28,7 @@ async def retry_notification(key: str) -> bool:
 async def _run(args: argparse.Namespace) -> list[dict] | bool:
     try:
         if args.command == "list":
-            return await Notifications.failures(args.limit)
+            return await notifications.list_failures(args.limit)
         return await retry_notification(args.id)
     finally:
         await dispose_db()
@@ -53,7 +46,7 @@ def main() -> None:
         result = asyncio.run(_run(args))
     except ValueError as error:
         parser.exit(1, f"{error}\n")
-    except SQLAlchemyError:
+    except OutboxStorageError:
         parser.exit(1, "Database operation failed; verify environment and migrations.\n")
     if isinstance(result, list):
         print(json.dumps(result, default=str, indent=2))

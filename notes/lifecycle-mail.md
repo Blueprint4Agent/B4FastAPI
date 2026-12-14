@@ -3,6 +3,15 @@
 [한국어](ko/lifecycle-mail.md). Issue #95 follows the [billing audit](billing-audit-93.md).
 Existing migration 0011 is required; this change does not alter the schema.
 
+## Code structure
+
+The billing webhook, Celery worker and operator CLI call the queue, delivery, failure
+listing and retry actions in `app/usecases/notifications/`. Account deletion calls
+`NotificationModule.record_deletion` inside its transaction and wakes the worker
+after commit. Delivery gates and retry limits live in `modules/notification/domain/policy.py`.
+The module maps the table in `infrastructure/schema.py`. Its SQL repository uses
+injected sessions for encrypted storage, deduplication, leases and completion.
+
 ## Event policy
 
 | Trigger | Recipient and confirmation | Message |
@@ -37,7 +46,7 @@ Deletion proof-code mail is separate and has no completion CTA.
 
 ## Consistency and deduplication
 
-MailQueueService wakes the existing Celery `b4fastapi.notifications.drain` task with an
+`NotificationQueue` wakes the existing Celery `b4fastapi.notifications.drain` task with an
 empty broker payload; MailService and existing branded templates perform delivery.
 Beat scans every minute, so broker wake-up failure does not lose committed reservations.
 Run one Beat and a worker. SMTP delivery never occurs in an HTTP request.

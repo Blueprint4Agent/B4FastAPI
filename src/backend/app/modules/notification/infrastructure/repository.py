@@ -1,18 +1,21 @@
 import base64
 import hashlib
 import json
-from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
-from typing import Literal
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from datetime import UTC, datetime
+from uuid import uuid4
 
 from cryptography.fernet import Fernet
+from sqlalchemy import or_, select, update
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.notification import Notification
-
+from ..domain.outbox import DeliveryClaim, Notice
+from ..domain.policy import OutboxPolicy
+from ..exceptions import OutboxStorageError
 from ..repository import NotificationRepository
-
-NotificationKind = Literal["subscription_started", "plan_changed", "account_deleted"]
+from .schema import NotificationRow
 
 
 def outbox_cipher(secret: str) -> Fernet:
@@ -23,43 +26,185 @@ def outbox_cipher(secret: str) -> Fernet:
     )
 
 
-def build_notification(
-    secret: str,
-    key: str,
-    kind: NotificationKind,
-    *,
-    email: str,
-    name: str = "",
-    language: str = "en",
-    plan: str = "",
-) -> Notification:
-    now = datetime.now(UTC)
-    recipient = dict(email=email, language=language)
-    if kind != "account_deleted":
-        recipient.update(name=name, plan=plan)
-    payload = outbox_cipher(secret).encrypt(json.dumps(recipient).encode()).decode()
-    return Notification(
-        id=hashlib.sha256(key.encode()).hexdigest(),
-        kind=kind,
-        payload=payload,
-        state="pending",
-        attempts=0,
-        available_at=now,
-        expires_at=now + timedelta(hours=72),
-    )
+def notification_id(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
 
 
 class SqlNotificationRepository(NotificationRepository):
-    def __init__(self, session: Callable[[], AsyncSession], secret: str):
+    def __init__(
+        self,
+        session: Callable[[], AsyncSession],
+        open_session: Callable[[], AbstractAsyncContextManager[AsyncSession]],
+        secret: str,
+    ):
         self._session = session
-        self._secret = secret
+        self._open_session = open_session
+        self._cipher = outbox_cipher(secret)
 
-    def record_deletion(self, user_id: int, email: str, language: str) -> None:
-        row = build_notification(
-            self._secret,
-            f"account-deleted:{user_id}",
-            "account_deleted",
-            email=email,
-            language=language,
+    @asynccontextmanager
+    async def _connection(self) -> AsyncIterator[AsyncSession]:
+        try:
+            async with self._open_session() as db:
+                yield db
+        except SQLAlchemyError as error:
+            raise OutboxStorageError("Notification storage unavailable.") from error
+
+    def _row(self, notice: Notice) -> NotificationRow:
+        now = datetime.now(UTC)
+        return NotificationRow(
+            id=notification_id(notice.key),
+            kind=notice.kind,
+            payload=self._cipher.encrypt(json.dumps(notice.recipient()).encode()).decode(),
+            state="pending",
+            attempts=0,
+            available_at=now,
+            expires_at=now + OutboxPolicy.RETENTION,
         )
-        self._session().add(row)
+
+    def record(self, notice: Notice) -> None:
+        self._session().add(self._row(notice))
+
+    async def enqueue(self, notice: Notice, previous_key: str | None) -> bool:
+        async with self._connection() as db:
+            if previous_key and await db.scalar(
+                select(NotificationRow.id).where(
+                    NotificationRow.id == notification_id(previous_key)
+                )
+            ):
+                return False
+            row = self._row(notice)
+            key = row.id
+            db.add(row)
+            try:
+                await db.commit()
+            except IntegrityError:
+                await db.rollback()
+                if await db.get(NotificationRow, key) is None:
+                    raise
+            # A duplicate may be the retry of a committed insert whose wake-up was lost.
+            return True
+
+    def recipient(self, claim: DeliveryClaim) -> dict[str, str]:
+        payload = json.loads(self._cipher.decrypt(claim.payload.encode()))
+        payload.setdefault("name", "")
+        payload.setdefault("plan", "")
+        return payload
+
+    async def claim(self) -> DeliveryClaim | None:
+        now = datetime.now(UTC)
+        async with self._connection() as db:
+            # Expired recipient data is removed even from exhausted/disabled jobs.
+            await db.execute(
+                update(NotificationRow)
+                .where(NotificationRow.expires_at <= now, NotificationRow.payload.is_not(None))
+                .values(payload=None, state="expired", lease=None, leased_until=None)
+            )
+            # A process can die before finish(); abandoned claims still consume the budget.
+            await db.execute(
+                update(NotificationRow)
+                .where(
+                    NotificationRow.payload.is_not(None),
+                    NotificationRow.attempts >= OutboxPolicy.MAX_ATTEMPTS,
+                    or_(
+                        NotificationRow.state == "pending",
+                        (NotificationRow.state == "sending") & (NotificationRow.leased_until < now),
+                    ),
+                )
+                .values(state="failed", error="delivery_unconfirmed", lease=None, leased_until=None)
+            )
+            eligible = (
+                NotificationRow.payload.is_not(None),
+                NotificationRow.attempts < OutboxPolicy.MAX_ATTEMPTS,
+                NotificationRow.available_at <= now,
+                or_(
+                    NotificationRow.state == "pending",
+                    (NotificationRow.state == "sending") & (NotificationRow.leased_until < now),
+                ),
+            )
+            key = await db.scalar(
+                select(NotificationRow.id)
+                .where(*eligible)
+                .order_by(NotificationRow.available_at)
+                .limit(1)
+            )
+            if not key:
+                await db.commit()
+                return None
+            lease = str(uuid4())
+            result = await db.execute(
+                update(NotificationRow)
+                .where(NotificationRow.id == key, *eligible)
+                .values(
+                    state="sending",
+                    lease=lease,
+                    leased_until=now + OutboxPolicy.LEASE,
+                    attempts=NotificationRow.attempts + 1,
+                )
+            )
+            # Capture this lease before another worker can reclaim the row.
+            claim = None
+            if result.rowcount:
+                row = await db.get(NotificationRow, key)
+                claim = DeliveryClaim(key, row.kind, row.attempts, lease, row.payload)
+            await db.commit()
+            return claim
+
+    async def failures(self, limit: int) -> list[dict]:
+        """Operator metadata only: never load or expose encrypted recipient data."""
+        async with self._connection() as db:
+            rows = await db.execute(
+                select(
+                    NotificationRow.id,
+                    NotificationRow.kind,
+                    NotificationRow.state,
+                    NotificationRow.attempts,
+                    NotificationRow.error,
+                    NotificationRow.expires_at,
+                )
+                .where(NotificationRow.state.in_(("failed", "expired")))
+                .order_by(NotificationRow.expires_at.desc(), NotificationRow.id)
+                .limit(limit)
+            )
+            return [dict(row._mapping) for row in rows]
+
+    async def retry(self, key: str) -> bool:
+        """Explicit operator recovery; never extend retention or revive sent/expired jobs."""
+        now = datetime.now(UTC)
+        async with self._connection() as db:
+            result = await db.execute(
+                update(NotificationRow)
+                .where(
+                    NotificationRow.id == key,
+                    NotificationRow.state == "failed",
+                    NotificationRow.payload.is_not(None),
+                    NotificationRow.expires_at > now,
+                )
+                .values(
+                    state="pending",
+                    attempts=0,
+                    available_at=now,
+                    lease=None,
+                    leased_until=None,
+                    error=None,
+                )
+            )
+            await db.commit()
+            return bool(result.rowcount)
+
+    async def finish(self, row: DeliveryClaim, *, state: str, error: str | None = None) -> None:
+        values = dict(
+            state=state,
+            lease=None,
+            leased_until=None,
+            error=error,
+            available_at=datetime.now(UTC) + OutboxPolicy.backoff(row.attempts),
+        )
+        if state in ("sent", "skipped"):
+            values["payload"] = None
+        async with self._connection() as db:
+            await db.execute(
+                update(NotificationRow)
+                .where(NotificationRow.id == row.id, NotificationRow.lease == row.lease)
+                .values(**values)
+            )
+            await db.commit()

@@ -8,21 +8,26 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select, update
 
+from app.bindings.notifications import mail_delivery, mail_queue, outbox
 from app.common.providers.database import get_db
-from app.config.runtime import mail_config
+from app.config.runtime import billing_config, mail_config, session_config
 from app.manage_notifications import retry_notification
-from app.models.notification import Notification, Notifications
-from app.services import notifications
+from app.modules.notification.domain.outbox import Notice
+from app.modules.notification.infrastructure.repository import notification_id, outbox_cipher
+from app.modules.notification.infrastructure.schema import NotificationRow as Notification
+from app.usecases import notifications
 
 pytestmark = pytest.mark.primary_data
 
 
 async def make_notice(key="recovery"):
-    row = notifications.notification_row(
-        key, "account_deleted", email="private@example.com", name="Private User", language="ko"
+    await outbox.enqueue(
+        Notice(key, "account_deleted", "private@example.com", language="ko", name="Private User"),
+        None,
     )
-    await Notifications.add(row)
-    return row
+    async with get_db() as db:
+        row = await db.get(Notification, notification_id(key))
+        return row
 
 
 async def expire_lease(row):
@@ -43,15 +48,15 @@ def test_abandoned_worker_claims_exhaust_budget_and_reject_stale_completion(inte
         await make_notice()
         first = None
         for attempt in range(1, 6):
-            row = await Notifications.claim()
+            row = await outbox.claim()
             assert row.attempts == attempt
             first = first or row
             await expire_lease(row)
         # When: the scanner recovers the fifth abandoned claim.
-        assert await Notifications.claim() is None
-        await Notifications.finish(first, state="sent")
+        assert await outbox.claim() is None
+        await outbox.finish(first, state="sent")
         # Then: it remains terminal and inspectable without recipient/payload exposure.
-        failures = await Notifications.failures()
+        failures = await notifications.list_failures()
         assert len(failures) == 1
         assert failures[0]["state"] == "failed"
         assert failures[0]["error"] == "delivery_unconfirmed"
@@ -66,7 +71,7 @@ def test_smtp_budget_manual_retry_and_success_erasure(integration_client, monkey
     """Scenario: five SMTP failures persist, explicit operator retry keeps expiry and can recover."""
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     send = AsyncMock(side_effect=RuntimeError("SMTP includes private@example.com"))
-    monkeypatch.setattr(notifications.mail_delivery, "send_lifecycle_email", send)
+    monkeypatch.setattr(mail_delivery, "send_lifecycle_email", send)
 
     async def scenario():
         # Given: a provider which fails repeatedly.
@@ -78,13 +83,13 @@ def test_smtp_budget_manual_retry_and_success_erasure(integration_client, monkey
                 await db.commit()
         await notifications.deliver_notifications()
         assert send.await_count == 5
-        assert (await Notifications.failures())[0]["error"] == "delivery_failed"
+        assert (await notifications.list_failures())[0]["error"] == "delivery_failed"
         # When: an explicit retry is requested after provider repair.
         assert await retry_notification(original.id)
         assert not await retry_notification(original.id)
         async with get_db() as db:
             stored = await db.get(Notification, original.id)
-            assert stored.expires_at.replace(tzinfo=UTC) == original.expires_at
+            assert stored.expires_at.replace(tzinfo=UTC) == original.expires_at.replace(tzinfo=UTC)
         send.side_effect = None
         await notifications.deliver_notifications()
         # Then: no recipient remains and terminal success cannot be retried.
@@ -120,12 +125,12 @@ def test_expiry_and_disabled_mode_prevent_recovery(integration_client, monkeypat
             )
             await db.commit()
         assert not await retry_notification(row.id)
-        assert await Notifications.claim() is None
+        assert await outbox.claim() is None
         async with get_db() as db:
             expired = await db.get(Notification, row.id)
             assert expired.state == "expired" and expired.payload is None
         with pytest.raises(ValueError):
-            await Notifications.failures(101)
+            await notifications.list_failures(101)
 
     asyncio.run(scenario())
 
@@ -134,7 +139,7 @@ def test_disabled_delivery_erases_without_smtp(integration_client, monkeypatch):
     """Scenario: disabling email after reservation preserves domain success and erases recipients."""
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     send = AsyncMock()
-    monkeypatch.setattr(notifications.mail_delivery, "send_lifecycle_email", send)
+    monkeypatch.setattr(mail_delivery, "send_lifecycle_email", send)
 
     async def scenario():
         # Given: a notification created before email was disabled.
@@ -167,7 +172,7 @@ def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
         AsyncMock(return_value=None),
     )
     monkeypatch.setattr(
-        notifications.mail_queue,
+        mail_queue,
         "wake_lifecycle",
         AsyncMock(side_effect=RuntimeError("offline")),
     )
@@ -193,7 +198,9 @@ def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
             if not fail_commit:
                 assert row.kind == "account_deleted" and row.state == "pending"
                 assert user["email"] not in row.payload
-                payload = json.loads(notifications.cipher().decrypt(row.payload.encode()))
+                payload = json.loads(
+                    outbox_cipher(session_config.SECRET_KEY).decrypt(row.payload.encode())
+                )
                 assert payload["email"] == user["email"] and payload["language"] == "ko"
 
     asyncio.run(inspect())
@@ -221,5 +228,63 @@ def test_previous_dedupe_key_survives_event_key_upgrade(integration_client, monk
         # Then: only the existing reservation remains.
         async with get_db() as db:
             assert len(list((await db.scalars(select(Notification))).all())) == 1
+
+    asyncio.run(scenario())
+
+
+def test_billing_disabled_does_not_suppress_account_deletion(integration_client, monkeypatch):
+    """Scenario: billing and account mail share a scan but have separate delivery gates."""
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
+    send = AsyncMock()
+    monkeypatch.setattr(mail_delivery, "send_lifecycle_email", send)
+
+    async def scenario():
+        # Given: reservations for different purposes.
+        await make_notice()
+        await outbox.enqueue(
+            Notice("plan", "plan_changed", "private@example.com", plan="Plus"), None
+        )
+        # When: the worker drains both.
+        await notifications.deliver_notifications()
+        # Then: only the deletion message is sent and neither address is retained.
+        send.assert_awaited_once()
+        assert send.await_args.kwargs["kind"] == "account_deleted"
+        async with get_db() as db:
+            rows = (await db.scalars(select(Notification))).all()
+            assert {row.kind: row.state for row in rows} == {
+                "account_deleted": "sent",
+                "plan_changed": "skipped",
+            }
+            assert all(row.payload is None for row in rows)
+
+    asyncio.run(scenario())
+
+
+def test_unreadable_payload_does_not_block_next_delivery(integration_client, monkeypatch, caplog):
+    """Scenario: unreadable ciphertext consumes an attempt without stopping the batch."""
+    monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
+    send = AsyncMock()
+    monkeypatch.setattr(mail_delivery, "send_lifecycle_email", send)
+
+    async def scenario():
+        # Given: a corrupt record followed by a valid notice.
+        damaged = await make_notice("damaged")
+        async with get_db() as db:
+            await db.execute(
+                update(Notification)
+                .where(Notification.id == damaged.id)
+                .values(payload="invalid-private-payload")
+            )
+            await db.commit()
+        await make_notice("valid")
+        # When: processing the batch.
+        await notifications.deliver_notifications()
+        # Then: only the valid record reaches the transport and the first can retry.
+        send.assert_awaited_once()
+        async with get_db() as db:
+            row = await db.get(Notification, damaged.id)
+            assert (row.state, row.attempts, row.error) == ("pending", 1, "delivery_failed")
+        assert "invalid-private-payload" not in caplog.text
 
     asyncio.run(scenario())

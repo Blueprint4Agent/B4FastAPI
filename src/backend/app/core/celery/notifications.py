@@ -8,7 +8,7 @@ from app.core.celery.app import celery_app
 
 @celery_app.task(name="b4fastapi.notifications.drain")
 def drain_notifications() -> None:
-    from app.services.notifications import deliver_notifications
+    from app.usecases.notifications import deliver_notifications
 
     async def run():
         try:

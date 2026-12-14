@@ -16,9 +16,9 @@ from app.models import (
     billing,  # noqa: F401
     inbox,  # noqa: F401
     inquiry,  # noqa: F401
-    notification,  # noqa: F401
     user,  # noqa: F401
 )
+from app.modules.notification.infrastructure.schema import NotificationRow  # noqa: F401
 
 config = context.config
 

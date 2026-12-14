@@ -3,6 +3,15 @@
 [English](../lifecycle-mail.md). #95는 [결제 점검](billing-audit-93.md)을 바탕으로 진행했습니다.
 기존 0011 마이그레이션을 사용하며 이번에는 스키마 변경이 없습니다.
 
+## 코드 구조
+
+결제 웹훅, Celery 워커, 운영자 CLI는 `app/usecases/notifications/`의 등록, 발송,
+실패 조회, 재시도 작업을 호출합니다. 계정 삭제는 기존 트랜잭션에서
+`NotificationModule.record_deletion`을 호출하고 커밋 후 워커를 깨웁니다.
+발송 조건과 재시도 한도는 `modules/notification/domain/policy.py`가 정합니다.
+같은 모듈의 `infrastructure/schema.py`는 테이블을 매핑하고 `repository.py`는
+주입된 DB 세션을 사용해 암호화, 중복 방지, 작업 선점과 상태 저장을 처리합니다.
+
 ## 발송 기준
 
 | 계기 | 수신자·확정 조건 | 안내 |
@@ -32,7 +41,7 @@ Stripe 해지 완료 안내도 켠 경우 완료 메시지 담당을 하나로 �
 
 ## 유실·중복 처리
 
-MailQueueService가 기존 Celery `b4fastapi.notifications.drain`을 빈 payload로 깨우고,
+`NotificationQueue`가 기존 Celery `b4fastapi.notifications.drain`을 빈 payload로 깨우고,
 MailService와 기존 브랜드 템플릿으로 발송합니다. Beat는 매분 조회하므로 브로커 깨우기 실패로
 커밋한 예약이 유실되지 않습니다. Worker와 Beat 하나를 실행해야 하며 HTTP 요청에서 SMTP를 실행하지 않습니다.
 

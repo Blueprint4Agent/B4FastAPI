@@ -2,7 +2,7 @@ from typing import Protocol
 
 
 class NotificationModule(Protocol):
-    """Request account mail without exposing the queue."""
+    """Request account mail and operate the lifecycle outbox without exposing storage."""
 
     async def request_verification(
         self, email: str, name: str, token: str, language: str
@@ -15,3 +15,18 @@ class NotificationModule(Protocol):
     async def account_deletion(self, email: str, name: str, code: str, language: str) -> None: ...
     def record_deletion(self, user_id: int, email: str, language: str) -> None: ...
     async def wake_delivery(self) -> None: ...
+
+    async def enqueue(
+        self,
+        key: str,
+        kind: str,
+        *,
+        email: str,
+        name: str,
+        language: str,
+        plan: str,
+        previous_key: str | None,
+    ) -> bool: ...
+    async def deliver_pending(self) -> None: ...
+    async def failures(self, limit: int) -> list[dict]: ...
+    async def retry(self, key: str) -> bool: ...

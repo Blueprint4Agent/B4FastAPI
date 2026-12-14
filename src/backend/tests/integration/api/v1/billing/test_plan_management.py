@@ -590,7 +590,7 @@ def test_billing_mail_deduplicates_and_ignores_obsolete_plan_event(
     from sqlalchemy import select
 
     from app.common.providers.database import get_db
-    from app.models.notification import Notification
+    from app.modules.notification.infrastructure.schema import NotificationRow as Notification
 
     # Given: real DB outbox and signed events, without broker or SMTP I/O.
     _provider, state = managed
@@ -598,7 +598,7 @@ def test_billing_mail_deduplicates_and_ignores_obsolete_plan_event(
     integration_client.get("/api/v1/billing/subscription", headers=headers)
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
-    monkeypatch.setattr("app.services.notifications.wake_notifications", AsyncMock())
+    monkeypatch.setattr("app.bindings.notifications.mail_queue.wake_lifecycle", AsyncMock())
     event = {
         "id": "evt_start",
         "type": "invoice.paid",
@@ -655,7 +655,7 @@ def test_late_initial_invoice_does_not_announce_a_later_plan(
     from sqlalchemy import select
 
     from app.common.providers.database import get_db
-    from app.models.notification import Notification
+    from app.modules.notification.infrastructure.schema import NotificationRow as Notification
 
     # Given: the customer has already changed from monthly to annual.
     _provider, state = managed
@@ -708,8 +708,9 @@ def test_same_second_plan_events_keep_distinct_identity_and_customer_locale(
     from sqlalchemy import select
 
     from app.common.providers.database import get_db
-    from app.models.notification import Notification
-    from app.services.notifications import cipher
+    from app.config.runtime import session_config
+    from app.modules.notification.infrastructure.repository import outbox_cipher
+    from app.modules.notification.infrastructure.schema import NotificationRow as Notification
 
     # Given: provider preference survives independently of subscription/invoice metadata.
     provider, state = managed
@@ -741,7 +742,10 @@ def test_same_second_plan_events_keep_distinct_identity_and_customer_locale(
             rows = list((await db.scalars(select(Notification))).all())
             assert len(rows) == 3
             assert all(
-                json.loads(cipher().decrypt(row.payload.encode()))["language"] == expected
+                json.loads(outbox_cipher(session_config.SECRET_KEY).decrypt(row.payload.encode()))[
+                    "language"
+                ]
+                == expected
                 for row in rows
             )
 
@@ -758,8 +762,9 @@ def test_cancellation_notice_requires_no_replacement_subscription(
     from sqlalchemy import select
 
     from app.common.providers.database import get_db
-    from app.models.notification import Notification
-    from app.services.notifications import cipher
+    from app.config.runtime import session_config
+    from app.modules.notification.infrastructure.repository import outbox_cipher
+    from app.modules.notification.infrastructure.schema import NotificationRow as Notification
 
     # Given: a signed cancellation completion and an optional replacement subscription.
     provider, _state = managed
@@ -791,6 +796,11 @@ def test_cancellation_notice_requires_no_replacement_subscription(
             rows = list((await db.scalars(select(Notification))).all())
             assert len(rows) == (0 if replacement else 1)
             if rows:
-                assert json.loads(cipher().decrypt(rows[0].payload.encode()))["plan"] == "Free"
+                assert (
+                    json.loads(
+                        outbox_cipher(session_config.SECRET_KEY).decrypt(rows[0].payload.encode())
+                    )["plan"]
+                    == "Free"
+                )
 
     asyncio.run(inspect())

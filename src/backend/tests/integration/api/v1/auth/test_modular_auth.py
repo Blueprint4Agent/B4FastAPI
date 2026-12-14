@@ -197,7 +197,7 @@ def test_welcome_failure_preserves_activation(email_enabled_integration_client, 
 
 def test_deletion_rollback_keeps_account_and_discards_notice(integration_client, monkeypatch):
     """Scenario: failed deletion cannot leave a pending notice or start post-commit cleanup."""
-    from app.models.notification import Notification
+    from app.modules.notification.infrastructure.schema import NotificationRow as Notification
     from app.modules.profile_photo.infrastructure.storage import StoredProfilePhotos
     from app.modules.user.infrastructure.repository import SqlUserRepository
     from tests.fixtures.account import request_delete_code

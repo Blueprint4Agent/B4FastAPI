@@ -68,7 +68,6 @@ ADAPTER_IMPORTS = {
     "identity": {"app.models.user.AuthIdentity"},
     "inbox": {"app.models.inbox.InboxNotification"},
     "notification": {
-        "app.models.notification.Notification",
         "app.infrastructure.redis.interface.HashWriter",
         "app.infrastructure.mail.interface.MailMessage",
         "app.infrastructure.mail.interface.MailTransport",
@@ -148,6 +147,8 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.modules.user.domain.policy.UserPolicy", "app.modules.credential.domain.policy.CredentialPolicy",
         }
     if within(module, "app.usecases"):
+        if module == "app.usecases.notifications":
+            return standard or within(target, module) or target == "app.bindings.notifications.notifications"
         if len(parts) == 3 and parts[2] in SESSION_WORKFLOWS:
             return within(target, module)
         if len(parts) == 4 and parts[2] in SESSION_WORKFLOWS:
@@ -184,6 +185,8 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return True
     if layer == "exceptions":
         return target == "app.common.exceptions.DomainError"
+    if module == "app.modules.notification.infrastructure.schema" and target == "app.infrastructure.database.base.Base":
+        return True
     if module == "app.modules.user.infrastructure.accounts" and target in {
         "app.models.user.Users",
         "app.core.error.AuthException",

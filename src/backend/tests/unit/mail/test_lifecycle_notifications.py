@@ -11,20 +11,23 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
+from app.bindings.notifications import mail_delivery, mail_queue, outbox
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config
 from app.core.error.billing_exception import BillingException
-from app.models.notification import Notification, Notifications
-from app.services import notifications
+from app.modules.notification.domain.outbox import Notice
+from app.modules.notification.infrastructure.repository import notification_id
+from app.modules.notification.infrastructure.schema import NotificationRow as Notification
 from app.services.billing_notifications import BillingNotificationService
+from app.usecases import notifications
 
 
 def test_outbox_deduplicates_encrypts_and_erases_after_delivery(integration_client, monkeypatch):
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     publish = AsyncMock(side_effect=RuntimeError("offline"))
     send = AsyncMock()
-    monkeypatch.setattr(notifications.mail_queue, "wake_lifecycle", publish)
-    monkeypatch.setattr(notifications.mail_delivery, "send_lifecycle_email", send)
+    monkeypatch.setattr(mail_queue, "wake_lifecycle", publish)
+    monkeypatch.setattr(mail_delivery, "send_lifecycle_email", send)
 
     async def scenario():
         for _ in range(2):
@@ -48,21 +51,18 @@ def test_outbox_deduplicates_encrypts_and_erases_after_delivery(integration_clie
 
 def test_claim_excludes_other_workers_and_expired_payloads(integration_client):
     async def scenario():
-        row = notifications.notification_row(
-            "lease", "account_deleted", email="a@example.com", name="A"
-        )
-        await Notifications.add(row)
-        claimed = await Notifications.claim()
+        await outbox.enqueue(Notice("lease", "account_deleted", "a@example.com"), None)
+        claimed = await outbox.claim()
         assert claimed is not None
-        assert await Notifications.claim() is None
-        await Notifications.finish(claimed, state="pending", error="delivery_failed")
-        assert await Notifications.claim() is None  # backoff
-        expired = notifications.notification_row(
-            "expired", "account_deleted", email="a@example.com", name="A"
-        )
-        expired.expires_at = datetime.now(UTC) - timedelta(seconds=1)
-        await Notifications.add(expired)
-        assert await Notifications.claim() is None
+        assert await outbox.claim() is None
+        await outbox.finish(claimed, state="pending", error="delivery_failed")
+        assert await outbox.claim() is None  # backoff
+        await outbox.enqueue(Notice("expired", "account_deleted", "a@example.com"), None)
+        async with get_db() as db:
+            expired = await db.get(Notification, notification_id("expired"))
+            expired.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await db.commit()
+        assert await outbox.claim() is None
         async with get_db() as db:
             assert (await db.get(Notification, expired.id)).payload is None
 
@@ -72,7 +72,7 @@ def test_claim_excludes_other_workers_and_expired_payloads(integration_client):
 def test_disabled_mail_has_no_publication(monkeypatch):
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     publish = AsyncMock()
-    monkeypatch.setattr(notifications.mail_queue, "wake_lifecycle", publish)
+    monkeypatch.setattr(mail_queue, "wake_lifecycle", publish)
     asyncio.run(
         notifications.queue_notification(
             "disabled", "account_deleted", email="a@example.com", name="A"
