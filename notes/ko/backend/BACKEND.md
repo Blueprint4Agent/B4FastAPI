@@ -68,7 +68,8 @@ src/backend/
       billing_account/
       billing_catalog/
       notifications/
-      events.py
+      events/
+        stream_events.py
       registration/
       sign_in/
       oauth/
@@ -78,10 +79,11 @@ src/backend/
       user_directory/
       developer_access/
       request_access/
+        principal.py
       startup/
-      health.py
-      integration_health/
-      principal.py
+      health/
+        get_readiness.py
+        check_billing_connection.py
     infrastructure/
       application/
         interface.py
@@ -188,7 +190,7 @@ src/backend/
 
 - 공통 인프라 및 진입점
 1. `app/main.py`에서 앱 생명주기를 관리한다.
-2. `usecases/health`와 관리자 상태 조회는 `DependencyProbe` 인터페이스로 DB와 Redis를 확인한다.
+2. `usecases/health/get_readiness.py`와 관리자 상태 조회는 `DependencyProbe` 인터페이스로 DB와 Redis를 확인한다.
 3. `app/infrastructure/observability/`에서 로깅, 메트릭, 추적과 연결 검사를 구현한다.
 4. `app/infrastructure/mail/provider.py`와 `app/infrastructure/celery/provider.py`가 인프라 설정으로 공용 전송 객체를 구성한다.
    알림 어댑터는 `MailTransport`와 `TaskPublisher` 인터페이스를 선언한다.
@@ -230,7 +232,7 @@ HTTP 요청과 모듈 직접 호출에 같은 규칙을 적용한다. User는 Re
 - `app/http/responses/cookies.py`에서 갱신 쿠키 이름, 설정과 삭제를 담당한다. 조회용 `dependencies/cookies.py`는 이름 계산 함수 `refresh_cookie_names`만 가져온다.
 - `app/cli/`에 역할 관리, 알림 복구, OpenAPI 내보내기 명령을 둔다.
 
-- `app/usecases/startup/` 및 `app/usecases/integration_health/`
+- `app/usecases/startup/` 및 `app/usecases/health/check_billing_connection.py`
 1. 서버 시작 시 마이그레이션 전에 결제 설정과 읽기 권한, 등록된 포털과 가격을 검증한다. 결제사 어댑터가 비활성 모드 처리, 연결 정리, 민감한 정보를 제외한 오류 안내를 맡는다.
 2. 관리자 상태 조회는 결제 카탈로그 설정과 캐시된 연결 점검 결과를 사용한다. 시작 검증과 상태 점검 모두 Checkout 세션을 최대 한 건 읽는다. 상태 점검에서는 포털과 가격을 조회하지 않는다.
 
@@ -270,7 +272,7 @@ HTTP 요청과 모듈 직접 호출에 같은 규칙을 적용한다. User는 Re
 1. SSE 전달을 위한 실시간 전송 프리미티브
 2. 시스템 이벤트 스키마(`connected`, `ping`) + 브로커 fan-out(`publisher.py`) + 스트림 heartbeat 루프(`stream.py`) 구성
 3. 각 모듈의 `domain/events.py`에서 이벤트 이름을 정의한다.
-4. 이벤트 라우터는 인증된 계정 ID를 `usecases/events.py`에 전달한다. 발행과 SSE 구독은 `infrastructure/realtime/provider.py`에서 공급하는 `EventBus`를 사용한다.
+4. 이벤트 라우터는 인증된 계정 ID를 `usecases/events/stream_events.py`에 전달한다. 발행과 SSE 구독은 `infrastructure/realtime/provider.py`에서 공급하는 `EventBus`를 사용한다.
 
 - `app/http/dependencies/authentication.py`
 1. auth/session/API-key 컨텍스트 해석용 DI 진입점

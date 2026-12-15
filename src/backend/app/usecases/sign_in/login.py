@@ -10,7 +10,7 @@ from app.modules.identity.interface import IdentityModule
 from app.modules.login_attempt.interface import LoginAttemptModule
 from app.modules.session.interface import SessionModule
 from app.modules.user.interface import UserModule
-from app.usecases.principal import Principal
+from app.usecases.request_access.principal import Principal
 
 
 @dataclass(frozen=True, slots=True)

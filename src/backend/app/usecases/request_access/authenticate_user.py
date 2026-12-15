@@ -7,7 +7,7 @@ from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
 from app.modules.session.interface import SessionModule
 from app.modules.user.interface import UserModule
-from app.usecases.principal import Principal as Output
+from app.usecases.request_access.principal import Principal as Output
 
 from .authorize_account import authorize_account
 

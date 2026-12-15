@@ -123,7 +123,7 @@ def test_stripe_probe_only_reads_checkout_sessions(monkeypatch):
     import stripe
 
     from app.config.runtime import billing_config
-    from app.usecases.integration_health.check_billing_connection import check_billing_connection
+    from app.usecases.health.check_billing_connection import check_billing_connection
 
     monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
     monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")

@@ -9,7 +9,7 @@ from app.http.dependencies.authentication import CurrentUser
 from app.http.openapi import error_responses
 from app.http.responses.sse import sse_frames
 from app.routers.common.responses import APIKeyResponse
-from app.usecases.events import stream_events as stream_events_action
+from app.usecases.events.stream_events import stream_events as stream_events_action
 
 
 class ConnectedPayload(BaseModel):

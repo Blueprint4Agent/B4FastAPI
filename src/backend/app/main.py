@@ -73,7 +73,7 @@ from app.routers.v1 import (
     user_directory,
 )
 from app.usecases.admin.demo_access import reset_demo_cache
-from app.usecases.health import get_readiness
+from app.usecases.health.get_readiness import get_readiness
 from app.usecases.startup.bootstrap import initialize
 from app.usecases.startup.client_profile import client_config
 from app.usecases.startup.initialize_billing import initialize_billing

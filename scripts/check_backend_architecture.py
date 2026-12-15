@@ -129,7 +129,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         if within(target, "pydantic") or within(target, "app.routers"):
             return False
         if target in {"app.injection.inject", "app.common.transaction.Transactions"}:
-            return len(parts) == 4 or module in {"app.usecases.health", "app.usecases.events"}
+            return len(parts) == 4
         if len(parts) == 4 and (target in WORKFLOW_IMPORTS or within(target, f"app.usecases.{parts[2]}")):
             return True
         if target in {"app.modules.authorization.interface.AccessSettings", "app.modules.oauth.interface.OAuthSettings"}:
@@ -161,7 +161,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
     if within(module, "app.usecases.user_directory") and target == "app.modules.user.exceptions.DirectoryFailed":
         return True
     if within(module, "app.usecases.admin") and target in {
-        "app.usecases.integration_health.check_billing_connection.check_billing_connection",
+        "app.usecases.health.check_billing_connection.check_billing_connection",
         "app.modules.admin.exceptions.StatusFailed", "app.modules.admin.exceptions.DemoFailed",
     }:
         return True
@@ -169,10 +169,8 @@ def modular_import_allowed(module: str, target: str) -> bool:
         "app.modules.api_key.domain.events.APIKeyRealtimeEventType", "app.modules.api_key.interface.APIKeyInfo"
     }:
         return True
-    if module == "app.usecases.health":
+    if module == "app.usecases.health.get_readiness":
         return standard or target == "app.infrastructure.observability.interface.DependencyProbe"
-    if module == "app.usecases.integration_health":
-        return within(target, module)
     if module == "app.workers.billing":
         return standard or target in {
             "app.infrastructure.database.provider.dispose_db", "app.workers.app.celery_app",
@@ -180,7 +178,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.usecases.billing_subscription.reconcile_subscriptions.reconcile_subscriptions",
         }
     if module == AUTH_DEPS:
-        return standard or within(target, "fastapi") or target == "app.usecases.principal.Principal" or (
+        return standard or within(target, "fastapi") or target == "app.usecases.request_access.principal.Principal" or (
             within(target, "app.usecases.request_access") and len(dependency) == 5
             and dependency[-1].islower() and not dependency[-1].startswith("_")
         )
@@ -193,8 +191,6 @@ def modular_import_allowed(module: str, target: str) -> bool:
         if any(within(target, group) for group in SHARED_SCHEMAS):
             return True
         if within(target, "app.usecases"):
-            if workflow == "events":
-                return target == "app.usecases.events.stream_events"
             return (
                 len(dependency) == 5 and dependency[2] == workflow
                 and dependency[-1].islower() and not dependency[-1].startswith("_")
@@ -218,9 +214,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.http.responses.cookies.REFRESH_COOKIE_NAME", "app.http.responses.cookies.REFRESH_SID_COOKIE_NAME",
             "app.http.responses.cookies.set_refresh_cookies", "app.http.responses.cookies.clear_refresh_cookies",
         } or within(target, "app.http.dependencies.query")
-    if module == "app.usecases.events":
-        return standard
-    if module == "app.usecases.principal":
+    if module == "app.usecases.request_access.principal":
         return standard or target in {"app.common.usecase.BaseOutput", "app.modules.user.interface.UserInfo"}
     if within(module, "app.usecases"):
         if len(parts) == 3:
@@ -256,7 +250,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         }:
             return True
         # Only public, immutable result types used in these operations may cross the boundary.
-        if module in {"app.usecases.request_access","app.usecases.request_access.authenticate_api_key","app.usecases.request_access.authenticate_user","app.usecases.sign_in.login"} and target=="app.usecases.principal.Principal":
+        if module == "app.usecases.sign_in.login" and target == "app.usecases.request_access.principal.Principal":
             return True
         if module in {
             "app.usecases.developer_access.create_api_key", "app.usecases.developer_access.list_api_keys",
@@ -448,7 +442,7 @@ def main() -> int:
             ):
                 reason = "lower layers must not depend on routers or app.main"
             if (router or within(module, "app.http")) and within(target, "app.usecases") and (
-                target not in actions and not (module == AUTH_DEPS and target == "app.usecases.principal.Principal")
+                target not in actions and not (module == AUTH_DEPS and target == "app.usecases.request_access.principal.Principal")
             ):
                 reason = "import public actions directly from their use case files"
             if router and within(target, "app.infrastructure"):

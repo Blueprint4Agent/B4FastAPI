@@ -68,7 +68,8 @@ src/backend/
       billing_account/
       billing_catalog/
       notifications/
-      events.py
+      events/
+        stream_events.py
       registration/
       sign_in/
       oauth/
@@ -78,10 +79,11 @@ src/backend/
       user_directory/
       developer_access/
       request_access/
+        principal.py
       startup/
-      health.py
-      integration_health/
-      principal.py
+      health/
+        get_readiness.py
+        check_billing_connection.py
     infrastructure/
       application/
         interface.py
@@ -234,7 +236,7 @@ Domain values enforce input rules for direct module calls and HTTP requests. Use
 - `app/http/responses/cookies.py` owns refresh cookie names, settings and cleanup. The reader in `dependencies/cookies.py` shares only `refresh_cookie_names`.
 - `app/cli/` contains role management, notification recovery and OpenAPI export commands.
 
-- `app/usecases/startup/` and `app/usecases/integration_health/`
+- `app/usecases/startup/` and `app/usecases/health/check_billing_connection.py`
 1. Startup validates the billing configuration, verifies read access and checks the configured portal and prices before migrations. The provider adapter handles disabled mode, transport cleanup and sanitized startup failures.
 2. Admin status uses the catalog configuration and a cached connection check. Both probes read at most one Checkout session. The status check skips portal and price checks.
 
@@ -274,7 +276,7 @@ Domain values enforce input rules for direct module calls and HTTP requests. Use
 1. Realtime transport primitives for SSE delivery
 2. System event schema (`connected`, `ping`) + broker fan-out (`publisher.py`) + stream heartbeat loop (`stream.py`)
 3. Define event names in each module’s `domain/events.py`.
-4. The events router passes the authenticated account ID to `usecases/events.py`. Publishing and SSE use `EventBus` supplied by `infrastructure/realtime/provider.py`.
+4. The events router passes the authenticated account ID to `usecases/events/stream_events.py`. Publishing and SSE use `EventBus` supplied by `infrastructure/realtime/provider.py`.
 
 - `app/http/dependencies/authentication.py`
 1. Dependency injection entry points for auth/session/API-key context resolution

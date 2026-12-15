@@ -7,7 +7,7 @@ from app.injection import inject
 from app.modules.admin.exceptions import StatusFailed
 from app.modules.admin.interface import AdminModule
 from app.modules.billing.interface import BillingModule
-from app.usecases.integration_health.check_billing_connection import check_billing_connection
+from app.usecases.health.check_billing_connection import check_billing_connection
 
 
 @dataclass(frozen=True, slots=True)

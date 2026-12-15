@@ -91,7 +91,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertTrue(allowed("app.routers.v1.my_account", auth + ".SessionUser"))
         self.assertFalse(allowed("app.routers.v1.my_account", auth + ".get_current_user"))
         self.assertFalse(allowed(auth, "app.routers.common.responses.UserResponse"))
-        self.assertTrue(allowed(auth, "app.usecases.principal.Principal"))
+        self.assertTrue(allowed(auth, "app.usecases.request_access.principal.Principal"))
         self.assertFalse(allowed("app.http.responses.cookies", "app.http.dependencies.cookies.RefreshCookies"))
         self.assertTrue(allowed("app.http.dependencies.cookies", "app.http.responses.cookies.refresh_cookie_names"))
         self.assertFalse(allowed("app.http.dependencies.cookies", "app.http.responses.cookies.set_refresh_cookies"))
@@ -137,18 +137,28 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.http.exception_handlers", "app.modules.api_key.exceptions.APIKeyError"))
         self.assertTrue(allowed("app.http.exception_handlers", "app.common.exceptions.DomainError"))
         self.assertFalse(allowed("app.modules.inbox.infrastructure.events", "app.infrastructure.realtime.publisher.publish_user_notification"))
-        self.assertFalse(allowed("app.usecases.health", "app.infrastructure.observability.provider.check_dependencies"))
+        self.assertFalse(allowed("app.usecases.health.get_readiness", "app.infrastructure.observability.provider.check_dependencies"))
+
+    def test_event_and_readiness_boundaries(self):
+        allowed = checker.modular_import_allowed
+        stream = "app.usecases.events.stream_events"
+        ready = "app.usecases.health.get_readiness"
+        self.assertTrue(allowed("app.routers.v1.events", stream + ".stream_events"))
+        self.assertFalse(allowed("app.routers.v1.events", ready + ".get_readiness"))
+        self.assertTrue(allowed(stream, "app.infrastructure.realtime.interface.EventStream"))
+        self.assertTrue(allowed(ready, "app.infrastructure.observability.interface.DependencyProbe"))
+        self.assertFalse(allowed("app.usecases.health.check_billing_connection", "app.infrastructure.observability.interface.DependencyProbe"))
 
     def test_billing_probe_boundaries(self):
         allowed = checker.modular_import_allowed
         for caller in ("app.main", "app.routers.v1.admin",
                        "app.usecases.startup.initialize_billing",
-                       "app.usecases.integration_health.check_billing_connection"):
+                       "app.usecases.health.check_billing_connection"):
             for target in ("app.services.billing.BillingService", "app.modules.billing.payments",
                            "app.config.runtime.billing_config", "app.modules.billing.infrastructure.provider.StripeProvider"):
                 self.assertFalse(allowed(caller, target))
         self.assertTrue(allowed("app.main", "app.usecases.startup.bootstrap.initialize"))
-        self.assertTrue(allowed("app.usecases.admin.status", "app.usecases.integration_health.check_billing_connection.check_billing_connection"))
+        self.assertTrue(allowed("app.usecases.admin.status", "app.usecases.health.check_billing_connection.check_billing_connection"))
 
     def test_admin_ownership(self):
         allowed = checker.modular_import_allowed
@@ -156,7 +166,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertTrue(allowed(route, "app.usecases.admin.status.status"))
         for target in ("app.services.admin.AdminService", "app.models.admin.AdminStatusResponse",
                        "app.deps.StorageDependency", "app.modules.admin.admin_module",
-                       "app.modules.admin.interface.AdminModule", "app.usecases.integration_health"):
+                       "app.modules.admin.interface.AdminModule", "app.usecases.health"):
             self.assertFalse(allowed(route, target))
         for target in ("app.modules.user.repository.UserRepository", "app.models.user.Users",
                        "app.modules.identity.repository.IdentityRepository", "app.modules.admin.infrastructure.cache.AdminDemoSnapshots"):
@@ -369,7 +379,7 @@ class ModuleBoundaryTests(unittest.TestCase):
     def test_shared_providers_stay_outside_domain_adapters(self):
         allowed = checker.modular_import_allowed
         self.assertTrue(allowed("app.modules.admin.module", "app.infrastructure.observability.interface.StatusProbe"))
-        for owner in ("app.modules.admin.infrastructure.status", "app.usecases.health", "app.routers.v1.admin"):
+        for owner in ("app.modules.admin.infrastructure.status", "app.usecases.health.get_readiness", "app.routers.v1.admin"):
             self.assertFalse(allowed(owner, "app.infrastructure.database.provider.get_engine"))
         self.assertTrue(allowed("app.infrastructure.realtime.provider", "app.infrastructure.redis.provider.get_redis_client"))
 
@@ -435,7 +445,7 @@ class ModuleBoundaryTests(unittest.TestCase):
 
     def test_api_key_contracts(self):
         allowed = checker.modular_import_allowed
-        self.assertTrue(allowed("app.usecases.request_access.authenticate_api_key", "app.usecases.principal.Principal"))
+        self.assertTrue(allowed("app.usecases.request_access.authenticate_api_key", "app.usecases.request_access.principal.Principal"))
         self.assertTrue(allowed("app.usecases.developer_access.create_api_key", "app.modules.api_key.interface.APIKeyInfo"))
         self.assertFalse(allowed("app.modules.api_key.infrastructure.repository", "app.models.api_key.APIKey"))
         self.assertTrue(allowed("app.modules.api_key.infrastructure.repository", "app.modules.api_key.infrastructure.schema.APIKey"))

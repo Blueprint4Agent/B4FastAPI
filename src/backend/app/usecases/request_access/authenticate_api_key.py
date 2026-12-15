@@ -7,7 +7,7 @@ from app.modules.api_key.interface import APIKeyModule
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
 from app.modules.user.interface import UserModule
-from app.usecases.principal import Principal as Output
+from app.usecases.request_access.principal import Principal as Output
 
 
 @dataclass(frozen=True, slots=True)

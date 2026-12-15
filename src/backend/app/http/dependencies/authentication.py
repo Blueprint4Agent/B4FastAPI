@@ -3,11 +3,11 @@ from typing import Annotated
 from fastapi import Depends
 from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
 
-from app.usecases.principal import Principal
 from app.usecases.request_access.authenticate_api_key import api_key as api_key_action
 from app.usecases.request_access.authenticate_user import bearer
 from app.usecases.request_access.authorize_account import authorize_account
 from app.usecases.request_access.authorize_user import authorize, require_principal
+from app.usecases.request_access.principal import Principal
 from app.usecases.request_access.verify_credential_owners import verify_owners
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token", auto_error=False)
