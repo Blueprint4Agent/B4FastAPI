@@ -1,9 +1,8 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.notification.interface import NotificationModule
 from app.modules.user.interface import UserModule
@@ -66,9 +65,8 @@ async def verify(
     token: str,
     language: str,
     operation: VerifyEmail,
-    transactions: Transactions,
     access: AccessSettings,
 ) -> Output:
     data = Input(token, language)
     access.require_email()
-    return await transactions.execute(operation, data)
+    return await operation.execute(data)

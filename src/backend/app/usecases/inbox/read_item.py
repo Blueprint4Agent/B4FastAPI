@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.inbox.interface import InboxItemInfo, InboxModule
 
 
@@ -36,7 +35,6 @@ async def read(
     notification_id: int,
     *,
     operation: ReadItem,
-    transactions: Transactions,
 ) -> InboxItemInfo:
-    result = await transactions.execute(operation, Input(user_id, notification_id))
+    result = await operation.execute(Input(user_id, notification_id))
     return result.item

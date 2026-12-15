@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.inbox.interface import InboxModule
 from app.modules.inquiry.interface import InquiryModule
 from app.modules.user.interface import UserChangeModule
@@ -40,8 +39,7 @@ async def create(
     body: str,
     *,
     operation: CreateInquiry,
-    transactions: Transactions,
 ) -> dict:
     data = Input(user_id, request_id, subject, body)
-    result = await transactions.execute(operation, data)
+    result = await operation.execute(data)
     return result.detail

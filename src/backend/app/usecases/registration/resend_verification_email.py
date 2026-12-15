@@ -1,9 +1,8 @@
 from dataclasses import dataclass
 
 from app.common.domain.email import Email
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.identity.interface import IdentityModule
 from app.modules.notification.interface import NotificationModule
@@ -60,10 +59,9 @@ async def resend(
     email: Email | str,
     language: str,
     operation: ResendVerificationEmail,
-    transactions: Transactions,
     access: AccessSettings,
 ) -> None:
     data = Input(Email.parse(email), language)
     access.require_login()
     if access.email:
-        await transactions.execute(operation, data)
+        await operation.execute(data)

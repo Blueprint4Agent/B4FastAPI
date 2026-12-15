@@ -2,13 +2,15 @@
 
 import inspect
 from collections.abc import Callable, Iterable
-from functools import cache, wraps
+from functools import cache, partial, wraps
 from importlib import import_module
 from importlib.util import find_spec
 from pkgutil import iter_modules
 from types import ModuleType
 from typing import Protocol, TypeVar, get_type_hints
 
+from app.common.exceptions import DomainError
+from app.common.transaction import Transactions
 from app.common.usecase import BaseUseCase
 
 T = TypeVar("T")
@@ -149,4 +151,20 @@ def inject(function):
         return function(*args, **supply(kwargs))
 
     run.__signature__ = public
+    return run
+
+
+def transactional(method=None, *, integrity_error: type[DomainError] | None = None):
+    """Run execute in a fresh transaction and invoke its hook only after commit."""
+    if method is None:
+        return partial(transactional, integrity_error=integrity_error)
+
+    @wraps(method)
+    async def run(self, data):
+        transactions = container().resolve(Transactions)
+        async with transactions.scope(integrity_error=integrity_error):
+            result = await method(self, data)
+        await self.after_commit(data, result)
+        return result
+
     return run

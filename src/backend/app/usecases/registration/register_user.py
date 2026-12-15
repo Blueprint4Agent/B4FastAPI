@@ -2,9 +2,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.common.domain.email import Email
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
@@ -53,7 +52,7 @@ class RegisterUser(BaseUseCase[Input, Output]):
         self._verification = verification
         self._notification = notification
 
-    @transactional
+    @transactional(integrity_error=InvalidRegistration)
     async def execute(self, data: Input) -> Output:
         create_password = self._credential.prepare_create(data.password)
         user = await self._user.create(
@@ -81,9 +80,8 @@ async def signup(
     password: str,
     language: str,
     operation: RegisterUser,
-    transactions: Transactions,
     access: AccessSettings,
 ) -> Output:
     data = Input(Email.parse(email), name, password, language)
     access.require_login()
-    return await transactions.execute(operation, data, integrity_error=InvalidRegistration)
+    return await operation.execute(data)

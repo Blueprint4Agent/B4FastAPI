@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, errors
-from app.injection import inject
+from app.injection import inject, transactional
 
 from .workflow import InquiryWrite, Output
 
@@ -35,8 +34,7 @@ async def reply(
     body: str,
     *,
     operation: ReplyToInquiry,
-    transactions: Transactions,
 ) -> dict:
     data = Input(inquiry_id, user_id, role, request_id, body)
-    result = await transactions.execute(operation, data)
+    result = await operation.execute(data)
     return result.detail

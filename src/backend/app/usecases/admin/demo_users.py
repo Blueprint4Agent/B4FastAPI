@@ -2,7 +2,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from app.common.exceptions import operation_failure
-from app.common.transaction import Transactions
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
 from app.injection import inject
 from app.modules.admin.exceptions import DemoFailed
@@ -54,12 +53,11 @@ async def demo_users(
     role: str | None,
     is_active: bool | None,
     operation: LoadDemoUsers,
-    transactions: Transactions,
     listing: ListDemoUsers,
 ) -> dict:
 
     async def load() -> list[dict]:
-        result = await transactions.execute(operation, LoadInput())
+        result = await operation.execute(LoadInput())
         return result.result
 
     data = Input(page, page_size, search, role, is_active, load)

@@ -1,8 +1,7 @@
 from dataclasses import dataclass, field
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.session.interface import SessionModule
@@ -53,9 +52,8 @@ async def reset(
     token: str,
     password: str,
     operation: ResetPassword,
-    transactions: Transactions,
     access: AccessSettings,
 ) -> None:
     data = Input(token, password)
     access.require_email()
-    await transactions.execute(operation, data)
+    await operation.execute(data)

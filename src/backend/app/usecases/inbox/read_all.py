@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.inbox.interface import InboxModule, InboxSummaryInfo
 
 
@@ -36,7 +35,6 @@ async def read_all(
     through_id: int,
     *,
     operation: ReadAll,
-    transactions: Transactions,
 ) -> InboxSummaryInfo:
-    result = await transactions.execute(operation, Input(user_id, through_id))
+    result = await operation.execute(Input(user_id, through_id))
     return result.summary

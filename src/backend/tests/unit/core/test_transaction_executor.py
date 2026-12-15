@@ -1,88 +1,144 @@
 import asyncio
+from contextlib import asynccontextmanager
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
-from app.common.transaction import transactional
+from app.common.exceptions import DomainError
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.infrastructure.database import provider
 from app.infrastructure.database.config import DatabaseConfig
 from app.infrastructure.database.session import Database
-from app.infrastructure.transaction import TransactionExecutor
+from app.injection import transactional
 
 
-def test_concurrent_operations_get_independent_sessions_and_post_commit_hooks():
+@asynccontextmanager
+async def isolated_database(monkeypatch):
+    db = Database(DatabaseConfig.from_url("sqlite+aiosqlite:///:memory:"))
+    monkeypatch.setattr(provider, "get_database", lambda: db)
+    try:
+        async with db.engine.begin() as connection:
+            await connection.execute(text("CREATE TABLE items (id INTEGER PRIMARY KEY)"))
+        yield db
+    finally:
+        await db.close()
+
+
+async def item_count(db):
+    async with db.session() as session:
+        return await session.scalar(text("SELECT count(*) FROM items"))
+
+
+def test_concurrent_operations_get_independent_sessions_and_post_commit_hooks(monkeypatch):
     async def scenario():
-        database = Database(DatabaseConfig.from_url("sqlite+aiosqlite:///:memory:"))
         barrier = asyncio.Barrier(2)
         completed = []
         sessions = []
+        current = provider.provide_current_session()
 
         class Operation(BaseUseCase[BaseInput, BaseOutput]):
             @transactional
             async def execute(self, data):
-                db = executor.current_session()
+                db = current()
                 sessions.append(db)
                 await barrier.wait()
-                assert db is executor.current_session()
+                assert db is current()
                 assert db.in_transaction()
                 return BaseOutput()
 
             async def after_commit(self, data, result):
                 with pytest.raises(LookupError):
-                    executor.current_session()
+                    current()
                 completed.append(self)
 
-        executor = TransactionExecutor(database.session)
-        try:
-            await asyncio.gather(
-                executor.execute(Operation(), BaseInput()),
-                executor.execute(Operation(), BaseInput()),
-            )
-            assert len(completed) == 2
+        async with isolated_database(monkeypatch):
+            operations = [Operation(), Operation()]
+            await asyncio.gather(*(op.execute(data=BaseInput()) for op in operations))
+            assert set(completed) == set(operations)
+            assert len(completed) == len(sessions) == 2
             assert sessions[0] is not sessions[1]
             assert all(not session.in_transaction() for session in sessions)
-        finally:
-            await database.close()
 
     asyncio.run(scenario())
 
 
-def test_missing_transaction_declaration_stops_execution():
+def test_failed_operation_releases_session_without_post_commit_work(monkeypatch):
     async def scenario():
-        database = Database(DatabaseConfig.from_url("sqlite+aiosqlite:///:memory:"))
-
-        class Undeclared(BaseUseCase[BaseInput, BaseOutput]):
-            async def execute(self, data):
-                raise AssertionError("Unexpected execution")
-
-        try:
-            with pytest.raises(TypeError, match="Missing @transactional"):
-                await TransactionExecutor(database.session).execute(Undeclared(), BaseInput())
-        finally:
-            await database.close()
-
-    asyncio.run(scenario())
-
-
-def test_failed_operation_releases_session_without_post_commit_work():
-    async def scenario():
-        database = Database(DatabaseConfig.from_url("sqlite+aiosqlite:///:memory:"))
-        executor = TransactionExecutor(database.session)
+        current = provider.provide_current_session()
 
         class FailingOperation(BaseUseCase[BaseInput, BaseOutput]):
             @transactional
             async def execute(self, data):
-                assert executor.current_session().in_transaction()
+                await current().execute(text("INSERT INTO items VALUES (1)"))
                 raise ValueError("rollback")
 
             async def after_commit(self, data, result):
                 pytest.fail("Failed operation reached after_commit")
 
-        try:
+        async with isolated_database(monkeypatch) as db:
             with pytest.raises(ValueError, match="rollback"):
-                await executor.execute(FailingOperation(), BaseInput())
+                await FailingOperation().execute(BaseInput())
             with pytest.raises(LookupError):
-                executor.current_session()
-        finally:
-            await database.close()
+                current()
+            assert await item_count(db) == 0
+
+    asyncio.run(scenario())
+
+
+def test_commit_failure_maps_integrity_error_and_skips_hook(monkeypatch):
+    class Conflict(DomainError):
+        code = "CONFLICT"
+
+    class Operation(BaseUseCase[BaseInput, BaseOutput]):
+        @transactional(integrity_error=Conflict)
+        async def execute(self, data):
+            session = provider.provide_current_session()()
+            await session.execute(text("INSERT INTO children VALUES (42)"))
+            return BaseOutput()
+
+        async def after_commit(self, data, result):
+            pytest.fail("Failed commit reached after_commit")
+
+    async def scenario():
+        async with isolated_database(monkeypatch) as db:
+            async with db.engine.begin() as connection:
+                await connection.execute(
+                    text(
+                        "CREATE TABLE children (parent INTEGER REFERENCES items(id) "
+                        "DEFERRABLE INITIALLY DEFERRED)"
+                    )
+                )
+            with pytest.raises(Conflict) as error:
+                await Operation().execute(BaseInput())
+            assert isinstance(error.value.__cause__, IntegrityError)
+            with pytest.raises(LookupError):
+                provider.provide_current_session()()
+
+    asyncio.run(scenario())
+
+
+def test_hook_failure_propagates_without_reverting_committed_data(monkeypatch):
+    async def scenario():
+        current = provider.provide_current_session()
+        data, result = BaseInput(), BaseOutput()
+
+        class Operation(BaseUseCase[BaseInput, BaseOutput]):
+            @transactional
+            async def execute(self, data):
+                await current().execute(text("INSERT INTO items VALUES (1)"))
+                return result
+
+            async def after_commit(self, request, output):
+                assert request is data and output is result
+                with pytest.raises(LookupError):
+                    current()
+                assert await item_count(db) == 1
+                raise RuntimeError("delivery failed")
+
+        async with isolated_database(monkeypatch) as db:
+            with pytest.raises(RuntimeError, match="delivery failed"):
+                await Operation().execute(data)
+            assert await item_count(db) == 1
 
     asyncio.run(scenario())

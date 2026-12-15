@@ -1,8 +1,7 @@
 from dataclasses import dataclass, field
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.identity.interface import IdentityModule
 from app.modules.inbox.interface import InboxModule
@@ -51,7 +50,7 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
         self._session = session
         self._notification = notification
 
-    @transactional
+    @transactional(integrity_error=OAuthSignupFailed)
     async def execute(self, data: Input) -> Output:
         profile = await self._oauth.authenticate(
             data.provider, data.code, data.state, data.redirect_uri
@@ -99,7 +98,6 @@ async def complete(
     agent: str | None,
     language: str,
     operation: CompleteOAuthLogin,
-    transactions: Transactions,
     access: AccessSettings,
     settings: OAuthSettings,
     oauth: OAuthModule,
@@ -108,7 +106,7 @@ async def complete(
     oauth.validate_callback(data.provider, data.code, data.state)
     access.require_login()
     settings.require_provider(data.provider)
-    result = await transactions.execute(operation, data, integrity_error=OAuthSignupFailed)
+    result = await operation.execute(data)
     return Result(
         result.session_id, result.refresh_token, settings.callback_destination(success=True)
     )

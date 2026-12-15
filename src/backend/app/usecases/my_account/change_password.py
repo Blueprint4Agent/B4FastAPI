@@ -1,9 +1,8 @@
 from dataclasses import dataclass, field
 
 from app.common.exceptions import operation_failure
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.session.interface import SessionModule
@@ -64,9 +63,8 @@ async def change_password(
     code: str,
     password: str,
     operation: ChangePassword,
-    transactions: Transactions,
     access: AccessSettings,
 ) -> None:
     data = Input(user_id, code, password)
     access.require_email()
-    await transactions.execute(operation, data)
+    await operation.execute(data)

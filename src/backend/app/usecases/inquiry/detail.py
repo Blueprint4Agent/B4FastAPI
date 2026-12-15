@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.inquiry.interface import InquiryModule
 from app.modules.user.interface import UserModule
 
@@ -36,7 +35,6 @@ async def detail(
     role: str,
     *,
     operation: GetInquiry,
-    transactions: Transactions,
 ) -> dict:
-    result = await transactions.execute(operation, Input(inquiry_id, user_id, role))
+    result = await operation.execute(Input(inquiry_id, user_id, role))
     return result.detail

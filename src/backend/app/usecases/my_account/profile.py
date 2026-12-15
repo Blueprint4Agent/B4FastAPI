@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
 from app.modules.user.interface import AccountModule
@@ -48,9 +47,8 @@ async def _profile(
     changes: dict | None = None,
     *,
     operation: Profile,
-    transactions: Transactions,
 ) -> dict:
-    result = await transactions.execute(operation, Input(user_id, changes))
+    result = await operation.execute(Input(user_id, changes))
     return result.result
 
 

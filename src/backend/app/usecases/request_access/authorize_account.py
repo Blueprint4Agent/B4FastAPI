@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings, AuthorizationModule
 from app.modules.identity.interface import IdentityModule
 
@@ -34,8 +33,7 @@ async def authorize_account(
     user_id: int,
     *,
     operation: AuthorizeAccount,
-    transactions: Transactions,
     access: AccessSettings,
 ) -> None:
     if access.requires_bootstrap_check:
-        await transactions.execute(operation, Input(user_id))
+        await operation.execute(Input(user_id))

@@ -419,6 +419,16 @@ class ModuleBoundaryTests(unittest.TestCase):
         self.assertTrue(allowed("app.usecases.sign_in.login","app.injection.inject"))
         self.assertFalse(allowed("app.modules.credential.module","app.injection.inject"))
 
+    def test_only_use_cases_can_declare_transactional_operations(self):
+        allowed = checker.modular_import_allowed
+        workflow = "app.usecases.registration.register_user"
+        self.assertTrue(allowed(workflow, "app.injection.transactional"))
+        self.assertFalse(allowed(workflow, "app.common.transaction.Transactions"))
+        self.assertFalse(allowed(workflow, "app.infrastructure.transaction.TransactionExecutor"))
+        for caller in ("app.routers.v1.registration", "app.modules.user.module",
+                       "app.modules.user.infrastructure.repository"):
+            self.assertFalse(allowed(caller, "app.injection.transactional"))
+
     def test_module_package_boundaries(self):
         allowed = checker.modular_import_allowed
         path = "app.modules.credential.infrastructure.repository.SqlCredentialRepository"

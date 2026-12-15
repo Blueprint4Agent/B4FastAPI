@@ -2,9 +2,8 @@ from dataclasses import dataclass, field
 
 from app.common.domain.email import Email
 from app.common.exceptions import operation_failure
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.billing.interface import BillingModule
 from app.modules.notification.interface import NotificationModule
@@ -74,7 +73,6 @@ async def delete_account(
     language: str,
     clear_account_tokens: ClearAccountTokens,
     operation: DeleteAccount,
-    transactions: Transactions,
     access: AccessSettings,
     photos: ProfilePhotoModule,
     notifications: NotificationModule,
@@ -82,7 +80,7 @@ async def delete_account(
 ) -> None:
     data = Input(user_id, Email.parse(email), code, language)
     access.require_email()
-    result = await transactions.execute(operation, data)
+    result = await operation.execute(data)
     await photos.cleanup(result.photo)
     await cleanup_deleted_tokens(
         clear_account_tokens.execute(ClearInput(data.user_id)), data.user_id

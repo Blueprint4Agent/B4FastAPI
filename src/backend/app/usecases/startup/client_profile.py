@@ -1,9 +1,8 @@
 from dataclasses import dataclass
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.infrastructure.application.interface import ApplicationInfo
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
@@ -49,7 +48,6 @@ async def client_config(
     bootstrap_user_id: int | None,
     *,
     operation: ClientProfile,
-    transactions: Transactions,
     access: AccessSettings,
     settings: OAuthSettings,
     application: ApplicationInfo,
@@ -58,7 +56,7 @@ async def client_config(
     layout, path = application.public_paths()
     user = None
     if not access.login and bootstrap_user_id is not None:
-        output = await transactions.execute(operation, Input(bootstrap_user_id))
+        output = await operation.execute(Input(bootstrap_user_id))
         user = output.result
     return {
         "api_base_path": "/api/v1",

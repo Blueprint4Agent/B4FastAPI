@@ -1,9 +1,8 @@
 from dataclasses import dataclass, field
 
 from app.common.domain.email import Email
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
@@ -84,9 +83,8 @@ async def login(
     ip: str,
     user_agent: str | None,
     operation: Login,
-    transactions: Transactions,
     access: AccessSettings,
 ) -> Output:
     data = Input(Email.parse(email), password, remember_me, ip, user_agent)
     access.require_login()
-    return await transactions.execute(operation, data)
+    return await operation.execute(data)

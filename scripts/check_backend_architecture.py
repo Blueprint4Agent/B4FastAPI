@@ -86,6 +86,8 @@ WORKFLOW_IMPORTS = {
 
 
 def modular_import_allowed(module: str, target: str) -> bool:
+    if target == "app.injection.transactional":
+        return within(module, "app.usecases") and len(module.split(".")) == 4
     if within(target,"app.injection") and target != "app.injection.inject":
         return False
     if within(target, "app.deps"):
@@ -128,7 +130,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
     if within(module,"app.usecases"):
         if within(target, "pydantic") or within(target, "app.routers"):
             return False
-        if target in {"app.injection.inject", "app.common.transaction.Transactions"}:
+        if target == "app.injection.inject":
             return len(parts) == 4
         if len(parts) == 4 and (target in WORKFLOW_IMPORTS or within(target, f"app.usecases.{parts[2]}")):
             return True
@@ -259,7 +261,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
             return True
         return standard or target in {
             "app.common.usecase.BaseInput", "app.common.usecase.BaseOutput",
-            "app.common.usecase.BaseUseCase", "app.common.transaction.transactional",
+            "app.common.usecase.BaseUseCase",
         } or (
             len(dependency) == 5 and dependency[:2] == ["app", "modules"]
             and dependency[3] == "interface" and dependency[4].endswith("Module")

@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, errors
-from app.injection import inject
+from app.injection import inject, transactional
 
 from .workflow import InquiryWrite, Output
 
@@ -27,7 +26,6 @@ async def change_status(
     status: str,
     *,
     operation: ChangeStatus,
-    transactions: Transactions,
 ) -> dict:
-    result = await transactions.execute(operation, Input(inquiry_id, status))
+    result = await operation.execute(Input(inquiry_id, status))
     return result.detail

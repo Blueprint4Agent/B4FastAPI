@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.inquiry.interface import InquiryModule
 from app.modules.user.interface import UserModule
 
@@ -46,9 +45,8 @@ async def list_own(
     status: str | None,
     *,
     operation: ListInquiries,
-    transactions: Transactions,
 ) -> Output:
-    return await transactions.execute(operation, Input(user_id, page, page_size, status))
+    return await operation.execute(Input(user_id, page, page_size, status))
 
 
 @errors("INSUFFICIENT_ROLE")
@@ -59,6 +57,5 @@ async def list_all(
     status: str | None,
     *,
     operation: ListInquiries,
-    transactions: Transactions,
 ) -> Output:
-    return await transactions.execute(operation, Input(None, page, page_size, status))
+    return await operation.execute(Input(None, page, page_size, status))

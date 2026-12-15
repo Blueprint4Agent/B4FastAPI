@@ -1,9 +1,8 @@
 from dataclasses import dataclass
 
 from app.common.exceptions import operation_failure
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.notification.interface import NotificationModule
@@ -65,10 +64,9 @@ async def request_password_code(
     language: str,
     *,
     operation: RequestPasswordChangeCode,
-    transactions: Transactions,
     access: AccessSettings,
     verification: VerificationModule,
 ) -> tuple[int, int]:
     access.require_email()
-    await transactions.execute(operation, Input(user_id, language))
+    await operation.execute(Input(user_id, language))
     return verification.code_window()

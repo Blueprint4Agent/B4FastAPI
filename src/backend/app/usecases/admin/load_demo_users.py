@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.transaction import transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.injection import transactional
 from app.modules.admin.interface import AdminModule
 from app.modules.identity.interface import IdentityModule
 from app.modules.user.interface import UserModule

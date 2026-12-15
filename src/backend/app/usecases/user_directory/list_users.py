@@ -1,9 +1,8 @@
 from dataclasses import dataclass
 
 from app.common.exceptions import operation_failure
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.identity.interface import IdentityModule
 from app.modules.user.exceptions import DirectoryFailed
 from app.modules.user.interface import AccountModule
@@ -50,8 +49,7 @@ async def list_users(
     role: str | None,
     is_active: bool | None,
     operation: ListUsers,
-    transactions: Transactions,
 ) -> dict:
     data = Input(page, page_size, search, role, is_active)
-    output = await transactions.execute(operation, data)
+    output = await operation.execute(data)
     return output.result

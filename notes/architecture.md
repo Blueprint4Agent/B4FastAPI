@@ -29,15 +29,32 @@ flowchart LR
    coordinates modules and returns an output independent of the HTTP response model.
    User owns nickname rules and Credential owns password rules. The user and identity
    repositories unwrap the same Email for SQL.
-3. For atomic writes, the action uses [Transactions](../src/backend/app/common/transaction.py).
+3. For atomic writes, decorate the use case method with `@transactional`.
    The [executor](../src/backend/app/infrastructure/transaction.py) opens the session
    for the transactional operation. Repositories access that session through adapters.
    The signup workflow runs verification and mail follow-up after commit.
 
 ## Transaction scope
 
-`@transactional` marks an operation. The public action must call `transactions.execute(operation, data)`
-to open the transaction. A direct call to `operation.execute(data)` does not activate it.
+[The decorator](../src/backend/app/injection.py) wraps the asynchronous `execute` method.
+The caller simply awaits `operation.execute(data)`. Direct calls and public actions
+use the same transaction boundary. Undecorated operations do not start a transaction.
+
+```python
+@transactional
+async def execute(self, data: Input) -> Output:
+    return await self._create(data)
+
+async def after_commit(self, data: Input, result: Output) -> None:
+    await self._notify(result)
+```
+
+The decorator resolves the [Transactions contract](../src/backend/app/common/transaction.py).
+It awaits the original method inside the scope, then awaits `after_commit(data, result)`
+once after the scope exits successfully. A failure in either the method or the commit
+skips the hook. An exception from the hook propagates to the caller after commit.
+Use `@transactional(integrity_error=InvalidRegistration)` when an operation needs a
+specific domain error for a database constraint failure. Keep SQLAlchemy in infrastructure.
 
 - `CurrentSession` retrieves the active session from a context variable. Repositories using
   it participate in a single commit. An exception escaping the operation rolls back
@@ -47,7 +64,7 @@ to open the transaction. A direct call to `operation.execute(data)` does not act
   those commits will roll back with an enclosing workflow.
 - Mail, Redis and payment providers do not participate in the SQL transaction.
   A failed post-commit action cannot undo committed data. Design retries accordingly.
-  Calling the executor again opens a fresh transaction, not a nested savepoint.
+  Each decorated call opens its own transaction. To share one commit, coordinate module calls inside a single decorated method.
 
 ## Finding an implementation
 

@@ -152,7 +152,7 @@ Domain values enforce input rules for direct module calls and HTTP requests. Use
 - Put SQL predicates, joins, ordering, paging, locks and ORM persistence assignments
   in module repositories. Modules consume
   results; do not move query code into a module helper to evade the rule.
-- Use the Transactions contract for atomic workflows and keep direct DB operations inside persistence adapters. A repository-owned locking context may
+- Use `@transactional` on the use case method for atomic workflows and keep direct DB operations inside persistence adapters. A repository-owned locking context may
   span a provider call when required for consistency, but must never expose its DB
   session; snapshot assignments also belong to repository methods. Preserve atomic
   deletion/outbox writes, compare-and-swap and ambiguous-commit compensation.
@@ -246,17 +246,18 @@ specialization of the repository boundary. Other paths still follow the existing
 - login_attempt limits password failures per IP, independently of account and session
   state. Redis stores the first-failure window and count. Domain policy computes
   remaining attempts. Successful login clears the counter.
-- Runtime resolution connects module contracts to their adapters. TransactionExecutor receives an
-  operation and input. SQL repositories use the injected current_session callable
-  to share one session during execution. The executor clears it before after_commit.
-  Bootstrap manages application lifecycle only. Use cases coordinate module operations.
-  Never import siblings or reference concrete adapters in business code.
+- Import `transactional` from `app.injection` and decorate the asynchronous use case
+  `execute(self, data)` method. Call `await operation.execute(data)` once. The decorator
+  resolves the shared transaction interface. Keep transaction providers out of actions.
+  SQL repositories use the injected current session inside the scope. The infrastructure
+  resets that session before the decorator calls `after_commit(data, result)`.
+  See [transaction scope](../../notes/architecture.md#transaction-scope).
 - Each module owns its protocols and implementations. SQL adapters reuse only their
   own existing mapped row. Redis adapters request the shared client lazily.
   The mail adapter uses the existing queue. Never register a new pool in a module.
 - The infrastructure transaction executor owns begin, rollback and commit for these
   adapters. Signup creates user, credential, identity and welcome inbox item atomically.
-  The executor runs verification mail work and login session storage only after commit.
+  The decorator runs verification mail work and login session storage only after commit.
   These external actions cannot roll back the database.
 - Use cases orchestrate public operations. UserModule.get_by_id checks existence and
   calls the entity's active-state check before returning UserInfo. Login validates the

@@ -260,9 +260,9 @@ def test_development_account_access_skips_database(monkeypatch):
     from app.usecases.request_access.authorize_account import authorize_account
 
     monkeypatch.setattr(application_config, "APP_MODE", "development")
-    transactions = AsyncMock()
-    asyncio.run(authorize_account(user_id=17, transactions=transactions))
-    transactions.execute.assert_not_called()
+    operation = AsyncMock()
+    asyncio.run(authorize_account(user_id=17, operation=operation))
+    operation.execute.assert_not_called()
 
 
 @pytest.mark.primary_data

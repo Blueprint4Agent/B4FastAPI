@@ -38,7 +38,6 @@ def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, 
             users = container().resolve(UserModule)
 
             session = container().resolve(SessionModule)
-            from app.infrastructure.database.provider import transactions
             from app.modules.oauth.interface import OAuthProfile
             from app.usecases.oauth.complete_login import CompleteOAuthLogin, Input
 
@@ -50,8 +49,7 @@ def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, 
             operation = CompleteOAuthLogin(
                 oauth, identities, users, container().resolve(InboxModule), session, AsyncMock()
             )
-            result = await transactions.execute(
-                operation,
+            result = await operation.execute(
                 Input(provider, "fixture", "state", "https://example.com", "127.0.0.1", None, "en"),
             )
         user_id = user.id if provider == "email" else result.user_id

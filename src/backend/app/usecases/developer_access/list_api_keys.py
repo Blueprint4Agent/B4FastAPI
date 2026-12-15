@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.injection import inject
+from app.injection import inject, transactional
 from app.modules.api_key.interface import APIKeyInfo, APIKeyModule
 
 
@@ -26,6 +25,6 @@ class ListAPIKeys(BaseUseCase[Input, Output]):
 
 
 @inject
-async def list_keys(user_id: int, *, operation: ListAPIKeys, transactions: Transactions) -> Output:
-    result = await transactions.execute(operation, Input(user_id))
+async def list_keys(user_id: int, *, operation: ListAPIKeys) -> Output:
+    result = await operation.execute(Input(user_id))
     return result

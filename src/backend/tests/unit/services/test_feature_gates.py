@@ -52,7 +52,9 @@ def test_login_disabled_blocks_entry_operations(monkeypatch, operation):
 
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     forbidden = AsyncMock(side_effect=AssertionError("Disabled operation reached I/O"))
-    monkeypatch.setattr(transactions, "execute", forbidden)
+    monkeypatch.setattr(
+        transactions, "scope", Mock(side_effect=AssertionError("Unexpected transaction"))
+    )
     from app.infrastructure.redis.provider import redis_manager
 
     monkeypatch.setattr(redis_manager, "get_client", forbidden)
@@ -86,13 +88,13 @@ def test_email_disabled_preserves_verification_token(monkeypatch):
     # Given: email is off but ordinary login remains available.
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
-    consume = AsyncMock()
-    monkeypatch.setattr(transactions, "execute", consume)
+    consume = Mock()
+    monkeypatch.setattr(transactions, "scope", consume)
     # When/Then: direct verification cannot consume a token or change a user.
     with pytest.raises(DomainError) as error:
         asyncio.run(verify(token="token", language="en"))
     assert error.value.code == "EMAIL_DISABLED"
-    consume.assert_not_awaited()
+    consume.assert_not_called()
 
 
 def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
