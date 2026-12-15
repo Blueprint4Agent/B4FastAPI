@@ -17,3 +17,11 @@ class StatusProbe(Protocol):
         billing_enabled: bool,
         billing_probe: Callable[[], Awaitable[None]],
     ) -> dict: ...
+
+
+class UserAlias(Protocol):
+    def __call__(self, user_id: int) -> str: ...
+
+
+class DemoEnabled(Protocol):
+    def __call__(self) -> bool: ...

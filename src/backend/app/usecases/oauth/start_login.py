@@ -1,8 +1,9 @@
 from dataclasses import dataclass, field
 
-from app.bindings.oauth import oauth, require_provider
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.modules.oauth.interface import OAuthModule
+from app.injection import inject
+from app.modules.authorization.interface import AccessSettings
+from app.modules.oauth.interface import OAuthModule, OAuthSettings
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,7 +26,15 @@ class StartOAuthLogin(BaseUseCase[Input, Output]):
 
 
 @errors("LOGIN_DISABLED", "OAUTH_PROVIDER_CONFIG_INVALID", "OAUTH_PROVIDER_NOT_ENABLED")
-async def start(data: Input) -> str:
-    require_provider(data.provider)
-    result = await StartOAuthLogin(oauth).execute(data)
+@inject
+async def start(
+    data: Input,
+    *,
+    operation: StartOAuthLogin,
+    access: AccessSettings,
+    settings: OAuthSettings,
+) -> str:
+    access.require_login()
+    settings.require_provider(data.provider)
+    result = await operation.execute(data)
     return result.authorization_url

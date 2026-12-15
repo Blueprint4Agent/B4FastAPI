@@ -3,14 +3,25 @@ from datetime import UTC, datetime, timedelta
 
 from jose import JWTError, jwt
 
+from app.config.runtime import session_config
+
 from ..domain.token import TokenProvider
 
 
 class JwtTokenProvider(TokenProvider):
-    def __init__(self, secret: str, algorithm: str, lifetime: timedelta):
-        self._secret = secret
-        self._algorithm = algorithm
-        self._lifetime = lifetime
+    def __init__(
+        self,
+        secret: str | None = None,
+        algorithm: str | None = None,
+        lifetime: timedelta | None = None,
+    ):
+        self._secret = session_config.SECRET_KEY if secret is None else secret
+        self._algorithm = session_config.ALGORITHM if algorithm is None else algorithm
+        self._lifetime = (
+            timedelta(minutes=session_config.ACCESS_TOKEN_EXPIRE_MINUTES)
+            if lifetime is None
+            else lifetime
+        )
 
     def access_token(self, subject: str, email: str) -> str:
         payload = {"sub": subject, "email": email, "exp": datetime.now(UTC) + self._lifetime}

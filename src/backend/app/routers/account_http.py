@@ -1,5 +1,7 @@
 from fastapi import Request
 
+from app.config.runtime import trust_proxy_headers
+
 
 def email_language(value: str | None) -> str:
     primary = (value or "en").split(",")[0].strip().lower().split("-")[0]
@@ -19,3 +21,23 @@ REFRESH_COOKIE_HEADERS = {
         "schema": {"type": "string"},
     }
 }
+
+
+def client_ip(request: Request) -> str:
+    client_ip = request.client.host if request.client else "unknown"
+    if not trust_proxy_headers():
+        return client_ip
+
+    x_forwarded_for = request.headers.get("X-Forwarded-For")
+    if x_forwarded_for:
+        forwarded_ip = x_forwarded_for.split(",")[0].strip()
+        if forwarded_ip:
+            return forwarded_ip
+
+    x_real_ip = request.headers.get("X-Real-IP")
+    if x_real_ip:
+        real_ip = x_real_ip.strip()
+        if real_ip:
+            return real_ip
+
+    return client_ip

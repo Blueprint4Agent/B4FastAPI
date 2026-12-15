@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Protocol
 
 from ..exceptions import DemoDisabled
 
@@ -127,3 +128,9 @@ class StatusPolicy:
                 redis_in_memory=in_memory,
             ),
         )
+
+
+class StatusReport(Protocol):
+    @property
+    def email(self) -> bool: ...
+    def report(self, observed: dict, *, enabled: bool, live: bool) -> dict: ...

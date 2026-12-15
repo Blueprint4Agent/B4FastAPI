@@ -1,10 +1,14 @@
 import hashlib
 import hmac
 
+from app.config.runtime import session_config
 
-class DemoAlias:
-    def __init__(self, secret: str):
-        self._secret = secret.encode()
+from ..domain.ports import UserAlias
+
+
+class DemoAlias(UserAlias):
+    def __init__(self):
+        self._secret = session_config.SECRET_KEY.encode()
 
     def __call__(self, user_id: int) -> str:
         return hmac.new(

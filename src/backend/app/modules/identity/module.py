@@ -1,3 +1,5 @@
+from datetime import UTC
+
 from .interface import IdentityModule
 from .repository import IdentityRepository
 
@@ -5,6 +7,27 @@ from .repository import IdentityRepository
 class IdentityModuleImpl(IdentityModule):
     def __init__(self, repository: IdentityRepository):
         self._repository = repository
+
+    async def login_summary(self, user_ids: tuple[int, ...]) -> dict[int, dict]:
+        result = {uid: dict(login_providers=[], last_login_at=None) for uid in user_ids}
+        for row in await self._repository.login_rows(user_ids):
+            item = result[row["user_id"]]
+            item["login_providers"].append(row["provider"])
+            at = row["last_login_at"]
+            if at is not None:
+                if at.tzinfo is None:
+                    at = at.replace(tzinfo=UTC)
+                if item["last_login_at"] is None or at > item["last_login_at"]:
+                    item["last_login_at"] = at
+        for item in result.values():
+            item["login_providers"].sort()
+        return result
+
+    async def bootstrap_owner(self, email: str) -> int | None:
+        return await self._repository.resolve("bootstrap", email)
+
+    async def register_bootstrap(self, user_id: int, email: str) -> None:
+        await self._repository.register_bootstrap(user_id, email)
 
     async def demo_logins(self) -> list[dict]:
         return await self._repository.demo_logins()

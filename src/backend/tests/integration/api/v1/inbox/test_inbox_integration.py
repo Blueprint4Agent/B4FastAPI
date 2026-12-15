@@ -4,11 +4,18 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import delete, select
 
-from app.bindings.inbox import inbox as bound_inbox
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config
-from app.models.user import User
+from app.injection import container
+from app.modules.billing.interface import BillingModule
+from app.modules.identity.interface import IdentityModule
+from app.modules.inbox.domain.message import Message
+from app.modules.inbox.infrastructure.repository import SqlInboxRepository
 from app.modules.inbox.infrastructure.schema import InboxRow as InboxNotification
+from app.modules.inbox.interface import InboxModule
+from app.modules.session.interface import SessionModule
+from app.modules.user.infrastructure.schema import User
+from app.modules.user.interface import UserModule
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -17,13 +24,11 @@ pytestmark = pytest.mark.primary_data
 @pytest.mark.parametrize("provider", ["email", "google"])
 def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, provider):
     # Given: isolated persistence and a configured project identity.
-    from app.models.user import UserRepository
     from app.usecases import registration
 
     monkeypatch.setattr(mail_config, "EMAIL_BRAND_NAME", "Acme")
 
     async def create_and_read():
-        repository = UserRepository()
         if provider == "email":
             user = await registration.signup(
                 registration.SignupInput(
@@ -34,19 +39,30 @@ def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, 
                 )
             )
         else:
-            from app.bindings.inbox import welcome_message
+            identities = container().resolve(IdentityModule)
+            users = container().resolve(UserModule)
 
-            user = await repository.create_oauth_user(
-                welcome_title=welcome_message().title,
-                welcome_body=welcome_message().body,
-                email="brand@example.com",
-                name="Example",
-                provider=provider,
-                identifier="fixture-id",
+            session = container().resolve(SessionModule)
+            from app.common.providers.database import transactions
+            from app.modules.oauth.interface import OAuthProfile
+            from app.usecases.oauth.complete_login import CompleteOAuthLogin, Input
+
+            oauth = AsyncMock()
+            oauth.authenticate.return_value = OAuthProfile(
+                "fixture-id", "brand@example.com", "Example"
             )
+            monkeypatch.setattr(session, "store", AsyncMock())
+            operation = CompleteOAuthLogin(
+                oauth, identities, users, container().resolve(InboxModule), session, AsyncMock()
+            )
+            result = await transactions.execute(
+                operation,
+                Input(provider, "fixture", "state", "https://example.com", "127.0.0.1", None, "en"),
+            )
+        user_id = user.id if provider == "email" else result.user_id
         async with get_db() as db:
             return await db.scalar(
-                select(InboxNotification).where(InboxNotification.user_id == user.id)
+                select(InboxNotification).where(InboxNotification.user_id == user_id)
             )
 
     # When: either creation path commits its existing welcome notification.
@@ -77,8 +93,8 @@ def test_inbox_ownership_read_idempotency_and_high_water(integration_client, mon
             users = (await db.scalars(select(User).order_by(User.id))).all()
             users[1].role = "admin"
             for owner in users:
-                bound_inbox(db).record(
-                    user_id=owner.id, kind="test", title="Update", body="Stored message"
+                SqlInboxRepository(lambda: db, get_db).add(
+                    owner.id, Message("test", "Update", "Stored message", None)
                 )
             await db.commit()
             return users[0].id
@@ -86,7 +102,9 @@ def test_inbox_ownership_read_idempotency_and_high_water(integration_client, mon
     owner = asyncio.run(seed())
     # Given: a committed record for each owner and best-effort realtime publication.
     publish = AsyncMock()
-    monkeypatch.setattr("app.bindings.inbox.publish_user_notification", publish)
+    monkeypatch.setattr(
+        "app.modules.inbox.infrastructure.events.publish_user_notification", publish
+    )
     first = client.get("/api/v1/inbox", headers=headers[0])
     assert first.headers["cache-control"] == "no-store"
     data = first.json()
@@ -111,8 +129,8 @@ def test_inbox_ownership_read_idempotency_and_high_water(integration_client, mon
 
     async def later():
         async with get_db() as db:
-            bound_inbox(db).record(
-                user_id=owner, kind="test", title="New", body="Arrived after snapshot"
+            SqlInboxRepository(lambda: db, get_db).add(
+                owner, Message("test", "New", "Arrived after snapshot", None)
             )
             await db.commit()
 
@@ -148,7 +166,6 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
 
     import stripe
 
-    from app.models.user import Users
     from app.usecases import billing_webhook
 
     client = integration_client
@@ -174,12 +191,16 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         yield provider
 
     monkeypatch.setattr("app.modules.billing.module.BillingModuleImpl._provider", context)
-    monkeypatch.setattr("app.bindings.billing.billing.sync_subscription", AsyncMock())
+
+    monkeypatch.setattr(container().resolve(BillingModule), "sync_subscription", AsyncMock())
     publish = AsyncMock()
-    monkeypatch.setattr("app.bindings.inbox.publish_user_notification", publish)
+    monkeypatch.setattr(
+        "app.modules.inbox.infrastructure.events.publish_user_notification", publish
+    )
 
     async def scenario():
-        user = await Users.get_auth_user_by_email(email)
+        async with get_db() as db:
+            user = await db.scalar(select(User).where(User.email == email))
         monkeypatch.setattr(
             "app.modules.billing.infrastructure.repository.SqlBillingRepository.owner_id",
             AsyncMock(return_value=user.id),
@@ -225,11 +246,12 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
 def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
     integration_client, monkeypatch
 ):
-    from app.models.user import Users
     from app.usecases import inbox
 
     client = integration_client
-    monkeypatch.setattr("app.bindings.inbox.publish_user_notification", AsyncMock())
+    monkeypatch.setattr(
+        "app.modules.inbox.infrastructure.events.publish_user_notification", AsyncMock()
+    )
     headers = []
     for email in ["delete-owner@example.com", "delete-other@example.com"]:
         client.post("/api/v1/auth/signup", json=build_signup_payload(email=email))
@@ -239,7 +261,8 @@ def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
         headers.append({"Authorization": f"Bearer {token}"})
 
     async def seed():
-        owner = await Users.get_auth_user_by_email("delete-owner@example.com")
+        async with get_db() as db:
+            owner = await db.scalar(select(User).where(User.email == "delete-owner@example.com"))
         await inbox.deliver(
             key="billing-fixture",
             user_id=owner.id,
@@ -306,7 +329,9 @@ def test_inbox_rollback_does_not_publish(integration_client, monkeypatch):
         == 200
     )
     publish = AsyncMock()
-    monkeypatch.setattr("app.bindings.inbox.publish_user_notification", publish)
+    monkeypatch.setattr(
+        "app.modules.inbox.infrastructure.events.publish_user_notification", publish
+    )
 
     async def scenario():
         # Given: one unread welcome item.

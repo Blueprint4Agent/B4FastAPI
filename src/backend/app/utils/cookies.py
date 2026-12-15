@@ -2,7 +2,7 @@ import hashlib
 
 from fastapi import Request, Response
 
-from app.bindings.session import cookie_lifetime, cookie_path
+from app.config.runtime import cookie_lifetime, cookie_path
 
 REFRESH_COOKIE_NAME = "template_refresh_token"
 REFRESH_SID_COOKIE_NAME = "template_refresh_sid"

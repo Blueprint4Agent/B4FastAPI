@@ -1,7 +1,7 @@
-from app.bindings.access import access_policy, authorization, credentials, identities, keys, users
-from app.bindings.session import session
-from app.common.providers.database import transactions
+from app.common.transaction import Transactions
 from app.common.usecase import errors
+from app.injection import inject
+from app.modules.authorization.interface import AccessSettings, AuthorizationModule
 from app.usecases.contracts.account import UserResponse
 
 from .authenticate_api_key import AuthenticateAPIKey, Input as KeyInput
@@ -12,38 +12,52 @@ from .verify_credential_owners import Input as OwnersInput, VerifyCredentialOwne
 
 
 @errors("INVALID_TOKEN", "USER_NOT_FOUND", "INSUFFICIENT_ROLE")
-async def bearer(token: str) -> UserResponse:
-    result = await transactions.execute(
-        AuthenticateUser(session, users, credentials, identities), BearerInput(token)
-    )
+@inject
+async def bearer(
+    token: str, *, operation: AuthenticateUser, transactions: Transactions
+) -> UserResponse:
+    result = await transactions.execute(operation, BearerInput(token))
     await authorize_account(result.id)
     return UserResponse.model_validate(result)
 
 
 @errors("API_KEY_INVALID", "USER_NOT_FOUND")
-async def api_key(raw: str) -> UserResponse:
-    result = await transactions.execute(
-        AuthenticateAPIKey(keys, users, credentials, identities), KeyInput(raw)
-    )
+@inject
+async def api_key(
+    raw: str, *, operation: AuthenticateAPIKey, transactions: Transactions
+) -> UserResponse:
+    result = await transactions.execute(operation, KeyInput(raw))
     return UserResponse.model_validate(result)
 
 
-async def authorize_account(user_id: int) -> None:
-    if access_policy().requires_bootstrap_check:
-        await transactions.execute(
-            AuthorizeAccount(identities, authorization), AccountInput(user_id)
-        )
+@inject
+async def authorize_account(
+    user_id: int,
+    *,
+    operation: AuthorizeAccount,
+    transactions: Transactions,
+    access: AccessSettings,
+) -> None:
+    if access.requires_bootstrap_check:
+        await transactions.execute(operation, AccountInput(user_id))
 
 
 @errors("API_KEY_USER_MISMATCH")
-async def verify_owners(token_user_id: int, api_key_user_id: int) -> None:
-    await VerifyCredentialOwners(authorization).execute(OwnersInput(token_user_id, api_key_user_id))
+@inject
+async def verify_owners(
+    token_user_id: int, api_key_user_id: int, *, operation: VerifyCredentialOwners
+) -> None:
+    await operation.execute(OwnersInput(token_user_id, api_key_user_id))
 
 
 @errors("INSUFFICIENT_ROLE")
-async def authorize(role: str, permission: str) -> None:
-    await AuthorizeUser(authorization).execute(PermissionInput(role, permission))
+@inject
+async def authorize(role: str, permission: str, *, operation: AuthorizeUser) -> None:
+    await operation.execute(PermissionInput(role, permission))
 
 
-def require_principal(*, present: bool, session_only: bool = False) -> None:
+@inject
+def require_principal(
+    *, present: bool, session_only: bool = False, authorization: AuthorizationModule
+) -> None:
     authorization.require_principal(present=present, session_only=session_only)

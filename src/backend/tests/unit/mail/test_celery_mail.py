@@ -11,7 +11,8 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from app.config.runtime import celery_config, mail_config
 from app.core.celery import mail
 from app.infrastructure.redis.hash_writer import RedisHashWriter
-from app.modules.notification.domain.mail import MailOptions
+from app.injection import container
+from app.modules.notification.domain.mail import MailFailureArchive, MailOptions
 from app.modules.notification.infrastructure.queue import MAIL_TASK_NAME, NotificationQueue
 
 
@@ -84,7 +85,7 @@ def delivery(monkeypatch):
     sender = AsyncMock()
     archive = Mock()
     monkeypatch.setattr(mail.mail_transport, "send", sender)
-    monkeypatch.setattr(mail.mail_failure_archive, "save", archive)
+    monkeypatch.setattr(container().resolve(MailFailureArchive), "save", archive)
     return sender, archive
 
 
@@ -179,7 +180,7 @@ def test_failure_archive_is_idempotent(monkeypatch):
     job = message()
     # When: the archive write is repeated after ambiguous completion.
     for attempt in (2, 3):
-        mail.mail_failure_archive.save(
+        container().resolve(MailFailureArchive).save(
             task_id="same-task",
             trace_id="trace",
             message=job,

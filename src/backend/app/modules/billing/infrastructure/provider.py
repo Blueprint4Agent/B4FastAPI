@@ -5,8 +5,10 @@ from urllib.parse import urlsplit
 
 import stripe
 
+from app.config.runtime import billing_config
 from app.core.observability.logging import get_logger
 
+from ..domain.provider import PaymentProvider
 from ..exceptions import (
     AuthenticationRejected,
     BillingError,
@@ -14,15 +16,14 @@ from ..exceptions import (
     PlanUnavailable,
     ProviderUnavailable,
 )
-from .config import StripeConfig
 from .session import StripeSession
 
 logger = get_logger(__name__)
 
 
-class StripeProvider:
-    def __init__(self, config: StripeConfig):
-        self._config = config
+class StripeProvider(PaymentProvider):
+    def __init__(self):
+        self._config = billing_config
 
     @property
     def enabled(self) -> bool:

@@ -2,8 +2,8 @@ from collections.abc import Awaitable, Callable
 
 from .domain.entity import OAuthRegistration, Registration, User
 from .exceptions import DuplicateEmail, InvalidCredentials, ProfileUpdateFailed, UserNotFound
-from .interface import AccountModule, UserInfo, UserModule
-from .repository import AccountRepository, UserRepository
+from .interface import AccountModule, UserChangeModule, UserInfo, UserModule
+from .repository import AccountRepository, UserChangeRepository, UserRepository
 
 
 def _info(user: User) -> UserInfo:
@@ -128,6 +128,9 @@ class AccountModuleImpl(AccountModule):
     def __init__(self, repository: AccountRepository):
         self._repository = repository
 
+    async def notification_recipient(self, user_id: int) -> dict | None:
+        return await self._repository.notification_recipient(user_id)
+
     async def find_profile(self, user_id: int) -> dict | None:
         return await self._repository.profile(user_id)
 
@@ -151,12 +154,30 @@ class AccountModuleImpl(AccountModule):
     async def role_stats(self) -> dict[str, int]:
         return await self._repository.role_stats()
 
-    async def bootstrap(self, email: str, name: str, title: str, body: str) -> dict:
+    async def bootstrap(self, email: str, name: str) -> tuple[dict, bool]:
         if not email or not name:
             raise ValueError("Bootstrap email and name are required.")
-        account, owner_id, has_password = await self._repository.provision(email, name, title, body)
-        if not account or owner_id != account["id"] or has_password or account["role"] != "admin":
+        account, created = await self._repository.reserve_bootstrap(email, name)
+        if not account or account["role"] != "admin":
             raise ValueError(
                 "Bootstrap identity conflict: use a dedicated active development admin account."
             )
-        return account
+        return account, created
+
+    def verify_bootstrap(self, account: dict, owner_id: int | None, has_password: bool) -> None:
+        if owner_id != account["id"] or has_password:
+            raise ValueError(
+                "Bootstrap identity conflict: use a dedicated active development admin account."
+            )
+
+    async def set_operator_role(self, email: str, role: str, operator: str) -> tuple[int, str, str]:
+        if role not in ("admin", "manager", "user"):
+            raise ValueError("Unsupported account role.")
+        return await self._repository.set_operator_role(
+            email.strip().lower(), role, operator=operator
+        )
+
+
+class UserChangeModuleImpl(UserModuleImpl, UserChangeModule):
+    def __init__(self, repository: UserChangeRepository):
+        super().__init__(repository)

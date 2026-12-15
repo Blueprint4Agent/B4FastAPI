@@ -1,10 +1,9 @@
-from app.bindings.access import identities, users
-from app.bindings.admin import admin_module
-from app.bindings.billing import billing
-from app.common.providers.database import transactions
+from app.common.transaction import Transactions
 from app.common.usecase import errors
 from app.core.error.failures import operation_failure
+from app.injection import inject
 from app.modules.admin.exceptions import DemoFailed, StatusFailed
+from app.modules.admin.interface import AdminModule
 from app.usecases.contracts.admin import AdminStatusResponse, AdminUserListResponse
 from app.usecases.integration_health import check_billing_connection
 
@@ -14,19 +13,20 @@ from .load_demo_users import Input as LoadInput, LoadDemoUsers
 from .status import GetStatus, Input as StatusInput
 
 
-async def reset_demo_cache() -> None:
-    await admin_module().reset()
+@inject
+async def reset_demo_cache(*, admin: AdminModule) -> None:
+    await admin.reset()
 
 
 @errors("ADMIN_DEMO_DISABLED")
-async def require_demo_enabled() -> None:
-    admin_module().require_demo()
+@inject
+async def require_demo_enabled(*, admin: AdminModule) -> None:
+    admin.require_demo()
 
 
-async def _read_status() -> dict:
-    result = await GetStatus(admin_module(), billing, check_billing_connection).execute(
-        StatusInput()
-    )
+@inject
+async def _read_status(*, operation: GetStatus) -> dict:
+    result = await operation.execute(StatusInput(check_billing_connection))
     return result.result
 
 
@@ -38,22 +38,31 @@ async def status() -> AdminStatusResponse:
 
 @errors("ADMIN_DEMO_DISABLED", "ADMIN_DEMO_FAILED")
 @operation_failure(DemoFailed)
-async def demo_status() -> AdminStatusResponse:
-    output = await GetDemoStatus(admin_module(), _read_status).execute(DemoStatusInput())
+@inject
+async def demo_status(*, operation: GetDemoStatus) -> AdminStatusResponse:
+    output = await operation.execute(DemoStatusInput(_read_status))
     return AdminStatusResponse.model_validate(output.result)
 
 
 @errors("ADMIN_DEMO_DISABLED", "ADMIN_DEMO_FAILED")
 @operation_failure(DemoFailed)
+@inject
 async def demo_users(
-    *, page: int, page_size: int, search: str, role: str | None, is_active: bool | None
+    *,
+    page: int,
+    page_size: int,
+    search: str,
+    role: str | None,
+    is_active: bool | None,
+    operation: LoadDemoUsers,
+    transactions: Transactions,
+    listing: ListDemoUsers,
 ) -> AdminUserListResponse:
-    admin = admin_module()
 
     async def load() -> list[dict]:
-        result = await transactions.execute(LoadDemoUsers(admin, users, identities), LoadInput())
+        result = await transactions.execute(operation, LoadInput())
         return result.result
 
-    data = DemoUsersInput(page, page_size, search, role, is_active)
-    output = await ListDemoUsers(admin, load).execute(data)
+    data = DemoUsersInput(page, page_size, search, role, is_active, load)
+    output = await listing.execute(data)
     return AdminUserListResponse.model_validate(output.result)

@@ -28,6 +28,7 @@ src/backend/
       0002_*.py
       ...
   app/
+    injection.py
     bootstrap/
       lifespan.py
     config/
@@ -45,26 +46,17 @@ src/backend/
         mail.py
         celery.py
         storage.py
-    bindings/
-      admin.py
-      inbox.py
-      inquiry.py
-      access.py
-      billing.py
-      events.py
-      notifications.py
-      oauth.py
-      profile.py
-      session.py
-      web.py
     modules/
       <domain>/
+        __init__.py
         exceptions.py
         interface.py
         module.py
         repository.py
         domain/
         infrastructure/
+          schema.py
+          repository.py
     usecases/
       admin/
       inbox/
@@ -133,10 +125,6 @@ src/backend/
         error.py
         auth_exception.py
         api_key_exception.py
-    models/
-      user.py
-      api_key.py
-      oauth.py
     routers/
       exception_handlers.py
       v1/
@@ -159,9 +147,16 @@ src/backend/
 
 ## 0.1.1) Directory Responsibilities
 
-- `app/common/` holds shared contracts and pagination. Its `providers/` package binds shared resources.
-  `app/infrastructure/` implements technical adapters. `app/bindings/` wires module implementations.
-  Use case classes receive contracts through their constructors and do not resolve providers.
+- `app/common/` holds shared contracts. Its `providers/` package supplies DB, Redis, mail and queue resources.
+  Shared and module-specific `infrastructure/` directories own external library calls.
+- Leave module `__init__.py` files empty. Declare only contracts in `module.py` constructors.
+  For example, credentials require `CredentialRepository` and `PasswordHasher`. Each implementation
+  inherits its `Protocol` directly. No registration list is needed.
+- On first use, `app/injection.py` discovers implementations in module files, module infrastructure
+  and common providers. Zero-argument `provide_*` functions supply settings snapshots and resources
+  by return type. At public entry points, `@inject` resolves keyword-only protocols and use cases.
+  Missing, duplicate and circular dependencies are errors. Modules and workflows must never call the
+  container or construct adapters.
 - `app/config/application.py` owns application mode and public paths.
   `runtime.py` loads .env once per process and binds typed configuration objects.
   Database, Redis, mail, Celery, storage, telemetry and realtime settings live in
@@ -178,7 +173,7 @@ src/backend/
 2. No endpoint-specific business rules
 3. `app/core/observability/` owns logging, request correlation, metrics, tracing, and health checks
 4. `app/common/providers/mail.py` and `app/common/providers/celery.py` bind shared transports to infrastructure settings.
-   `app/bindings/notifications.py` injects `MailTransport` and `TaskPublisher` into notification adapters.
+   Notification adapters declare `MailTransport` and `TaskPublisher` contracts.
    The module receives only the enabled flag, base URL, brand and lifetimes. SMTP and broker settings stay private.
 5. `app/core/error/` owns the shared domain error foundation and error response builders
 6. `app/core/realtime/` owns SSE transport primitives, broker fan-out, and realtime event schemas
@@ -194,10 +189,11 @@ src/backend/
 4. `app/bootstrap/lifespan.py` orchestrates startup and cleanup. Close Redis even when database
    disposal fails. Keep the bootstrap account on the individual FastAPI application's state.
 
-- `app/models/`
-1. Data shape definitions: SQLAlchemy entities and API/Pydantic schemas
-2. Repository-style data access helpers tied to model domain
-3. No HTTP transport handling
+- `app/modules/<domain>/infrastructure/schema.py`
+1. Module infrastructure owns SQLAlchemy tables and queries. Alembic registers each schema explicitly. User owns the users and role audit tables. Identity, Credential and API Key each own their tables and use foreign keys with cascading deletes.
+2. Profile photo persistence maps only the required user columns locally. Keep revision checks and ambiguous write recovery. Do not import another module's repository.
+3. Use cases combine profile fields with password presence and provider names. Development bootstrap writes the account, login identity and welcome message in one transaction. Operator role changes retain the last-admin lock and audit.
+4. HTTP schemas and the location data notice live in `app/usecases/contracts/`. Routers import public contracts. The architecture check rejects imports from the retired services and models packages.
 
 - `app/routers/`
 1. HTTP transport layer only (request parsing, response mapping, status/response declarations)
@@ -205,7 +201,7 @@ src/backend/
 3. Must not contain domain business orchestration logic
 
 - `app/usecases/` and `app/modules/`
-1. Public workflow packages wire operations to module interfaces. Modules enforce policy and use their own repository or adapter ports.
+1. Use case constructors declare module interfaces. Modules enforce policy and use their own repository or adapter ports.
 2. The admin router exposes status and two demo reads. The admin module receives a status probe, a demo cache and a keyed alias generator. The probe reads request-scoped storage and shared health checks.
 3. User and Identity read separate projections in one transaction. The demo policy masks identifiers, rounds dates to UTC days and removes connection addresses before caching. Only aliases are searchable.
 4. Concurrent reads share a 30-second snapshot per process. Check demo access before and after loading. Clear snapshots at startup and shutdown.
@@ -273,7 +269,7 @@ src/backend/
 - Runtime application path:
 
 1. `app/infrastructure/database/session.py` initializes DB engine/session factory
-2. `app/models/*` defines SQLAlchemy models and schema metadata
+2. `app/modules/<domain>/infrastructure/schema.py` defines SQLAlchemy models and schema metadata
 3. Modules access persistence through their own repository interfaces.
 
 - Migration/versioning path:
@@ -289,7 +285,7 @@ src/backend/
 
 ```mermaid
 flowchart TD
-    A[Model Changes app/models/*] --> B[Alembic Revision alembic/versions/*.py]
+    A[Module schema] --> B[Alembic Revision alembic/versions/*.py]
     B --> C[Alembic Upgrade]
     C --> D[Database Schema]
     E[App Runtime app/infrastructure/database/session.py] --> D
@@ -315,7 +311,7 @@ Each migrated `routers/v1/<workflow>.py` calls its matching `usecases/<workflow>
 package and uses public data from `usecases/contracts`. Registration, password sign-in, OAuth, session management,
 recovery, personal accounts, directory access and developer keys are separate workflows.
 The `sign_in`, `oauth` and `session` packages only re-export their inputs and actions.
-Each action injects shared ports into its operation. Session issues the session ID and
+The runtime resolves each operation by type. Session issues the session ID and
 requires CSRF proof if either refresh credential comes from a cookie.
 Guards call `request_access` and development provisioning uses `startup`.
 Workflow routers
@@ -341,7 +337,7 @@ flowchart LR
   SQL/query builders, SQLAlchemy exceptions, or database drivers into these layers is
   prohibited for those operations, including through helpers or aliases.
 - Put SQL predicates, joins, ordering, paging, locks and ORM persistence assignments
-  in module repositories or remaining legacy repositories in `app/models/`. Modules consume
+  in module repositories. Modules consume
   results; do not move query code into a service-private helper to evade the rule.
 - Keep transactions inside the repository. A repository-owned locking context may
   span a provider call when required for consistency, but must never expose its DB
@@ -435,8 +431,7 @@ specialization of the repository boundary. Other paths still follow the existing
 - login_attempt limits password failures per IP, independently of account and session
   state. Redis stores the first-failure window and count. Domain policy computes
   remaining attempts. Successful login clears the counter.
-- Common providers bind module adapters. Workflow packages inject the required
-  module contracts into each operation. TransactionExecutor receives an
+- Runtime resolution connects module contracts to their adapters. TransactionExecutor receives an
   operation and input. SQL repositories use the injected current_session callable
   to share one session during execution. The executor clears it before after_commit.
   Bootstrap manages application lifecycle only. Use cases coordinate module operations.
@@ -832,15 +827,13 @@ runtime settings or connecting to services. Root `make check` and change-scoped
 backend verification run it; GitHub Actions are manual-only, not required status gates.
 
 - Routers cannot import app.infrastructure.database, app.common.providers.database, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
-- From app.models, routers may import only statically identified Pydantic schemas
-  and Enum classes (including subclasses). ORM entities/repositories and model
-  module/star imports are rejected; import a schema from its defining module.
-- core/models/services/utils cannot import app.routers or app.main.
+- Routers import Pydantic and enum types from public workflow contracts. Contract re-exports must resolve to a recognized schema.
+- Core, modules, use cases and utilities cannot import app.routers or app.main.
 - Absolute and relative imports, aliases and nested imports are inspected.
   __import__/importlib.import_module calls are rejected in these layers.
 
 This enforces explicit import boundaries, not arbitrary call-graph correctness.
-Re-exported/aliased schema definitions and custom schema mixins are not inferred;
+Custom schema mixins are not inferred, so
 prefer explicit schema imports or extend the checker with a documented rule.
 Dependencies hidden behind wrappers/reflection still require review. Existing DI
 through app.deps and DTO/Enum imports remain valid. No business logic is moved.

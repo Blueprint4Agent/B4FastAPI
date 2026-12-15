@@ -1,7 +1,6 @@
-from collections.abc import Awaitable, Callable
-
+from .domain.events import InboxPublisher
 from .domain.message import Message
-from .domain.welcome import Welcome
+from .domain.welcome import WelcomeMessage
 from .exceptions import InboxItemNotFound
 from .interface import InboxItemInfo, InboxModule, InboxSummaryInfo
 from .repository import InboxRepository
@@ -11,8 +10,8 @@ class InboxModuleImpl(InboxModule):
     def __init__(
         self,
         repository: InboxRepository,
-        welcome: Welcome,
-        publish: Callable[[int], Awaitable[None]],
+        welcome: WelcomeMessage,
+        publish: InboxPublisher,
     ):
         self._repository = repository
         self._welcome = welcome

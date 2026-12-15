@@ -1,8 +1,11 @@
 from io import BytesIO
 
 from PIL import Image, ImageOps, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 
 from app.core.error import AuthErrorCode, AuthException
+
+from ..domain.storage import PhotoEncoder
 
 
 def normalize_image(data: bytes) -> bytes:
@@ -20,3 +23,8 @@ def normalize_image(data: bytes) -> bytes:
             return output.getvalue()
     except (ValueError, OSError, SyntaxError, UnidentifiedImageError, Image.DecompressionBombError):
         raise AuthException(code=AuthErrorCode.PROFILE_PHOTO_INVALID) from None
+
+
+class WebPEncoder(PhotoEncoder):
+    async def encode(self, data: bytes) -> bytes:
+        return await run_in_threadpool(normalize_image, data)

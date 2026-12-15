@@ -28,6 +28,7 @@ src/backend/
       0002_*.py
       ...
   app/
+    injection.py
     bootstrap/
       lifespan.py
     config/
@@ -45,26 +46,17 @@ src/backend/
         mail.py
         celery.py
         storage.py
-    bindings/
-      admin.py
-      inbox.py
-      inquiry.py
-      access.py
-      billing.py
-      events.py
-      notifications.py
-      oauth.py
-      profile.py
-      session.py
-      web.py
     modules/
       <domain>/
+        __init__.py
         exceptions.py
         interface.py
         module.py
         repository.py
         domain/
         infrastructure/
+          schema.py
+          repository.py
     usecases/
       admin/
       inbox/
@@ -133,10 +125,6 @@ src/backend/
         error.py
         auth_exception.py
         api_key_exception.py
-    models/
-      user.py
-      api_key.py
-      oauth.py
     routers/
       exception_handlers.py
       v1/
@@ -159,9 +147,15 @@ src/backend/
 
 ## 0.1.1) 디렉터리 책임
 
-- `app/common/`에는 공통 계약과 페이지 응답을 둔다. `providers/`는 공용 자원을 연결하고
-  `app/infrastructure/`가 외부 라이브러리를 호출한다. 도메인별 구현체 조립은 `app/bindings/`에 둔다.
-  유즈케이스 클래스는 생성자로 계약을 주입받으며 공급자를 직접 호출하지 않는다.
+- `app/common/`은 공통 계약을, `providers/`는 DB·Redis·메일·작업 큐 같은 공용 자원을 담당한다.
+  `app/infrastructure/`와 모듈별 `infrastructure/`가 외부 라이브러리를 호출한다.
+- 모듈의 `__init__.py`는 비워 둔다. `module.py` 생성자에는 필요한 인터페이스만 선언한다.
+  예를 들어 인증정보 모듈은 `CredentialRepository`, `PasswordHasher`를 선언한다.
+  구현 클래스는 해당 `Protocol`을 직접 상속한다. 별도의 등록 코드가 필요 없다.
+- `app/injection.py`는 첫 실행 시 각 모듈의 `module.py`, `infrastructure/`와 공용 공급자에서
+  구현 클래스를 찾는다. 설정 스냅샷과 공용 자원은 인자가 없는 `provide_*` 함수의 반환 타입으로 식별한다.
+  `@inject`는 공개 함수의 키워드 전용 인터페이스와 유즈케이스를 자동으로 연결한다.
+  중복, 누락, 순환 의존성은 오류다. 모듈과 유즈케이스는 컨테이너를 호출하거나 구현체를 조립하지 않는다.
 - `app/config/application.py`는 실행 모드와 공개 경로 등 앱 설정을 관리한다.
   `runtime.py`에서 프로세스별로 .env를 읽고 설정 객체를 조립한다. DB, Redis, 메일,
   Celery, 스토리지, 관측 도구, 실시간 연결 설정은 각 `app/infrastructure/<기능>/config.py`에 둔다.
@@ -176,7 +170,7 @@ src/backend/
 2. 엔드포인트별 비즈니스 규칙 금지
 3. `app/core/observability/`는 logging, request correlation, metrics, tracing, health check를 담당
 4. `app/common/providers/mail.py`와 `app/common/providers/celery.py`가 인프라 설정으로 공용 전송 객체를 구성한다.
-   `app/bindings/notifications.py`는 알림 어댑터에 `MailTransport`와 `TaskPublisher`를 주입한다.
+   알림 어댑터는 `MailTransport`와 `TaskPublisher` 인터페이스를 선언한다.
    모듈은 활성화 여부, 기본 URL, 브랜드명과 만료 시간만 받으며 SMTP나 브로커 설정을 읽지 않는다.
 5. `app/core/error/`는 공통 도메인 에러 기반과 에러 응답 빌더를 담당
 6. `app/core/realtime/`은 SSE 전송 프리미티브, broker fan-out, realtime event schema를 담당
@@ -191,10 +185,11 @@ src/backend/
 4. `app/bootstrap/lifespan.py`는 앱 시작과 종료를 담당한다. DB 종료가 실패해도 Redis를 닫는다.
    개발용 초기 계정은 각 FastAPI 앱의 상태로 관리한다.
 
-- `app/models/`
-1. 데이터 형태 정의: SQLAlchemy 엔티티 및 API/Pydantic 스키마
-2. 모델 도메인에 결합된 저장소 스타일 데이터 접근 헬퍼
-3. HTTP 전송 처리 금지
+- `app/modules/<domain>/infrastructure/schema.py`
+1. SQLAlchemy 테이블과 쿼리는 모듈 인프라에 두고 Alembic에서 각 스키마를 명시적으로 등록한다. User는 사용자와 역할 변경 이력, Identity·Credential·API Key는 각자 로그인 수단·비밀번호·API 키 테이블을 담당한다. 사용자 삭제 시 외래 키 규칙으로 연관 데이터를 삭제한다.
+2. 프로필 사진 저장소는 사용자 테이블에서 필요한 컬럼만 직접 매핑한다. 사진 버전 비교와 커밋 여부가 불분명한 경우의 복구 절차를 유지한다. 다른 모듈의 리포지토리를 참조하지 않는다.
+3. 유즈케이스가 프로필과 비밀번호 유무, 로그인 수단을 조합한다. 개발용 초기 계정과 로그인 정보, 환영 알림은 같은 트랜잭션에 저장한다. 운영자 권한 변경 시 마지막 관리자 보호와 감사 기록을 유지한다.
+4. HTTP 스키마와 위치 데이터 고지는 `app/usecases/contracts/`에 둔다. 라우터는 공개 계약을 사용한다. 아키텍처 검사는 삭제된 서비스와 모델 패키지 참조를 차단한다.
 
 - `app/routers/`
 1. HTTP 전송 계층만 담당 (요청 파싱, 응답 매핑, status/response 선언)
@@ -202,7 +197,7 @@ src/backend/
 3. 도메인 비즈니스 오케스트레이션 로직 포함 금지
 
 - `app/usecases/` 및 `app/modules/`
-1. 공개 유즈케이스 패키지에서 모듈 인터페이스를 주입한다. 각 모듈은 정책을 검증하고 자기 도메인의 리포지토리와 어댑터를 사용한다.
+1. 유즈케이스 생성자에 모듈 인터페이스를 선언한다. 각 모듈은 정책을 검증하고 자기 도메인의 리포지토리와 어댑터를 사용한다.
 2. 관리자 라우터는 상태 조회와 두 데모 조회를 담당한다. 관리자 모듈에는 상태 점검, 데모 캐시, 가명 생성 인터페이스를 주입한다. 상태 점검은 요청별 스토리지와 공통 점검 기능을 사용한다.
 3. User와 Identity가 한 트랜잭션에서 각각 필요한 열만 조회한다. 데모 정책은 캐시 저장 전에 식별자를 가명으로 바꾸고 날짜를 UTC 일 단위로 줄이며 연결 주소를 제거한다. 검색은 가명에만 적용한다.
 4. 동시 요청은 프로세스별 30초 캐시를 공유한다. 조회 전후에 데모 활성 여부를 확인하고 앱 시작과 종료 시 캐시를 비운다.
@@ -270,7 +265,7 @@ src/backend/
 - 런타임 애플리케이션 경로:
 
 1. `app/infrastructure/database/session.py`에서 DB 엔진/세션 팩토리 초기화
-2. `app/models/*`에서 SQLAlchemy 모델/스키마 메타데이터 정의
+2. `app/modules/<domain>/infrastructure/schema.py`에서 SQLAlchemy 모델/스키마 메타데이터 정의
 3. 모듈은 자체 리포지토리 인터페이스로 저장소에 접근한다.
 
 - 마이그레이션/버저닝 경로:
@@ -286,7 +281,7 @@ src/backend/
 
 ```mermaid
 flowchart TD
-    A[Model Changes app/models/*] --> B[Alembic Revision alembic/versions/*.py]
+    A[Module schema] --> B[Alembic Revision alembic/versions/*.py]
     B --> C[Alembic Upgrade]
     C --> D[Database Schema]
     E[App Runtime app/infrastructure/database/session.py] --> D
@@ -311,7 +306,7 @@ flowchart TD
 `routers/v1/<작업>.py`는 `usecases/<작업>`의 공개 함수와 `usecases/contracts`의
 입출력만 사용합니다. 가입, 비밀번호 로그인, OAuth, 세션 관리, 계정 복구, 내 계정, 사용자 조회, API 키 관리가
 각 경계입니다. `sign_in`, `oauth`, `session` 패키지의 `__init__.py`는 공개 입력과
-함수만 노출합니다. 개별 함수가 필요한 모듈을 유즈케이스에 주입합니다. 세션 모듈이
+함수만 노출합니다. 실행 시 타입 선언에 따라 모듈을 자동으로 연결합니다. 세션 모듈이
 세션 ID를 발급하며 갱신 정보 중 하나라도 쿠키를 사용하면 CSRF 검증을 요구합니다.
 인증 가드는 `request_access`, 개발 계정 초기화는 `startup`을 사용합니다.
 이 경계에서는 아래 기존 서비스 규칙 대신 유즈케이스가 흐름을 조율합니다.
@@ -336,7 +331,7 @@ flowchart LR
   `commit`, `rollback`, `begin`)를 실행하면 안 됩니다. 이를 위한 세션 팩토리,
   SQL/쿼리 빌더, SQLAlchemy 예외, DB 드라이버의 유즈케이스 및 모듈 로직 내 import도 금지합니다.
   별칭이나 헬퍼를 통한 우회도 같은 규칙을 적용합니다.
-- SQL 조건·조인·정렬·페이징·잠금·ORM 저장 속성 대입은 모듈 인프라 또는 이전 중인 `app/models/`의
+- SQL 조건·조인·정렬·페이징·잠금·ORM 저장 속성 대입은 모듈 인프라의
   리포지토리가 담당합니다. 모듈은 업무 입력을 전달하고 결과를 사용하며,
   쿼리를 모듈 내부 메서드로 옮기는 것은 책임 분리가 아닙니다.
 - 트랜잭션은 리포지토리가 소유합니다. 일관성에 필요한 리포지토리 잠금 컨텍스트가
@@ -424,7 +419,7 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
 - login_attempt는 계정·세션과 별개로 IP별 비밀번호 로그인 실패를 제한한다.
   Redis는 첫 실패부터의 유효 시간과 횟수를 저장하고 도메인 정책은 남은 시도 횟수를 계산한다.
   로그인에 성공하면 카운터를 초기화한다.
-- 공통 공급자가 모듈과 어댑터를 연결하고 각 유즈케이스 패키지가 필요한 모듈을 주입한다.
+- 실행 시 모듈 인터페이스와 어댑터 구현체를 자동으로 연결한다.
   트랜잭션 실행기는 유즈케이스와 입력값을 받아 실행한다. SQL 리포지토리는 주입된 current_session을
   호출해 같은 작업의 세션을 공유한다. 실행기는 after_commit 전에 세션 연결을 해제한다.
   Bootstrap은 앱 시작과 종료만 담당한다.

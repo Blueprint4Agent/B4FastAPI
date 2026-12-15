@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,3 +35,14 @@ class OutboxPolicy:
             raise ValueError("Use a 64-character notification ID from the failure list.")
         if not self.email_enabled:
             raise ValueError("Email must be enabled before retrying a notification.")
+
+
+class DeliveryPolicy(Protocol):
+    @property
+    def email_enabled(self) -> bool: ...
+    @property
+    def BATCH_SIZE(self) -> int: ...
+    def can_deliver(self, kind: str) -> bool: ...
+    def failure_state(self, attempts: int) -> str: ...
+    def validate_limit(self, limit: int) -> None: ...
+    def validate_retry(self, key: str) -> None: ...

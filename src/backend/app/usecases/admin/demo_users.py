@@ -12,6 +12,7 @@ class Input(BaseInput):
     search: str
     role: str | None
     is_active: bool | None
+    load: Callable[[], Awaitable[list[dict]]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,14 +21,13 @@ class Output(BaseOutput):
 
 
 class ListDemoUsers(BaseUseCase[Input, Output]):
-    def __init__(self, admin: AdminModule, load: Callable[[], Awaitable[list[dict]]]):
+    def __init__(self, admin: AdminModule):
         self._admin = admin
-        self._load = load
 
     async def execute(self, data: Input) -> Output:
         return Output(
             await self._admin.demo_users(
-                self._load,
+                data.load,
                 page=data.page,
                 page_size=data.page_size,
                 search=data.search,

@@ -14,7 +14,10 @@ from app.config.runtime import (
 )
 from app.core.observability import health
 from app.deps import get_current_user
+from app.injection import container
 from app.main import register_exception_handlers
+from app.modules.admin.domain.ports import DemoCache, StatusProbe
+from app.modules.billing.interface import BillingModule
 from app.routers.v1.admin import router
 from app.usecases import admin
 from app.usecases.contracts.account import UserRole
@@ -271,7 +274,7 @@ def test_storage_failure_is_sanitized_and_degrades_status(monkeypatch):
 def test_admin_billing_probe_is_gated_cached_and_sanitized(monkeypatch, enabled):
     from unittest.mock import AsyncMock
 
-    from app.bindings.billing import billing
+    billing = container().resolve(BillingModule)
     from app.usecases.contracts.billing_catalog import BillingConfigResponse
 
     config = BillingConfigResponse(enabled=enabled, livemode=False)
@@ -303,18 +306,18 @@ def test_admin_billing_probe_is_gated_cached_and_sanitized(monkeypatch, enabled)
 def test_status_errors_are_public_codes_without_probe_details(monkeypatch):
     from unittest.mock import AsyncMock
 
-    from app.bindings import admin as bindings
     from app.deps import get_current_admin_user
-    from app.modules.admin.infrastructure.cache import AdminDemoSnapshots
 
     app = FastAPI()
     register_exception_handlers(app)
     app.include_router(router, prefix="/api/v1/admin")
     app.dependency_overrides[get_current_admin_user] = lambda: object()
     monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
-    monkeypatch.setattr(bindings, "snapshots", AdminDemoSnapshots())
+    asyncio.run(container().resolve(DemoCache).reset())
     monkeypatch.setattr(
-        bindings.probe, "read", AsyncMock(side_effect=RuntimeError("private details"))
+        container().resolve(StatusProbe),
+        "read",
+        AsyncMock(side_effect=RuntimeError("private details")),
     )
     with TestClient(app) as client:
         for path, code in (("status", "ADMIN_STATUS_FAILED"), ("demo/status", "ADMIN_DEMO_FAILED")):

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -12,3 +13,10 @@ class Welcome:
     @property
     def body(self) -> str:
         return f"Your account is ready. Welcome to {self.brand}."
+
+
+class WelcomeMessage(Protocol):
+    @property
+    def title(self) -> str: ...
+    @property
+    def body(self) -> str: ...

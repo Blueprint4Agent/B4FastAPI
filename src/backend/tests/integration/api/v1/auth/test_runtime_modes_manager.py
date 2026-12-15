@@ -4,15 +4,20 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from app.bindings.session import tokens
 from app.common.providers.database import get_db
 from app.config.application import ApplicationConfig
 from app.config.runtime import application_config, session_config
+from app.injection import container
 from app.manage_user_role import change_role
-from app.models.user import RoleChangeAudit, Users
+from app.modules.identity.infrastructure.schema import AuthIdentity
+from app.modules.session.domain.token import TokenProvider
+from app.modules.user.infrastructure.schema import RoleChangeAudit, User
 from app.usecases import startup
 from app.usecases.contracts.account import UserResponse, UserRole
+from tests.fixtures.credentials import stored_digest
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
+
+tokens = container().resolve(TokenProvider)
 
 
 def test_production_requires_login_and_known_mode():
@@ -40,7 +45,12 @@ def test_bootstrap_never_promotes_existing_account(integration_client, monkeypat
     monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", email)
     with pytest.raises(ValueError, match="identity conflict"):
         UserResponse.model_validate(asyncio.run(startup.initialize()))
-    user = asyncio.run(Users.get_user_response_by_email(email))
+
+    async def current():
+        async with get_db() as db:
+            return await db.scalar(select(User).where(User.email == email))
+
+    user = asyncio.run(current())
     assert user.role == UserRole.USER
 
 
@@ -52,8 +62,20 @@ def test_bootstrap_is_dedicated_and_blocked_in_production(integration_client, mo
     monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", "dev-only@example.com")
     user = UserResponse.model_validate(asyncio.run(startup.initialize()))
     assert UserResponse.model_validate(asyncio.run(startup.initialize())).id == user.id
-    identity = asyncio.run(Users.get_auth_user_by_identity("bootstrap", user.email))
-    assert identity.password_hash is None
+
+    async def identity_owner():
+        async with get_db() as db:
+            return await db.scalar(
+                select(AuthIdentity.user_id).where(
+                    AuthIdentity.provider == "bootstrap", AuthIdentity.identifier == user.email
+                )
+            )
+
+    assert asyncio.run(identity_owner()) == user.id
+    assert asyncio.run(stored_digest(user.id)) is None
+    config = asyncio.run(startup.client_config(user.id))
+    assert config["bootstrap_user"]["oauth_providers"] == ("bootstrap",)
+    assert not config["bootstrap_user"]["has_password"]
     token = tokens.access_token(subject=str(user.id), email=user.email)
     headers = {"Authorization": f"Bearer {token}"}
     assert integration_client.get("/api/v1/auth/me", headers=headers).status_code == 200
@@ -236,7 +258,33 @@ def test_development_account_access_skips_database(monkeypatch):
     from app.usecases import request_access
 
     monkeypatch.setattr(application_config, "APP_MODE", "development")
-    execute = AsyncMock()
-    monkeypatch.setattr(request_access.transactions, "execute", execute)
-    asyncio.run(request_access.authorize_account(user_id=17))
-    execute.assert_not_called()
+    transactions = AsyncMock()
+    asyncio.run(request_access.authorize_account(user_id=17, transactions=transactions))
+    transactions.execute.assert_not_called()
+
+
+@pytest.mark.primary_data
+def test_bootstrap_welcome_failure_rolls_back_account_and_identity(integration_client, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.modules.inbox.module import InboxModuleImpl
+
+    email = "rollback-bootstrap@example.com"
+    monkeypatch.setattr(application_config, "APP_MODE", "development")
+    monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
+    monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", email)
+    monkeypatch.setattr(
+        InboxModuleImpl, "welcome", AsyncMock(side_effect=RuntimeError("welcome failed"))
+    )
+    with pytest.raises(RuntimeError, match="welcome failed"):
+        asyncio.run(startup.initialize())
+
+    async def verify():
+        async with get_db() as db:
+            assert await db.scalar(select(User.id).where(User.email == email)) is None
+            assert (
+                await db.scalar(select(AuthIdentity.id).where(AuthIdentity.identifier == email))
+                is None
+            )
+
+    asyncio.run(verify())

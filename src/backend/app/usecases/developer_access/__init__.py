@@ -1,7 +1,8 @@
-from app.bindings.access import keys
-from app.bindings.events import APIKeyRealtimeEventType, publish_key
-from app.common.providers.database import transactions
+from app.common.application import KeyPublisher
+from app.common.transaction import Transactions
 from app.common.usecase import errors
+from app.core.realtime import APIKeyRealtimeEventType
+from app.injection import inject
 from app.modules.api_key.exceptions import KeyCreationFailed
 from app.usecases.contracts.developer_access import (
     APIKeyCreateResponse,
@@ -16,26 +17,59 @@ from .update_api_key_status import Input as StatusInput, UpdateAPIKeyStatus
 
 
 @errors("API_KEY_CREATE_FAILED", "API_KEY_NAME_ALREADY_EXISTS")
-async def create(data: CreateInput) -> APIKeyCreateResponse:
-    result = await transactions.execute(CreateAPIKey(keys), data, integrity_error=KeyCreationFailed)
-    await publish_key(data.user_id, APIKeyRealtimeEventType.CREATED, result.key)
-    return APIKeyCreateResponse.model_validate(result, from_attributes=True)
+@inject
+async def create(
+    data: CreateInput,
+    *,
+    operation: CreateAPIKey,
+    transactions: Transactions,
+    publish_key: KeyPublisher,
+) -> APIKeyCreateResponse:
+    result = await transactions.execute(operation, data, integrity_error=KeyCreationFailed)
+    response = APIKeyCreateResponse.model_validate(result, from_attributes=True)
+    await publish_key(
+        data.user_id, APIKeyRealtimeEventType.CREATED, response.key.model_dump(mode="json")
+    )
+    return response
 
 
-async def list_keys(user_id: int) -> APIKeysResponse:
-    result = await transactions.execute(ListAPIKeys(keys), ListInput(user_id))
+@inject
+async def list_keys(
+    user_id: int, *, operation: ListAPIKeys, transactions: Transactions
+) -> APIKeysResponse:
+    result = await transactions.execute(operation, ListInput(user_id))
     return APIKeysResponse.model_validate(result, from_attributes=True)
 
 
 @errors("API_KEY_NOT_FOUND")
-async def delete(data: DeleteInput) -> APIKeyResponse:
-    result = await transactions.execute(DeleteAPIKey(keys), data)
-    await publish_key(data.user_id, APIKeyRealtimeEventType.DELETED, result.key)
-    return APIKeyResponse.model_validate(result.key)
+@inject
+async def delete(
+    data: DeleteInput,
+    *,
+    operation: DeleteAPIKey,
+    transactions: Transactions,
+    publish_key: KeyPublisher,
+) -> APIKeyResponse:
+    result = await transactions.execute(operation, data)
+    response = APIKeyResponse.model_validate(result.key)
+    await publish_key(
+        data.user_id, APIKeyRealtimeEventType.DELETED, response.model_dump(mode="json")
+    )
+    return response
 
 
 @errors("API_KEY_NOT_FOUND", "API_KEY_UPDATE_FAILED")
-async def update_status(data: StatusInput) -> APIKeyResponse:
-    result = await transactions.execute(UpdateAPIKeyStatus(keys), data)
-    await publish_key(data.user_id, APIKeyRealtimeEventType.STATUS_UPDATED, result.key)
-    return APIKeyResponse.model_validate(result.key)
+@inject
+async def update_status(
+    data: StatusInput,
+    *,
+    operation: UpdateAPIKeyStatus,
+    transactions: Transactions,
+    publish_key: KeyPublisher,
+) -> APIKeyResponse:
+    result = await transactions.execute(operation, data)
+    response = APIKeyResponse.model_validate(result.key)
+    await publish_key(
+        data.user_id, APIKeyRealtimeEventType.STATUS_UPDATED, response.model_dump(mode="json")
+    )
+    return response

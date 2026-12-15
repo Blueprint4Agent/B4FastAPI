@@ -11,6 +11,9 @@ class SessionModuleImpl(SessionModule):
         self._repository = repository
         self._tokens = tokens
 
+    def issue_access_token(self, user_id: int, email: str) -> str:
+        return self._tokens.access_token(subject=str(user_id), email=email)
+
     def authenticate(self, access_token: str) -> int:
         user_id = self._tokens.subject(access_token)
         if user_id is None:

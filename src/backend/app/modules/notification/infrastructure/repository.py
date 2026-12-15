@@ -1,8 +1,8 @@
 import base64
 import hashlib
 import json
-from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -10,6 +10,9 @@ from cryptography.fernet import Fernet
 from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config.runtime import session_config
+from app.infrastructure.database.interface import CurrentSession, OpenSession
 
 from ..domain.outbox import DeliveryClaim, Notice
 from ..domain.policy import OutboxPolicy
@@ -33,13 +36,12 @@ def notification_id(key: str) -> str:
 class SqlNotificationRepository(NotificationRepository):
     def __init__(
         self,
-        session: Callable[[], AsyncSession],
-        open_session: Callable[[], AbstractAsyncContextManager[AsyncSession]],
-        secret: str,
+        session: CurrentSession,
+        open_session: OpenSession,
     ):
         self._session = session
         self._open_session = open_session
-        self._cipher = outbox_cipher(secret)
+        self._cipher = outbox_cipher(session_config.SECRET_KEY)
 
     @asynccontextmanager
     async def _connection(self) -> AsyncIterator[AsyncSession]:

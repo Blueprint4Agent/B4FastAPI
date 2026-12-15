@@ -7,8 +7,11 @@ from sqlalchemy import select
 
 from app.common.providers.database import get_db
 from app.config.runtime import application_config
-from app.models.user import User
+from app.injection import container
+from app.modules.admin.domain.ports import DemoCache
 from app.modules.admin.infrastructure.cache import AdminDemoSnapshots
+from app.modules.admin.interface import AdminModule
+from app.modules.user.infrastructure.schema import User
 from app.usecases import admin
 from tests.fixtures.payload_data import build_signup_payload
 
@@ -76,7 +79,7 @@ def test_demo_server_status_redacts_hosts_without_mutating_admin(monkeypatch):
     from app.core.observability.health import DependencyCheck
 
     monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
-    monkeypatch.setattr("app.bindings.admin.snapshots", AdminDemoSnapshots())
+    asyncio.run(container().resolve(DemoCache).reset())
     monkeypatch.setattr(
         "app.modules.admin.infrastructure.status.check_dependencies",
         AsyncMock(
@@ -162,11 +165,11 @@ def test_demo_snapshot_failure_never_exposes_exception_or_stale_private_data(mon
 
 
 def test_demo_rechecks_access_after_load_and_only_caches_public_fields(monkeypatch):
-    from app.bindings import admin as bindings
+
     from app.modules.admin.exceptions import DemoDisabled
 
-    snapshots = AdminDemoSnapshots()
-    monkeypatch.setattr(bindings, "snapshots", snapshots)
+    asyncio.run(container().resolve(DemoCache).reset())
+    snapshots = container().resolve(DemoCache)
     monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
 
     async def scenario():
@@ -175,7 +178,7 @@ def test_demo_rechecks_access_after_load_and_only_caches_public_fields(monkeypat
             return {"connections": [{"host": "private.example", "port": 123}]}
 
         with pytest.raises(DemoDisabled):
-            await bindings.admin_module().demo_status(load)
+            await container().resolve(AdminModule).demo_status(load)
         cached = snapshots.cache["status"][1]
         assert cached["connections"] == [{"host": None, "port": None}]
         await snapshots.reset()

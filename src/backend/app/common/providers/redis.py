@@ -1,3 +1,4 @@
+from functools import cache
 from urllib.parse import urlsplit
 
 from app.config.runtime import celery_config, redis_config
@@ -6,7 +7,7 @@ from app.infrastructure.realtime.redis import RedisEventBus
 from app.infrastructure.redis.client import RedisClient
 from app.infrastructure.redis.config import RedisConfig
 from app.infrastructure.redis.hash_writer import RedisHashWriter
-from app.infrastructure.redis.interface import HashWriter
+from app.infrastructure.redis.interface import HashWriter, RedisSource
 
 # Worker archives must use the broker database even when the API cache is in memory.
 broker_hash_writer: HashWriter = RedisHashWriter(celery_config.celery_broker_url)
@@ -33,3 +34,13 @@ async def get_redis_client():
 
 
 event_bus: EventBus = RedisEventBus(get_redis_client)
+
+
+@cache
+def provide_redis_source() -> RedisSource:
+    return get_redis_client
+
+
+@cache
+def provide_hash_writer() -> HashWriter:
+    return broker_hash_writer

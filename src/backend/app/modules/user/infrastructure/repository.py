@@ -1,12 +1,11 @@
-from collections.abc import Callable
-
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import User as Row
+from app.infrastructure.database.interface import CurrentSession
 
 from ..domain.entity import OAuthRegistration, Registration, User
-from ..repository import UserRepository
+from ..repository import UserChangeRepository, UserRepository
+from .schema import User as Row
 
 
 def snapshot(row: Row) -> User:
@@ -26,7 +25,7 @@ def snapshot(row: Row) -> User:
 
 
 class SqlUserRepository(UserRepository):
-    def __init__(self, session: Callable[[], AsyncSession], *, for_change: bool = False):
+    def __init__(self, session: CurrentSession, *, for_change: bool = False):
         self._for_change = for_change
         self._session = session
 
@@ -115,3 +114,8 @@ class SqlUserRepository(UserRepository):
     async def find_by_email(self, email: str) -> User | None:
         row = await self._db.scalar(select(Row).where(Row.email == email))
         return snapshot(row) if row else None
+
+
+class SqlUserChangeRepository(SqlUserRepository, UserChangeRepository):
+    def __init__(self, session: CurrentSession):
+        super().__init__(session, for_change=True)

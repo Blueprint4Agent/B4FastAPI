@@ -8,9 +8,12 @@ import pytest
 import stripe
 from fastapi.testclient import TestClient
 
-from app.bindings.billing import billing
 from app.config.runtime import application_config, billing_config, oauth_config
+from app.injection import container
+from app.modules.billing.interface import BillingModule
 from app.usecases import startup
+
+billing = container().resolve(BillingModule)
 
 
 @pytest.fixture

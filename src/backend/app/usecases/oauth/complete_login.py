@@ -1,17 +1,13 @@
 from dataclasses import dataclass, field
 
-from app.bindings.access import identities, users
-from app.bindings.inbox import inbox
-from app.bindings.notifications import notifications
-from app.bindings.oauth import callback_destination, oauth, require_provider
-from app.bindings.session import session
-from app.common.providers.database import transactions
-from app.common.transaction import transactional
+from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.injection import inject
+from app.modules.authorization.interface import AccessSettings
 from app.modules.identity.interface import IdentityModule
 from app.modules.inbox.interface import InboxModule
 from app.modules.notification.interface import NotificationModule
-from app.modules.oauth.interface import OAuthModule
+from app.modules.oauth.interface import OAuthModule, OAuthSettings
 from app.modules.session.interface import SessionModule
 from app.modules.user.exceptions import OAuthSignupFailed
 from app.modules.user.interface import UserModule
@@ -87,13 +83,25 @@ class Result:
     destination: str
 
 
-def failure_destination() -> str:
-    return callback_destination(success=False)
+@inject
+def failure_destination(*, settings: OAuthSettings) -> str:
+    return settings.callback_destination(success=False)
 
 
-async def complete(data: Input) -> Result:
+@inject
+async def complete(
+    data: Input,
+    *,
+    operation: CompleteOAuthLogin,
+    transactions: Transactions,
+    access: AccessSettings,
+    settings: OAuthSettings,
+    oauth: OAuthModule,
+) -> Result:
     oauth.validate_callback(data.provider, data.code, data.state)
-    require_provider(data.provider)
-    operation = CompleteOAuthLogin(oauth, identities, users, inbox(), session, notifications())
+    access.require_login()
+    settings.require_provider(data.provider)
     result = await transactions.execute(operation, data, integrity_error=OAuthSignupFailed)
-    return Result(result.session_id, result.refresh_token, callback_destination(success=True))
+    return Result(
+        result.session_id, result.refresh_token, settings.callback_destination(success=True)
+    )

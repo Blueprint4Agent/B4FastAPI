@@ -52,5 +52,8 @@ class CredentialModuleImpl(CredentialModule):
         if not await self._repository.replace(current, digest):
             raise MissingCredential()
 
+    async def has_record(self, user_id: int) -> bool:
+        return await self._repository.has_record(user_id)
+
     async def has_password(self, user_id: int) -> bool:
         return await self._repository.has_password(user_id)

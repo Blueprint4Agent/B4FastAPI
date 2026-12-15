@@ -9,8 +9,8 @@ from sqlalchemy import select
 
 from app.common.providers.database import get_db
 from app.config.runtime import session_config
-from app.models.api_key import APIKey
-from app.models.user import User
+from app.modules.api_key.infrastructure.schema import APIKey
+from app.modules.user.infrastructure.schema import User
 from app.usecases import request_access
 from tests.fixtures.api_contract_data import API_KEY_CREATE_PAYLOAD
 from tests.fixtures.payload_data import (
@@ -162,7 +162,7 @@ def test_key_events_follow_commit_and_exclude_secrets(integration_client, monkey
                 assert bool(stored.revoked_at) == bool(key["revoked_at"])
         events.append((event_type, key))
 
-    monkeypatch.setattr("app.bindings.events.publish_user_notification", publish)
+    monkeypatch.setattr("app.core.realtime.publisher.publish_user_notification", publish)
     path = "/api/v1/api-keys"
     result = client.post(path, headers=headers, json={"name": " event-key "})
     assert result.status_code == 200

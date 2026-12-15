@@ -1,9 +1,8 @@
-from collections.abc import Callable
-
+from app.config.runtime import mail_config
 from app.core.observability.logging import get_logger, mask_email
 from app.infrastructure.mail.interface import MailMessage, MailTransport
 
-from ..domain.mail import MailDelivery, MailJob, MailOptions
+from ..domain.mail import MailDelivery, MailJob, MailOptions, MailOptionsSource
 from .templates import (
     EmailContent,
     build_account_deletion_email,
@@ -18,7 +17,7 @@ logger = get_logger(__name__)
 
 
 class NotificationDelivery(MailDelivery):
-    def __init__(self, options: Callable[[], MailOptions], transport: MailTransport):
+    def __init__(self, options: MailOptionsSource, transport: MailTransport):
         self._options = options
         self._transport = transport
 
@@ -77,4 +76,11 @@ class NotificationDelivery(MailDelivery):
                 text_body=content.text,
                 html_body=content.html,
             )
+        )
+
+
+class RuntimeMailOptions(MailOptionsSource):
+    def __call__(self) -> MailOptions:
+        return MailOptions(
+            mail_config.EMAIL_ENABLED, mail_config.APP_BASE_URL, mail_config.EMAIL_BRAND_NAME
         )

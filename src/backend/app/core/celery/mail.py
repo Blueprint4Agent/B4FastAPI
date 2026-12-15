@@ -7,14 +7,20 @@ from celery import Task
 from celery.signals import worker_init
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError, model_validator
 
-from app.bindings.notifications import mail_delivery, mail_failure_archive, mail_options
 from app.common.providers.mail import mail_transport
 from app.config.runtime import celery_config
 from app.core.celery.app import celery_app
 from app.core.observability.logging import get_logger
 from app.core.observability.task_context import get_task_context
-from app.modules.notification.domain.mail import MailJob, MailKind
-from app.modules.notification.infrastructure.queue import MAIL_TASK_NAME
+from app.injection import inject
+from app.modules.notification.domain.mail import (
+    MAIL_TASK_NAME,
+    MailDelivery,
+    MailFailureArchive,
+    MailJob,
+    MailKind,
+    MailOptionsSource,
+)
 
 logger = get_logger("app.core.celery.mail")
 
@@ -39,12 +45,14 @@ class MailPayload(BaseModel):
         return self
 
 
+@inject
 def _archive_or_retry(
     task: Task,
     *,
     message: dict[str, object],
     delivery_attempt: int,
     reason: str,
+    mail_failure_archive: MailFailureArchive,
 ) -> None:
     task_id, trace_id = get_task_context()
     try:
@@ -79,6 +87,21 @@ def send_mail(
     message: dict[str, object],
     delivery_attempt: int = 0,
     failure_reason: str | None = None,
+) -> None:
+    _deliver(
+        self, message=message, delivery_attempt=delivery_attempt, failure_reason=failure_reason
+    )
+
+
+@inject
+def _deliver(
+    self: Task,
+    *,
+    message: dict[str, object],
+    delivery_attempt: int,
+    failure_reason: str | None,
+    mail_options: MailOptionsSource,
+    mail_delivery: MailDelivery,
 ) -> None:
     if failure_reason is not None:
         _archive_or_retry(

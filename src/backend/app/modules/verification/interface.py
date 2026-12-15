@@ -2,6 +2,8 @@ from typing import Protocol
 
 
 class VerificationModule(Protocol):
+    def code_window(self) -> tuple[int, int]: ...
+
     """Manage single-use links and user-bound account codes."""
 
     async def issue(self, user_id: int) -> str: ...

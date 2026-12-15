@@ -1,10 +1,9 @@
 from dataclasses import dataclass, field
 
-from app.bindings.access import access_policy, users
-from app.bindings.session import session
-from app.common.providers.database import transactions
-from app.common.transaction import transactional
+from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
+from app.modules.authorization.interface import AccessSettings
 from app.modules.session.interface import SessionModule
 from app.modules.user.interface import UserModule
 from app.usecases.contracts.session import RefreshResponse
@@ -56,9 +55,16 @@ class Result:
 
 
 @errors("LOGIN_DISABLED", "CSRF_INVALID", "INVALID_TOKEN", "USER_NOT_FOUND")
-async def refresh(data: Input) -> Result:
-    access_policy().require_login()
-    result = await transactions.execute(RefreshToken(users, session), data)
+@inject
+async def refresh(
+    data: Input,
+    *,
+    operation: RefreshToken,
+    transactions: Transactions,
+    access: AccessSettings,
+) -> Result:
+    access.require_login()
+    result = await transactions.execute(operation, data)
     return Result(
         RefreshResponse.model_validate(result, from_attributes=True),
         result.session_id,

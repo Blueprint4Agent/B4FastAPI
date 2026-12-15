@@ -4,7 +4,7 @@ from app.common.transaction import transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.credential.interface import CredentialModule
 from app.modules.session.interface import SessionModule
-from app.modules.user.interface import UserModule
+from app.modules.user.interface import UserChangeModule
 from app.modules.verification.interface import VerificationModule
 
 
@@ -23,7 +23,7 @@ class Output(BaseOutput):
 class ChangePassword(BaseUseCase[Input, Output]):
     def __init__(
         self,
-        user: UserModule,
+        user: UserChangeModule,
         credential: CredentialModule,
         verification: VerificationModule,
         session: SessionModule,

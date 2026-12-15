@@ -1,14 +1,17 @@
 import logging
 from urllib.parse import urlencode, urljoin
 
+from app.config.runtime import application_config, billing_config, mail_config
+
 from ..domain.mail import MailQueue
+from ..domain.policy import DeliveryPolicy, OutboxPolicy
 from ..domain.publisher import MailJobPublisher
 
 
 class QueuedMailPublisher(MailJobPublisher):
-    def __init__(self, base_url: str, queue: MailQueue):
+    def __init__(self, queue: MailQueue):
         self._queue = queue
-        self._base_url = base_url
+        self._base_url = application_config.APP_BASE_URL
 
     def _link(self, path: str, token: str) -> str:
         url = urljoin(self._base_url.rstrip("/") + "/", path)
@@ -54,3 +57,7 @@ class QueuedMailPublisher(MailJobPublisher):
             logging.getLogger(__name__).warning(
                 "Notification wake-up unavailable; durable outbox retained."
             )
+
+
+def provide_outbox_policy() -> DeliveryPolicy:
+    return OutboxPolicy(mail_config.EMAIL_ENABLED, billing_config.STRIPE_ENABLED)

@@ -1,7 +1,7 @@
-from collections.abc import Callable
-
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.infrastructure.database.interface import CurrentSession
 
 from ..domain.entity import Thread
 from ..repository import InquiryRepository
@@ -13,7 +13,7 @@ def _thread(row: Row) -> Thread:
 
 
 class SqlInquiryRepository(InquiryRepository):
-    def __init__(self, session: Callable[[], AsyncSession]):
+    def __init__(self, session: CurrentSession):
         self._session = session
 
     @property

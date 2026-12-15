@@ -1,11 +1,13 @@
-from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from sqlalchemy import or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.infrastructure.database.interface import CurrentSession, OpenSession
 
 from ..domain.entity import CheckoutReservation, CustomerIdentity
 from ..exceptions import ReconciliationRequired
@@ -55,8 +57,8 @@ def _reservation(row: BillingCheckout) -> CheckoutReservation:
 class SqlBillingRepository(BillingRepository):
     def __init__(
         self,
-        session: Callable[[], AsyncSession],
-        db: Callable[[], AbstractAsyncContextManager[AsyncSession]],
+        session: CurrentSession,
+        db: OpenSession,
     ):
         self._db = db
         self._session = session

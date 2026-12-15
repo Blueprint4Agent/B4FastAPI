@@ -17,8 +17,12 @@ from app.config.runtime import (
     redis_config,
     storage_config,
 )
-from app.models.user import AuthIdentity, Credential, User
+from app.injection import container
 from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
+from app.modules.credential.infrastructure.schema import Credential
+from app.modules.identity.infrastructure.schema import AuthIdentity
+from app.modules.notification.domain.mail import MailQueue
+from app.modules.user.infrastructure.schema import User
 from app.usecases.contracts.account import UserResponse, UserRole
 from tests.fixtures.scenario_seed_data import (
     DEFAULT_SEED_PROFILE,
@@ -36,7 +40,7 @@ def isolate_object_storage(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def isolate_lifecycle_notification_publication(monkeypatch):
     """Lifecycle tests must not wake a developer's external worker/database."""
-    monkeypatch.setattr("app.bindings.notifications.mail_queue.wake_lifecycle", AsyncMock())
+    monkeypatch.setattr(container().resolve(MailQueue), "wake_lifecycle", AsyncMock())
 
 
 @pytest.fixture(autouse=True)
@@ -181,10 +185,6 @@ async def _seed_default_users(
             role=seed_profile.primary_user.role,
             is_verified=seed_profile.primary_user.is_verified,
         )
-        primary_user.credential = Credential(password_hash=shared_password_hash)
-        primary_user.auth_identities = [
-            AuthIdentity(provider="email", identifier=seed_profile.primary_user.email)
-        ]
         seed_users.append(primary_user)
 
         start_index = seed_profile.existing_user_start_index
@@ -197,11 +197,13 @@ async def _seed_default_users(
                 role=seed_profile.existing_user_role,
                 is_verified=True,
             )
-            user.credential = Credential(password_hash=shared_password_hash)
-            user.auth_identities = [AuthIdentity(provider="email", identifier=email)]
             seed_users.append(user)
 
         session.add_all(seed_users)
+        await session.flush()
+        for user in seed_users:
+            session.add(Credential(user_id=user.id, password_hash=shared_password_hash))
+            session.add(AuthIdentity(user_id=user.id, provider="email", identifier=user.email))
         await session.commit()
 
 

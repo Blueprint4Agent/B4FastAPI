@@ -1,10 +1,9 @@
 from dataclasses import dataclass, field
 
-from app.bindings.access import access_policy, attempt_budget, credentials, identities, users
-from app.bindings.session import session
-from app.common.providers.database import transactions
-from app.common.transaction import transactional
+from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
+from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
 from app.modules.login_attempt.interface import LoginAttemptModule
@@ -38,9 +37,9 @@ class Login(BaseUseCase[Input, Output]):
         attempts: LoginAttemptModule,
         session: SessionModule,
         *,
-        verification_required: bool,
+        access: AccessSettings,
     ):
-        self._verification_required = verification_required
+        self._verification_required = access.email
         self._user = user
         self._credential = credential
         self._identity = identity
@@ -80,16 +79,14 @@ class Result:
 
 
 @errors("LOGIN_DISABLED", "INVALID_CREDENTIALS", "EMAIL_NOT_VERIFIED", "ACCOUNT_LOCKED")
-async def login(data: Input) -> Result:
-    access = access_policy()
+@inject
+async def login(
+    data: Input,
+    *,
+    operation: Login,
+    transactions: Transactions,
+    access: AccessSettings,
+) -> Result:
     access.require_login()
-    operation = Login(
-        users,
-        credentials,
-        identities,
-        attempt_budget(),
-        session,
-        verification_required=access.email,
-    )
     result = await transactions.execute(operation, data)
     return Result(LoginResponse.model_validate(result, from_attributes=True), result.session_id)

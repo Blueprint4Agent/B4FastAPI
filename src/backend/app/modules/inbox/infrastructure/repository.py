@@ -1,13 +1,14 @@
 import hashlib
-from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config.runtime import mail_config
+from app.infrastructure.database.interface import CurrentSession, OpenSession
 
 from ..domain.message import Message
+from ..domain.welcome import Welcome, WelcomeMessage
 from ..repository import InboxRepository
 from .schema import InboxRow
 
@@ -42,8 +43,8 @@ def _row(user_id: int, message: Message, delivery_key: str | None = None) -> Inb
 class SqlInboxRepository(InboxRepository):
     def __init__(
         self,
-        session: Callable[[], AsyncSession],
-        open_session: Callable[[], AbstractAsyncContextManager[AsyncSession]],
+        session: CurrentSession,
+        open_session: OpenSession,
     ):
         self._session = session
         self._open_session = open_session
@@ -119,3 +120,7 @@ class SqlInboxRepository(InboxRepository):
         else:
             query = query.where(InboxRow.read_at.is_(None)).values(read_at=datetime.now(UTC))
         await self._session().execute(query)
+
+
+def provide_welcome() -> WelcomeMessage:
+    return Welcome(mail_config.EMAIL_BRAND_NAME)

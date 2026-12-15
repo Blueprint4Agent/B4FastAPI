@@ -3,12 +3,13 @@ from collections.abc import Awaitable, Callable
 from time import monotonic
 from typing import TypeVar, cast
 
+from ..domain.ports import DemoCache
 from ..exceptions import DemoFailed
 
 DemoSnapshot = TypeVar("DemoSnapshot")
 
 
-class AdminDemoSnapshots:
+class AdminDemoSnapshots(DemoCache):
     """Only sanitized data is retained; coalesce public traffic per process."""
 
     def __init__(self) -> None:

@@ -10,10 +10,13 @@ from sqlalchemy.exc import IntegrityError
 
 from app.common.providers.database import get_db
 from app.config.runtime import oauth_config, redis_config
-from app.models.user import AuthIdentity, User
+from app.injection import container
+from app.modules.identity.infrastructure.schema import AuthIdentity
 from app.modules.inbox.infrastructure.schema import InboxRow as InboxNotification
 from app.modules.inbox.module import InboxModuleImpl
+from app.modules.notification.domain.mail import MailQueue
 from app.modules.session.infrastructure.repository import RedisSessionRepository
+from app.modules.user.infrastructure.schema import User
 from app.utils.cookies import refresh_cookie_names
 from tests.fixtures.payload_data import build_signup_payload
 
@@ -30,7 +33,7 @@ def oauth(monkeypatch):
         monkeypatch.setattr(oauth_config, f"OAUTH_{provider}_CLIENT_SECRET", "secret")
     http, welcome = Mock(), AsyncMock()
     monkeypatch.setattr("app.modules.oauth.infrastructure.provider.urlopen", http)
-    monkeypatch.setattr("app.bindings.notifications.mail_queue.enqueue_welcome", welcome)
+    monkeypatch.setattr(container().resolve(MailQueue), "enqueue_welcome", welcome)
     return http, welcome
 
 

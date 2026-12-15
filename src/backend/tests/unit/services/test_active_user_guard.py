@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from app.models import api_key  # noqa: F401 - register the existing User.api_keys mapping
 from app.modules.credential.domain.password import NewPassword
 from app.modules.user.domain.entity import User
 from app.modules.user.exceptions import EmailNotVerified, InvalidCredentials, InvalidRegistration

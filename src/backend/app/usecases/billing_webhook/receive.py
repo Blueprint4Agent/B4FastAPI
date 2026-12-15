@@ -2,6 +2,7 @@ from collections.abc import AsyncIterable
 from dataclasses import dataclass, field
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.modules.authorization.interface import AccessSettings
 from app.modules.billing.interface import BillingModule
 from app.modules.inbox.interface import InboxModule
 from app.modules.notification.interface import NotificationModule
@@ -25,18 +26,20 @@ class ReceiveWebhook(BaseUseCase[Input, Output]):
         billing: BillingModule,
         accounts: AccountModule,
         inbox: InboxModule,
-        mail: NotificationModule | None,
+        mail: NotificationModule,
+        access: AccessSettings,
     ):
         self._billing = billing
         self._accounts = accounts
         self._inbox = inbox
         self._mail = mail
+        self._access = access
 
     async def execute(self, data: Input) -> Output:
         event = await self._billing.verify_webhook(data.chunks, data.signature)
         if event is None:
             return Output()
-        user = await self._accounts.find_profile(event.user_id)
+        user = await self._accounts.notification_recipient(event.user_id)
         if user is None:
             return Output()
         plan = await self._billing.refresh_from_webhook(event)
@@ -52,7 +55,7 @@ class ReceiveWebhook(BaseUseCase[Input, Output]):
             action_path="/settings?section=billing",
         ):
             await self._inbox.changed(event.user_id)
-        if self._mail is None:
+        if not self._access.email:
             return Output()
         language = await self._billing.notification_language(event.customer_id)
         if await self._mail.enqueue(

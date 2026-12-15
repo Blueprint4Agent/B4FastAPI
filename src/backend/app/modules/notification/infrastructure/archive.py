@@ -1,15 +1,16 @@
 import json
 from datetime import UTC, datetime
 
+from app.config.runtime import celery_config
 from app.infrastructure.redis.interface import HashWriter
 
 from ..domain.mail import MailFailureArchive
 
 
 class NotificationFailureArchive(MailFailureArchive):
-    def __init__(self, writer: HashWriter, prefix: str):
+    def __init__(self, writer: HashWriter):
         self._writer = writer
-        self._key = f"{prefix}mail:failures"
+        self._key = f"{celery_config.CELERY_KEY_PREFIX}mail:failures"
 
     def save(
         self,

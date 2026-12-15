@@ -1,3 +1,4 @@
+from .domain.policy import EmailCodePolicy
 from .exceptions import (
     DeletionCodeThrottled,
     InvalidDeletionCode,
@@ -11,6 +12,9 @@ from .repository import VerificationRepository
 
 
 class VerificationModuleImpl(VerificationModule):
+    def code_window(self) -> tuple[int, int]:
+        return EmailCodePolicy.TTL_SECONDS, EmailCodePolicy.COOLDOWN_SECONDS
+
     def __init__(self, repository: VerificationRepository):
         self._repository = repository
 

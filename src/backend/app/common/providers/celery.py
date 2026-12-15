@@ -1,3 +1,5 @@
+from functools import cache
+
 from app.config.runtime import celery_config
 from app.core.celery.context import ContextTask
 from app.core.observability.request_context import get_trace_id
@@ -25,3 +27,8 @@ def create_celery_app(settings: CeleryConfig):
 
 celery_app = create_celery_app(celery_config)
 task_publisher: TaskPublisher = CeleryPublisher(celery_app, get_trace_id)
+
+
+@cache
+def provide_task_publisher() -> TaskPublisher:
+    return task_publisher

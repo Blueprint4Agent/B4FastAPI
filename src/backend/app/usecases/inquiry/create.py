@@ -2,6 +2,9 @@ from dataclasses import dataclass
 
 from app.common.transaction import transactional
 from app.common.usecase import BaseInput
+from app.modules.inbox.interface import InboxModule
+from app.modules.inquiry.interface import InquiryModule
+from app.modules.user.interface import UserChangeModule
 
 from .workflow import InquiryWrite, Output
 
@@ -15,6 +18,9 @@ class Input(BaseInput):
 
 
 class CreateInquiry(InquiryWrite[Input]):
+    def __init__(self, inquiries: InquiryModule, users: UserChangeModule, inbox: InboxModule):
+        super().__init__(inquiries, users, inbox)
+
     @transactional
     async def execute(self, data: Input) -> Output:
         owner = await self._users.active_account(data.user_id)

@@ -51,3 +51,7 @@ class DeletionCodeSendFailed(DomainError):
 
 class AccountDeletionFailed(DomainError):
     code = "ACCOUNT_DELETE_FAILED"
+
+
+class DirectoryFailed(DomainError):
+    code = "ADMIN_USERS_FAILED"

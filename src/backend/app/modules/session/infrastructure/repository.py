@@ -1,10 +1,11 @@
 import json
 import secrets
-from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
-from redis.asyncio import Redis
 from redis.exceptions import WatchError
+
+from app.config.runtime import session_config
+from app.infrastructure.redis.interface import RedisSource
 
 from ..domain.entity import Session
 from ..repository import SessionRepository
@@ -23,9 +24,11 @@ def refresh_csrf_key(session_id: str) -> str:
 
 
 class RedisSessionRepository(SessionRepository):
-    def __init__(self, client: Callable[[], Awaitable[Redis]], days: int):
+    def __init__(self, client: RedisSource, days: int | None = None):
         self._get_client = client
-        self._ttl = timedelta(days=days)
+        self._ttl = timedelta(
+            days=session_config.REFRESH_TOKEN_EXPIRE_DAYS if days is None else days
+        )
 
     async def store(self, user_id: int, session_id: str, token: str, remember: bool) -> None:
         redis = await self._get_client()

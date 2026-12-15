@@ -59,3 +59,10 @@ class MailFailureArchive(Protocol):
     ) -> None:
         """Store one terminal failure per task. Raise OSError on storage failure."""
         ...
+
+
+MAIL_TASK_NAME = "b4fastapi.mail.send"
+
+
+class MailOptionsSource(Protocol):
+    def __call__(self) -> MailOptions: ...

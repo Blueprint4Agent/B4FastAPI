@@ -1,8 +1,8 @@
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 
-from .domain.policy import DemoPolicy, StatusPolicy
-from .domain.ports import DemoCache, StatusProbe
+from .domain.policy import DemoPolicy, StatusReport
+from .domain.ports import DemoCache, DemoEnabled, StatusProbe, UserAlias
 from .exceptions import StatusFailed
 from .interface import AdminModule
 
@@ -12,9 +12,9 @@ class AdminModuleImpl(AdminModule):
         self,
         probe: StatusProbe,
         cache: DemoCache,
-        alias: Callable[[int], str],
-        demo_enabled: Callable[[], bool],
-        policy: StatusPolicy,
+        alias: UserAlias,
+        demo_enabled: DemoEnabled,
+        policy: StatusReport,
     ):
         self._probe = probe
         self._cache = cache

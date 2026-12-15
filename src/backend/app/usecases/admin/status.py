@@ -8,7 +8,7 @@ from app.modules.billing.interface import BillingModule
 
 @dataclass(frozen=True, slots=True)
 class Input(BaseInput):
-    pass
+    probe: Callable[[], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,10 +17,7 @@ class Output(BaseOutput):
 
 
 class GetStatus(BaseUseCase[Input, Output]):
-    def __init__(
-        self, admin: AdminModule, billing: BillingModule, probe: Callable[[], Awaitable[None]]
-    ):
-        self._probe = probe
+    def __init__(self, admin: AdminModule, billing: BillingModule):
         self._admin = admin
         self._billing = billing
 
@@ -28,6 +25,6 @@ class GetStatus(BaseUseCase[Input, Output]):
         config = self._billing.config()
         return Output(
             await self._admin.status(
-                enabled=config.enabled, live=config.livemode, billing_probe=self._probe
+                enabled=config.enabled, live=config.livemode, billing_probe=data.probe
             )
         )

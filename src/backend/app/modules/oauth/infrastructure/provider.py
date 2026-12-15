@@ -1,14 +1,16 @@
 import asyncio
 import json
-from collections.abc import Callable
 from urllib.error import URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin
 from urllib.request import Request, urlopen
+
+from app.config.runtime import application_config, oauth_config
 
 from ..domain.entity import ProviderIdentity
 from ..domain.policy import OAuthPolicy
 from ..domain.provider import OAuthProviderClient
 from ..exceptions import IncompleteProfile, ProviderRequestFailed, TokenExchangeFailed
+from ..interface import OAuthSettings
 
 
 def _text(value: object) -> str:
@@ -16,8 +18,8 @@ def _text(value: object) -> str:
 
 
 class HttpOAuthProvider(OAuthProviderClient):
-    def __init__(self, configs: Callable[[], dict[str, dict[str, str]]]):
-        self._configs = configs
+    def __init__(self):
+        self._configs = oauth_config.get_oauth_provider_configs
 
     def authorization_url(self, provider: str, redirect_uri: str, state: str) -> str:
         config = self._configs()[provider]
@@ -97,3 +99,26 @@ class HttpOAuthProvider(OAuthProviderClient):
             return await asyncio.to_thread(send)
         except (URLError, OSError, ValueError) as error:
             raise ProviderRequestFailed() from error
+
+
+class ProviderSettings(OAuthSettings):
+    def provider_names(self) -> list[str]:
+        return list(oauth_config.get_oauth_provider_configs())
+
+    def enabled_providers(self) -> list[str]:
+        return OAuthPolicy.available(
+            oauth_config.OAUTH_ENABLED,
+            self.provider_names(),
+            oauth_config.get_oauth_validation_errors(),
+        )
+
+    def require_provider(self, provider: str) -> None:
+        OAuthPolicy.require_provider(provider, self.enabled_providers())
+
+    def callback_destination(self, *, success: bool) -> str:
+        path = (
+            oauth_config.OAUTH_FRONTEND_SUCCESS_PATH
+            if success
+            else oauth_config.OAUTH_FRONTEND_FAILURE_PATH
+        )
+        return urljoin(application_config.APP_BASE_URL.rstrip("/") + "/", path.lstrip("/"))

@@ -43,7 +43,7 @@ def test_events_stream_requires_authentication(sample_user: UserResponse):
 
 def test_events_stream_returns_sse_contract(sample_user: UserResponse, monkeypatch):
     """Scenario: events stream returns text/event-stream payload when authenticated."""
-    monkeypatch.setattr("app.usecases.events.stream_user_events", finite_stream)
+    monkeypatch.setattr("app.common.providers.application.stream_user_events", finite_stream)
     client = create_events_test_client(sample_user, with_user_auth=True)
 
     # When: stream endpoint is requested with injected current user.

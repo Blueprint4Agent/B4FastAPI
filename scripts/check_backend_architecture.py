@@ -52,19 +52,14 @@ def qualified(node: ast.expr, bindings: dict[str, str]) -> str:
     return ""
 
 
-# The phased migration reuses only the exact legacy row belonging to each adapter.
+# External ports available to each infrastructure adapter.
 ADAPTER_IMPORTS = {
-    "api_key": {"app.models.api_key.APIKey"},
     "profile_photo": {
-        "app.models.profile_photo.PhotoPersistenceError", "app.models.profile_photo.ProfilePhotos",
         "app.core.observability.logging.get_logger",
         "app.infrastructure.object_storage.base.ObjectStorage", "app.infrastructure.object_storage.base.StorageError",
         "app.infrastructure.object_storage.base.StorageErrorCode", "app.core.error.AuthErrorCode",
         "app.core.error.AuthException",
     },
-    "user": {"app.models.user.User"},
-    "credential": {"app.models.user.Credential"},
-    "identity": {"app.models.user.AuthIdentity"},
     "notification": {
         "app.infrastructure.redis.interface.HashWriter",
         "app.infrastructure.mail.interface.MailMessage",
@@ -81,30 +76,9 @@ ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
     "admin", "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog", "billing_account", "billing_subscription", "billing_invoices", "billing_portal", "billing_webhook",
 }
 
-# Public packages assemble operations from shared ports. Leaf use cases stay injectable.
-WORKFLOW_BINDINGS = {
-    "access": "access_policy accounts attempt_budget authorization bootstrap_profile credentials identities keys users users_for_change",
-    "admin": "admin_module", "billing": "billing", "database": "transactions",
-    "notifications": "code_window notifications verification",
-    "inbox": "inbox welcome_message",
-    "inquiry": "inquiries",
-    "oauth": "callback_destination enabled_providers oauth provider_names require_provider",
-    "session": "session tokens cleanup_deleted_tokens", "web": "public_paths",
-    "profile": "profile_photos", "usecase": "errors", "failures": "operation_failure",
-    "events": "APIKeyRealtimeEventType publish_key",
-}
-def binding_module(source: str) -> str:
-    return {
-        "database": "app.common.providers.database",
-        "usecase": "app.common.usecase",
-        "failures": "app.core.error.failures",
-    }.get(source, f"app.bindings.{source}")
-
-
 WORKFLOW_IMPORTS = {
-    f"{binding_module(source)}.{name}"
-    for source, names in WORKFLOW_BINDINGS.items() for name in names.split()
-} | {
+    "app.common.usecase.errors",
+    "app.core.error.failures.operation_failure",
     "app.modules.user.exceptions.OAuthSignupFailed", "app.modules.user.exceptions.InvalidRegistration",
     "app.modules.api_key.exceptions.KeyCreationFailed",
     "app.modules.user.exceptions.AccountDeletionFailed", "app.modules.user.exceptions.DeletionCodeSendFailed",
@@ -113,13 +87,30 @@ WORKFLOW_IMPORTS = {
 
 
 def modular_import_allowed(module: str, target: str) -> bool:
+    if within(target,"app.injection") and target != "app.injection.inject":
+        return False
     if within(target, "stripe"):
         return within(module, "app.modules.billing.infrastructure")
     parts = module.split(".")
     dependency = target.split(".")
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
-    if within(target,"app.services"):
+    if any(within(target, prefix) for prefix in ("app.services", "app.models", "app.bindings")):
         return False
+    if within(module,"app.usecases") and not within(module,"app.usecases.contracts"):
+        if target in {"app.injection.inject", "app.common.transaction.Transactions"}:
+            return (len(parts)==3 and parts[2] not in SESSION_WORKFLOWS) or (
+                len(parts)==4 and parts[2] in SESSION_WORKFLOWS
+            )
+        if target in {"app.modules.authorization.interface.AccessSettings", "app.modules.oauth.interface.OAuthSettings"}:
+            return True
+        if target in {
+            "app.usecases.events": {"app.common.application.EventStream"},
+            "app.usecases.developer_access": {"app.common.application.KeyPublisher"},
+            "app.usecases.my_account": {"app.common.application.TokenCleanup"},
+            "app.usecases.startup": {"app.common.application.ApplicationInfo"},
+            "app.usecases.oauth.complete_login": {"app.modules.user.exceptions.OAuthSignupFailed"},
+        }.get(module, ()):
+            return True
     if module == "app.modules.admin.infrastructure.status" and target in {
         "app.common.providers.database.get_engine", "app.common.providers.mail.mail_transport",
         "app.common.providers.redis.cache_connection", "app.common.providers.storage.storage_connection",
@@ -130,20 +121,26 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return True
     if module == "app.bootstrap.lifespan" and any(
         within(target, path) for path in (
-            "app.bindings.billing", "app.modules.billing", "app.services.billing",
+            "app.modules.billing", "app.services.billing",
             "app.config.runtime.billing_config",
         )
     ):
         return False
     if module == "app.modules.billing.infrastructure.provider" and target == "app.core.observability.logging.get_logger":
         return True
+    if module == "app.usecases.user_directory" and target == "app.modules.user.exceptions.DirectoryFailed":
+        return True
     if module == "app.usecases.admin" and target in {
         "app.usecases.integration_health.check_billing_connection",
         "app.modules.admin.exceptions.StatusFailed", "app.modules.admin.exceptions.DemoFailed",
     }:
         return True
+    if module == "app.usecases.developer_access" and target in {
+        "app.core.realtime.APIKeyRealtimeEventType"
+    }:
+        return True
     if module == "app.usecases.integration_health":
-        return within(target, module) or target == "app.bindings.billing.billing"
+        return within(target, module)
     if module == "app.core.celery.billing":
         return standard or target in {
             "app.common.providers.database.dispose_db", "app.core.celery.app.celery_app",
@@ -161,7 +158,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         if standard or within(target, "fastapi"):
             return True
         return target in {
-            "app.bindings.web.client_ip", "app.core.observability.logging.get_logger",
+            "app.routers.account_http.client_ip", "app.core.observability.logging.get_logger",
             "app.core.observability.service.observe_service", "app.routers.error_contracts.AccountRoute",
             "app.routers.error_contracts.errors_from", "app.routers.account_http.preferred_language",
             "app.routers.account_http.REFRESH_COOKIE_HEADERS", "app.routers.account_http.email_language", "app.utils.cookies.get_refresh_cookie_value",
@@ -171,7 +168,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         } or within(target, "app.routers.list_query")
     if module == "app.usecases.events":
         return standard or target in {
-            "app.bindings.events.stream_user_events", "app.usecases.contracts.account.UserResponse",
+            "app.usecases.contracts.account.UserResponse",
         }
     if module=="app.usecases.contracts.principal":
         return standard or target in {"app.common.usecase.BaseOutput", "app.modules.user.interface.UserInfo"}
@@ -182,7 +179,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         }
     if within(module, "app.usecases"):
         if module == "app.usecases.notifications":
-            return standard or within(target, module) or target == "app.bindings.notifications.notifications"
+            return standard or within(target, module)
         if len(parts) == 3 and parts[2] in SESSION_WORKFLOWS:
             return within(target, module)
         if len(parts) == 4 and parts[2] in SESSION_WORKFLOWS:
@@ -249,12 +246,20 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return True
     if layer == "exceptions":
         return target == "app.common.exceptions.DomainError"
-    if module in {"app.modules.notification.infrastructure.schema", "app.modules.inbox.infrastructure.schema", "app.modules.inquiry.infrastructure.schema", "app.modules.billing.infrastructure.schema"} and target == "app.infrastructure.database.base.Base":
+    if parts[3:] == ["infrastructure", "schema"] and target == "app.infrastructure.database.base.Base":
         return True
-    if module == "app.modules.user.infrastructure.accounts" and target in {
-        "app.models.user.Users",
-        "app.core.error.AuthException",
-    }:
+    if layer == "infrastructure" and (
+        within(target,"app.config.runtime") or target in {
+            "app.infrastructure.database.interface.CurrentSession",
+            "app.infrastructure.database.interface.OpenSession",
+        } or target in {
+            "profile_photo":{"app.infrastructure.object_storage.base.ActiveStorage"},
+            "inbox":{"app.core.realtime.domain_events.inbox.InboxRealtimeEventType",
+                     "app.core.realtime.publisher.publish_user_notification"},
+            "session":{"app.common.application.TokenCleanup","app.core.observability.logging.get_logger"},
+        }.get(owner, ()) or (target=="app.infrastructure.redis.interface.RedisSource"
+            and owner in {"session","login_attempt","verification","oauth"})
+    ):
         return True
     if layer == "infrastructure" and dependency[0] != "app":
         return True
@@ -267,30 +272,8 @@ def modular_import_allowed(module: str, target: str) -> bool:
         "interface": set(),
         "repository": {"domain", "exceptions"},
         "domain": {"domain", "exceptions"},
-        "infrastructure": {"repository", "domain", "exceptions", "infrastructure"},
+        "infrastructure": {"interface", "repository", "domain", "exceptions", "infrastructure"},
     }.get(layer, set())
-
-
-# A top-level action may compose its own ports. The injected use case class
-# in the same file must not read them as globals.
-ACTION_PORTS = {
-    "sign_in.login": {"access", "database", "session"},
-    "oauth.start_login": {"oauth"},
-    "oauth.complete_login": {"inbox", "oauth", "access", "database", "notifications", "session"},
-    "oauth.list_providers": {"oauth"},
-    "session.refresh_token": {"access", "database", "session"},
-    "session.logout": {"session"},
-    "session.bootstrap_csrf": {"access", "session"},
-}
-
-
-def action_port_allowed(module: str, target: str) -> bool:
-    action = module.removeprefix("app.usecases.")
-    if target == "app.modules.user.exceptions.OAuthSignupFailed":
-        return action == "oauth.complete_login"
-    return target in WORKFLOW_IMPORTS and any(
-        within(target, binding_module(source)) for source in ACTION_PORTS.get(action, ())
-    )
 
 
 def main() -> int:
@@ -304,17 +287,20 @@ def main() -> int:
         refs = list(imports(tree, module, path.name == "__init__.py"))
         files[path] = (module, tree, refs)
 
-    # Models currently contain both Pydantic schemas and persistence code. Permit
-    # only classes whose inheritance resolves to Pydantic/Enum (including subclasses).
+    # Only public response contracts may expose Pydantic schemas to routers.
     schemas = set(SCHEMA_BASES)
     classes = {}
+    exports = {}
     for module, tree, refs in files.values():
-        if not (within(module, "app.models") or within(module, "app.usecases.contracts") or module == "app.common.pagination"):
+        if not (within(module, "app.usecases.contracts") or module == "app.common.pagination"):
             continue
         bindings = {
             local: target if not direct or local != target.split(".")[0] else local
             for _, target, local, direct in refs
         }
+        for node, target, local, direct in refs:
+            if not direct and within(target, "app.usecases.contracts") and node in tree.body:
+                exports[f"{module}.{local}"] = target
         for node in tree.body:
             if isinstance(node, ast.ClassDef):
                 bindings[node.name] = f"{module}.{node.name}"
@@ -330,12 +316,15 @@ def main() -> int:
             if any(base in schemas for base in bases)
             and all(base in schemas or base == "typing.Generic" for base in bases)
         }
+        discovered.update(name for name, target in exports.items() if target in schemas and name not in classes)
         if discovered <= schemas:
             break
         schemas |= discovered
 
     errors = []
     for path, (module, tree, refs) in files.items():
+        if within(module,"app.modules") and len(module.split("."))==3 and tree.body:
+            errors.append(f"{path.relative_to(ROOT)}: module package entry points must stay empty")
         router = within(module, "app.routers")
         lower = any(
             within(module, f"app.{layer}")
@@ -376,7 +365,7 @@ def main() -> int:
             ):
                 reason = "common contracts must stay independent of wiring and adapters"
             if within(module, "app.common.providers") and within(target, "app.modules"):
-                reason = "assemble domain modules in bindings"
+                reason = "domain packages own their concrete adapters"
             if within(module, "app.infrastructure") and target.startswith("app.") and not (
                 within(target, "app.infrastructure") or any(
                     within(target, prefix) for prefix in (
@@ -385,19 +374,16 @@ def main() -> int:
                 )
             ):
                 reason = "shared infrastructure must be independent of domains and application wiring"
-            if restricted and (within(target, "app.config") or (
+            adapter = within(module, "app.modules") and ".infrastructure." in module
+            settings = {
+                "app.routers.account_http": {"app.config.runtime.trust_proxy_headers"},
+                "app.utils.cookies": {"app.config.runtime.cookie_path", "app.config.runtime.cookie_lifetime"},
+            }
+            if restricted and not adapter and target not in settings.get(module, ()) and (within(target, "app.config") or (
                 ".infrastructure." in target and "config" in target.split(".") and ".infrastructure." not in module
             )):
                 reason = "inject policies or adapters instead of importing configuration"
-            if action_port_allowed(module, target):
-                for cls in (item for item in tree.body if isinstance(item, ast.ClassDef)):
-                    for method in cls.body:
-                        if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                            if any(arg.arg == local for arg in method.args.args):
-                                continue
-                            if any(isinstance(ref, ast.Name) and ref.id == local for ref in ast.walk(method)):
-                                reason = "inject module contracts into use case classes"
-            elif not modular_import_allowed(module, target):
+            if not modular_import_allowed(module, target):
                 reason = "use public module contracts and keep adapters isolated"
 
             if lower and any(
@@ -410,7 +396,7 @@ def main() -> int:
                 reason = "routers must delegate database work to services"
             if (
                 router
-                and within(target, "app.models")
+                and within(target, "app.usecases.contracts")
                 and (direct or target not in schemas)
             ):
                 reason = "routers may import model schemas/enums only, not ORM/repositories/modules"

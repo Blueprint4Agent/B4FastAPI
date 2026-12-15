@@ -1,1 +1,0 @@
-"""SQLAlchemy and Pydantic models."""

@@ -1,13 +1,13 @@
 from typing import Never
 
-from .domain.policy import LoginAttemptPolicy
+from .domain.policy import AttemptLimit
 from .exceptions import Locked, Rejected
 from .interface import LoginAttemptModule
 from .repository import LoginAttemptRepository
 
 
 class LoginAttemptModuleImpl(LoginAttemptModule):
-    def __init__(self, repository: LoginAttemptRepository, policy: LoginAttemptPolicy):
+    def __init__(self, repository: LoginAttemptRepository, policy: AttemptLimit):
         self._repository = repository
         self._policy = policy
 

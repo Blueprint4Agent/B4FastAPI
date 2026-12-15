@@ -6,13 +6,16 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from app.bindings.billing import payments
 from app.common.exceptions import DomainError
 from app.common.providers.database import transactions
 from app.config.runtime import application_config, billing_config, mail_config, oauth_config
+from app.injection import container
 from app.main import create_app
+from app.modules.billing.domain.provider import PaymentProvider
 from app.modules.billing.exceptions import BillingDisabled
 from app.usecases import account_recovery, billing_subscription, oauth, registration, session
+
+payments = container().resolve(PaymentProvider)
 
 
 @pytest.mark.parametrize("billing", [False, True])

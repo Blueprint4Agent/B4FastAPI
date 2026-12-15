@@ -8,14 +8,20 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select, update
 
-from app.bindings.notifications import mail_delivery, mail_queue, outbox
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config, session_config
+from app.injection import container
 from app.manage_notifications import retry_notification
+from app.modules.notification.domain.mail import MailDelivery, MailQueue
 from app.modules.notification.domain.outbox import Notice
 from app.modules.notification.infrastructure.repository import notification_id, outbox_cipher
 from app.modules.notification.infrastructure.schema import NotificationRow as Notification
+from app.modules.notification.repository import NotificationRepository
 from app.usecases import notifications
+
+mail_delivery = container().resolve(MailDelivery)
+mail_queue = container().resolve(MailQueue)
+outbox = container().resolve(NotificationRepository)
 
 pytestmark = pytest.mark.primary_data
 
@@ -160,7 +166,7 @@ def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
     integration_client, monkeypatch, fail_commit
 ):
     """Scenario: deletion and encrypted recipient commit together; broker outage cannot undo deletion."""
-    from app.models.user import User
+    from app.modules.user.infrastructure.schema import User
     from tests.integration.api.v1.billing.test_billing_integration import login
 
     # Given: a real account with a validated deletion proof, no outbound broker.

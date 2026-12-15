@@ -11,14 +11,14 @@ from app.config.runtime import database_config
 from app.infrastructure.database.base import Base
 
 # Ensure models are imported so Base.metadata includes every mapped table.
-from app.models import (
-    api_key,  # noqa: F401
-    user,  # noqa: F401
-)
+from app.modules.api_key.infrastructure.schema import APIKey  # noqa: F401
 from app.modules.billing.infrastructure.schema import BillingCheckout, BillingCustomer  # noqa: F401
+from app.modules.credential.infrastructure.schema import Credential  # noqa: F401
+from app.modules.identity.infrastructure.schema import AuthIdentity  # noqa: F401
 from app.modules.inbox.infrastructure.schema import InboxRow  # noqa: F401
 from app.modules.inquiry.infrastructure.schema import InquiryMessageRow, InquiryRow  # noqa: F401
 from app.modules.notification.infrastructure.schema import NotificationRow  # noqa: F401
+from app.modules.user.infrastructure.schema import RoleChangeAudit, User  # noqa: F401
 
 config = context.config
 

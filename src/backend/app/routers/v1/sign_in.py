@@ -1,8 +1,7 @@
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 
-from app.bindings.web import client_ip
-from app.routers.account_http import REFRESH_COOKIE_HEADERS
+from app.routers.account_http import REFRESH_COOKIE_HEADERS, client_ip
 from app.routers.error_contracts import AccountRoute, errors_from
 from app.usecases import sign_in
 from app.usecases.contracts.sign_in import LoginForm, LoginResponse

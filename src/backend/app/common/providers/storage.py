@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from app.config.runtime import storage_config
 from app.core.observability.logging import get_logger
 from app.core.observability.startup_display import shutdown_step, startup_step
-from app.infrastructure.object_storage.base import ObjectStorage, StorageError
+from app.infrastructure.object_storage.base import ActiveStorage, ObjectStorage, StorageError
 from app.infrastructure.object_storage.client import create_object_storage
 from app.infrastructure.object_storage.config import StorageConfig
 
@@ -84,3 +84,10 @@ async def object_storage_lifespan(app: FastAPI, settings: StorageConfig) -> Asyn
             finally:
                 if getattr(app.state, "object_storage", None) is storage:
                     del app.state.object_storage
+
+
+def provide_active_storage() -> ActiveStorage:
+    storage = request_storage.get()
+    if storage is None:
+        raise RuntimeError("Object storage is unavailable outside the application lifespan")
+    return ActiveStorage(storage, storage_identity())

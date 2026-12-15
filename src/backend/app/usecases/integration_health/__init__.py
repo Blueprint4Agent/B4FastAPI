@@ -1,7 +1,8 @@
-from app.bindings.billing import billing
+from app.injection import inject
 
 from .check_billing_connection import CheckBillingConnection, Input
 
 
-async def check_billing_connection() -> None:
-    await CheckBillingConnection(billing).execute(Input())
+@inject
+async def check_billing_connection(*, operation: CheckBillingConnection) -> None:
+    await operation.execute(Input())

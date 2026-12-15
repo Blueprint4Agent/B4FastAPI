@@ -1,16 +1,18 @@
 import secrets
-from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
-from redis.asyncio import Redis
+from app.config.runtime import oauth_config
+from app.infrastructure.redis.interface import RedisSource
 
 from ..repository import OAuthStateRepository
 
 
 class RedisOAuthStateRepository(OAuthStateRepository):
-    def __init__(self, client: Callable[[], Awaitable[Redis]], minutes: int):
+    def __init__(self, client: RedisSource, minutes: int | None = None):
         self._client = client
-        self._ttl = timedelta(minutes=minutes)
+        self._ttl = timedelta(
+            minutes=oauth_config.OAUTH_STATE_EXPIRE_MINUTES if minutes is None else minutes
+        )
 
     async def issue(self, provider: str) -> str:
         state = secrets.token_urlsafe(32)

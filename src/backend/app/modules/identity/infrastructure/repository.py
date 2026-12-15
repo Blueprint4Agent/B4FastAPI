@@ -1,23 +1,35 @@
-from collections.abc import Callable
 from datetime import UTC, datetime
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import AuthIdentity as Row
+from app.infrastructure.database.interface import CurrentSession
 
 from ..exceptions import IdentityConflict
 from ..repository import IdentityRepository
+from .schema import AuthIdentity as Row
 
 
 class SqlIdentityRepository(IdentityRepository):
-    def __init__(self, session: Callable[[], AsyncSession]):
+    def __init__(self, session: CurrentSession):
         self._session = session
 
     @property
     def _db(self) -> AsyncSession:
         return self._session()
+
+    async def login_rows(self, user_ids: tuple[int, ...]) -> list[dict]:
+        if not user_ids:
+            return []
+        rows = await self._db.execute(
+            select(Row.user_id, Row.provider, Row.last_login_at).where(Row.user_id.in_(user_ids))
+        )
+        return [dict(row) for row in rows.mappings()]
+
+    async def register_bootstrap(self, user_id: int, email: str) -> None:
+        self._db.add(Row(user_id=user_id, provider="bootstrap", identifier=email))
+        await self._db.flush()
 
     async def demo_logins(self) -> list[dict]:
         rows = await self._db.execute(select(Row.user_id, Row.provider, Row.last_login_at))

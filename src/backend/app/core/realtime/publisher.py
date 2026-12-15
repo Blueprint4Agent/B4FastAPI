@@ -5,6 +5,7 @@ from typing import Any
 
 from app.common.providers.redis import event_bus
 from app.core.observability.logging import get_logger
+from app.core.realtime import APIKeyRealtimeEventType
 from app.core.realtime.events import build_realtime_event, user_channel
 
 logger = get_logger("app.core.realtime.publisher")
@@ -29,3 +30,7 @@ async def publish_user_notification(
             event_type,
             type(error).__name__,
         )
+
+
+async def publish_key(user_id: int, event: APIKeyRealtimeEventType, key: Mapping[str, Any]) -> None:
+    await publish_user_notification(user_id=user_id, event_type=event, payload={"api_key": key})

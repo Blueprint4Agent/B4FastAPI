@@ -1,5 +1,7 @@
 """Bind environment inputs once at process entry. Consumers use narrow adapters and policies."""
 
+from datetime import timedelta
+
 from dotenv import load_dotenv
 
 from app.config.application import ApplicationConfig
@@ -34,3 +36,15 @@ realtime_config = RealtimeConfig()
 if not application_config.LOGIN_ENABLED:
     mail_config.EMAIL_ENABLED = False
     oauth_config.OAUTH_ENABLED = False
+
+
+def trust_proxy_headers() -> bool:
+    return application_config.TRUST_PROXY_HEADERS
+
+
+def cookie_path() -> str:
+    return application_config.APP_BASE_PATH + "/"
+
+
+def cookie_lifetime() -> int:
+    return int(timedelta(days=session_config.REFRESH_TOKEN_EXPIRE_DAYS).total_seconds())

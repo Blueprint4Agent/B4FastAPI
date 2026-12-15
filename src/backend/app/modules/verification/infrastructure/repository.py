@@ -2,10 +2,11 @@ import hashlib
 import hmac
 import json
 import secrets
-from collections.abc import Awaitable, Callable
 
-from redis.asyncio import Redis
 from redis.exceptions import WatchError
+
+from app.config.runtime import session_config, verification_config
+from app.infrastructure.redis.interface import RedisSource
 
 from ..domain.policy import CodePurpose, EmailCodePolicy
 from ..repository import VerificationRepository
@@ -15,13 +16,17 @@ from .one_time_token import OneTimeTokens
 class RedisVerificationRepository(VerificationRepository):
     def __init__(
         self,
-        client: Callable[[], Awaitable[Redis]],
-        minutes: int,
-        reset_minutes: int,
+        client: RedisSource,
+        minutes: int | None = None,
+        reset_minutes: int | None = None,
         *,
-        secret: str,
+        secret: str | None = None,
     ):
-        self._secret = secret.encode()
+        if minutes is None:
+            minutes = verification_config.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES
+        if reset_minutes is None:
+            reset_minutes = verification_config.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
+        self._secret = (session_config.SECRET_KEY if secret is None else secret).encode()
         self._get_client = client
         self._email = OneTimeTokens(client, "email_verify", minutes)
         self._reset = OneTimeTokens(client, "password_reset", reset_minutes)

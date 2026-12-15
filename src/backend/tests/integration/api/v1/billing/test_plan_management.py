@@ -11,7 +11,10 @@ import pytest
 
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config
+from app.injection import container
 from app.modules.billing.infrastructure.schema import BillingCustomer
+from app.modules.billing.interface import BillingModule
+from app.modules.notification.domain.mail import MailQueue
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
 from tests.integration.api.v1.billing.test_subscription_integration import (
@@ -603,7 +606,7 @@ def test_billing_mail_deduplicates_and_ignores_obsolete_plan_event(
     integration_client.get("/api/v1/billing/subscription", headers=headers)
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
-    monkeypatch.setattr("app.bindings.notifications.mail_queue.wake_lifecycle", AsyncMock())
+    monkeypatch.setattr(container().resolve(MailQueue), "wake_lifecycle", AsyncMock())
     event = {
         "id": "evt_start",
         "type": "invoice.paid",
@@ -913,7 +916,7 @@ def test_webhook_body_limit_and_configuration(integration_client, managed, monke
 def test_webhook_ignores_unknown_and_inactive_owners(integration_client, managed, monkeypatch):
     from sqlalchemy import select, update
 
-    from app.models.user import User
+    from app.modules.user.infrastructure.schema import User
 
     provider, _ = managed
     ready(integration_client)
@@ -953,8 +956,8 @@ def test_reconciliation_selects_only_stale_mapped_customers_in_order(
     """Scenario: the scheduled batch repairs the oldest test-mode snapshots first."""
     from datetime import timedelta
 
-    from app.bindings.billing import billing
-    from app.models.user import User
+    billing = container().resolve(BillingModule)
+    from app.modules.user.infrastructure.schema import User
     from app.usecases.billing_subscription import reconcile_subscriptions
 
     sync = AsyncMock()

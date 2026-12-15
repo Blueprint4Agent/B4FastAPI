@@ -1,12 +1,15 @@
 """Bind process settings and instrumentation without opening connections on import."""
 
 from contextlib import AbstractAsyncContextManager
+from functools import cache
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.common.transaction import Transactions
 from app.config.runtime import database_config
 from app.core.observability.tracing import instrument_sqlalchemy_engine
 from app.infrastructure.database.config import DatabaseConfig
+from app.infrastructure.database.interface import CurrentSession, OpenSession
 from app.infrastructure.database.session import Database
 from app.infrastructure.transaction import TransactionExecutor
 
@@ -46,3 +49,18 @@ async def dispose_db() -> None:
 
 
 transactions = TransactionExecutor(get_db)
+
+
+@cache
+def provide_transactions() -> Transactions:
+    return transactions
+
+
+@cache
+def provide_current_session() -> CurrentSession:
+    return transactions.current_session
+
+
+@cache
+def provide_open_session() -> OpenSession:
+    return get_db

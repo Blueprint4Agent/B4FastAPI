@@ -8,11 +8,14 @@ from urllib.parse import parse_qs, urlsplit
 
 import stripe
 
-from app.bindings.billing import billing_repository
 from app.config.runtime import billing_config
+from app.injection import container
+from app.modules.billing.repository import BillingRepository
 from app.usecases import billing_account
 from app.usecases.contracts.billing_account import BillingSetupForm
 from tests.fixtures.billing_data import SETUP_REQUEST
+
+billing_repository = container().resolve(BillingRepository)
 
 
 def test_actual_sdk_setup_status_and_customer_method_protocol(monkeypatch):

@@ -4,7 +4,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.config.runtime import mail_config, redis_config
-from app.models.user import Users
+from app.injection import container
+from app.modules.notification.domain.mail import MailQueue
+from tests.fixtures.credentials import stored_digest
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -58,7 +60,7 @@ def test_password_change_requires_own_single_use_email_code(integration_client, 
     other, _ = login(client, "other@example.com")
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     sender = AsyncMock()
-    monkeypatch.setattr("app.bindings.notifications.mail_queue.enqueue_password_change", sender)
+    monkeypatch.setattr(container().resolve(MailQueue), "enqueue_password_change", sender)
     # Given: issuance only uses the authenticated account's registered address.
     assert client.post("/api/v1/auth/me/password/code", headers=headers).status_code == 200
     assert sender.call_args.kwargs["to_email"] == "profile@example.com"
@@ -68,9 +70,7 @@ def test_password_change_requires_own_single_use_email_code(integration_client, 
     # When: another user or a deletion challenge tries to authorize the change.
     assert client.post("/api/v1/auth/me/password", headers=other, json=body).status_code == 400
     deletion_sender = AsyncMock()
-    monkeypatch.setattr(
-        "app.bindings.notifications.mail_queue.enqueue_account_deletion", deletion_sender
-    )
+    monkeypatch.setattr(container().resolve(MailQueue), "enqueue_account_deletion", deletion_sender)
     assert client.post("/api/v1/auth/me/deletion-code", headers=headers).status_code == 200
     deletion = deletion_sender.call_args.kwargs["code"]
     assert (
@@ -148,7 +148,8 @@ def test_password_code_transport_rejects_anonymous_api_keys_and_mail_failure(
     # Given: email is enabled but publication fails.
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     monkeypatch.setattr(
-        "app.bindings.notifications.mail_queue.enqueue_password_change",
+        container().resolve(MailQueue),
+        "enqueue_password_change",
         AsyncMock(side_effect=OSError("down")),
     )
     # When/Then: anonymous and key-only requests are unauthorized.
@@ -161,4 +162,4 @@ def test_password_code_transport_rejects_anonymous_api_keys_and_mail_failure(
         == 401
     )
     assert client.post("/api/v1/auth/me/password/code", headers=headers).status_code == 503
-    assert asyncio.run(Users.get_auth_user_by_id(user_id)).password_hash
+    assert asyncio.run(stored_digest(user_id))

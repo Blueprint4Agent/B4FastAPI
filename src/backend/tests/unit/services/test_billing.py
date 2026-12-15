@@ -6,12 +6,17 @@ from unittest.mock import AsyncMock
 import pytest
 import stripe
 
-from app.bindings.billing import billing, billing_repository
 from app.config.runtime import billing_config
+from app.injection import container
 from app.modules.billing.exceptions import BillingError
+from app.modules.billing.interface import BillingModule
+from app.modules.billing.repository import BillingRepository
 from app.usecases import billing_account
 from app.usecases.contracts.billing_account import BillingSetupForm
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
+
+billing = container().resolve(BillingModule)
+billing_repository = container().resolve(BillingRepository)
 
 
 @pytest.fixture

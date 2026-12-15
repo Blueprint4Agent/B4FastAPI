@@ -1,15 +1,18 @@
-from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
-from redis.asyncio import Redis
+from app.config.runtime import attempts_config
+from app.infrastructure.redis.interface import RedisSource
 
+from ..domain.policy import AttemptLimit, LoginAttemptPolicy
 from ..repository import LoginAttemptRepository
 
 
 class RedisLoginAttemptRepository(LoginAttemptRepository):
-    def __init__(self, client: Callable[[], Awaitable[Redis]], minutes: int):
+    def __init__(self, client: RedisSource, minutes: int | None = None):
         self._get_client = client
-        self._expiry = timedelta(minutes=minutes)
+        self._expiry = timedelta(
+            minutes=attempts_config.LOGIN_LOCKED_MINUTES if minutes is None else minutes
+        )
 
     async def count(self, ip: str) -> int:
         redis = await self._get_client()
@@ -30,3 +33,7 @@ class RedisLoginAttemptRepository(LoginAttemptRepository):
     async def clear(self, ip: str) -> None:
         redis = await self._get_client()
         await redis.delete(f"login_fail:{ip}")
+
+
+def provide_attempt_policy() -> AttemptLimit:
+    return LoginAttemptPolicy(limit=attempts_config.LOGIN_FAILED_LIMIT)

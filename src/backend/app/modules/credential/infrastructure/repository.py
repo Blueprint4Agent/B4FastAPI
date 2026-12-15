@@ -1,16 +1,15 @@
-from collections.abc import Callable
-
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.user import Credential as Row
+from app.infrastructure.database.interface import CurrentSession
 
 from ..domain.entity import Credential
 from ..repository import CredentialRepository
+from .schema import Credential as Row
 
 
 class SqlCredentialRepository(CredentialRepository):
-    def __init__(self, session: Callable[[], AsyncSession]):
+    def __init__(self, session: CurrentSession):
         self._session = session
 
     @property
@@ -31,6 +30,9 @@ class SqlCredentialRepository(CredentialRepository):
             .values(password_hash=digest)
         )
         return result.rowcount == 1
+
+    async def has_record(self, user_id: int) -> bool:
+        return await self._db.scalar(select(Row.user_id).where(Row.user_id == user_id)) is not None
 
     async def has_password(self, user_id: int) -> bool:
         query = select(Row.user_id).where(Row.user_id == user_id, Row.password_hash != "")

@@ -3,7 +3,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.injection import container
 from app.modules.authorization.exceptions import InsufficientRole
+from app.modules.authorization.interface import AccessSettings
 from app.modules.authorization.module import AuthorizationModuleImpl
 from app.modules.identity.module import IdentityModuleImpl
 from app.modules.identity.repository import IdentityRepository
@@ -11,13 +13,12 @@ from app.usecases.request_access.authorize_account import AuthorizeAccount, Inpu
 
 
 def test_only_production_requires_bootstrap_check(monkeypatch):
-    from app.bindings.access import access_policy
     from app.config.runtime import application_config
 
     monkeypatch.setattr(application_config, "APP_MODE", "development")
-    assert not access_policy().requires_bootstrap_check
+    assert not container().resolve(AccessSettings).requires_bootstrap_check
     monkeypatch.setattr(application_config, "APP_MODE", "production")
-    assert access_policy().requires_bootstrap_check
+    assert container().resolve(AccessSettings).requires_bootstrap_check
 
 
 @pytest.mark.parametrize("is_bootstrap", [False, True])

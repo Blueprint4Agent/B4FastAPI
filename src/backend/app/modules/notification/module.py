@@ -2,7 +2,7 @@ import logging
 
 from .domain.mail import MailDelivery
 from .domain.outbox import DeliveryClaim, Notice
-from .domain.policy import OutboxPolicy
+from .domain.policy import DeliveryPolicy
 from .domain.publisher import MailJobPublisher
 from .interface import NotificationModule
 from .repository import NotificationRepository
@@ -14,7 +14,7 @@ class NotificationModuleImpl(NotificationModule):
         publisher: MailJobPublisher,
         repository: NotificationRepository,
         delivery: MailDelivery,
-        policy: OutboxPolicy,
+        policy: DeliveryPolicy,
     ):
         self._delivery = delivery
         self._policy = policy

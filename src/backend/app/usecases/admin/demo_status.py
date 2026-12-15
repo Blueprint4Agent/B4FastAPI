@@ -7,7 +7,7 @@ from app.modules.admin.interface import AdminModule
 
 @dataclass(frozen=True, slots=True)
 class Input(BaseInput):
-    pass
+    load: Callable[[], Awaitable[dict]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,9 +16,8 @@ class Output(BaseOutput):
 
 
 class GetDemoStatus(BaseUseCase[Input, Output]):
-    def __init__(self, admin: AdminModule, load: Callable[[], Awaitable[dict]]):
+    def __init__(self, admin: AdminModule):
         self._admin = admin
-        self._load = load
 
     async def execute(self, data: Input) -> Output:
-        return Output(await self._admin.demo_status(self._load))
+        return Output(await self._admin.demo_status(data.load))

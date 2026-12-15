@@ -1,22 +1,25 @@
-from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from app.config.runtime import verification_config
 from app.core.observability.logging import get_logger, mask_email
 from app.infrastructure.celery.interface import TaskPublisher
 
-from ..domain.mail import MailKind, MailOptions, MailQueue
+from ..domain.mail import MAIL_TASK_NAME, MailKind, MailOptionsSource, MailQueue
 
 logger = get_logger(__name__)
-MAIL_TASK_NAME = "b4fastapi.mail.send"
 
 
 @dataclass
 class NotificationQueue(MailQueue):
-    options: Callable[[], MailOptions]
+    options: MailOptionsSource
     publisher: TaskPublisher
-    verification_minutes: int
-    reset_minutes: int
+    verification_minutes: int = field(
+        default_factory=lambda: verification_config.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES
+    )
+    reset_minutes: int = field(
+        default_factory=lambda: verification_config.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES
+    )
 
     async def wake_lifecycle(self) -> None:
         """Wake the durable outbox without placing recipient data in the broker."""

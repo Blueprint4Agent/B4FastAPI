@@ -3,6 +3,7 @@ from datetime import datetime
 
 from app.common.transaction import transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
 from app.modules.inbox.interface import InboxModule
@@ -39,9 +40,9 @@ class RegisterUser(BaseUseCase[Input, Output]):
         verification: VerificationModule,
         notification: NotificationModule,
         *,
-        verification_required: bool,
+        access: AccessSettings,
     ):
-        self._verification_required = verification_required
+        self._verification_required = access.email
         self._user = user
         self._credential = credential
         self._identity = identity

@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 import app.common.providers.database as database
 from app.config.runtime import mail_config
-from app.models.user import User
+from app.modules.user.infrastructure.schema import User
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.payload_data import (
     VALID_PASSWORD,
@@ -431,8 +431,9 @@ def test_delete_account_revokes_credentials_and_allows_fresh_signup(
     async def owned_counts():
         from sqlalchemy import func
 
-        from app.models.api_key import APIKey
-        from app.models.user import AuthIdentity, Credential
+        from app.modules.api_key.infrastructure.schema import APIKey
+        from app.modules.credential.infrastructure.schema import Credential
+        from app.modules.identity.infrastructure.schema import AuthIdentity
 
         async with database.get_db() as db:
             return [

@@ -11,14 +11,22 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
-from app.bindings.notifications import mail_delivery, mail_queue, outbox
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config
+from app.injection import container
 from app.modules.billing.exceptions import WebhookInvalid
+from app.modules.billing.interface import BillingModule
+from app.modules.notification.domain.mail import MailDelivery, MailQueue
 from app.modules.notification.domain.outbox import Notice
 from app.modules.notification.infrastructure.repository import notification_id
 from app.modules.notification.infrastructure.schema import NotificationRow as Notification
+from app.modules.notification.repository import NotificationRepository
+from app.modules.user.interface import AccountModule
 from app.usecases import billing_webhook, notifications
+
+mail_delivery = container().resolve(MailDelivery)
+mail_queue = container().resolve(MailQueue)
+outbox = container().resolve(NotificationRepository)
 
 
 def test_outbox_deduplicates_encrypts_and_erases_after_delivery(integration_client, monkeypatch):
@@ -86,7 +94,8 @@ def test_signed_webhook_rejects_tampering_and_ignores_failure_renewal(monkeypatc
     monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     sync = AsyncMock()
-    monkeypatch.setattr("app.bindings.billing.billing.sync_subscription", sync)
+
+    monkeypatch.setattr(container().resolve(BillingModule), "sync_subscription", sync)
     queue = AsyncMock()
     monkeypatch.setattr("app.modules.notification.module.NotificationModuleImpl.enqueue", queue)
     monkeypatch.setattr(
@@ -94,7 +103,8 @@ def test_signed_webhook_rejects_tampering_and_ignores_failure_renewal(monkeypatc
         AsyncMock(return_value=sample_user.id),
     )
     monkeypatch.setattr(
-        "app.bindings.access.accounts.find_profile",
+        container().resolve(AccountModule),
+        "notification_recipient",
         AsyncMock(return_value={"email": sample_user.email, "name": sample_user.name}),
     )
 

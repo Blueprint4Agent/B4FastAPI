@@ -8,9 +8,12 @@ from sqlalchemy.exc import IntegrityError
 
 from app.common.providers.database import get_db, transactions
 from app.config.runtime import attempts_config, mail_config, redis_config
-from app.models.user import User, Users
+from app.injection import container
 from app.modules.inbox.module import InboxModuleImpl
+from app.modules.notification.domain.mail import MailQueue
 from app.modules.session.infrastructure.repository import RedisSessionRepository
+from app.modules.user.infrastructure.schema import User
+from tests.fixtures.credentials import stored_digest
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -69,10 +72,10 @@ def test_revoke_failure_prevents_password_write(integration_client, monkeypatch)
     user_id = client.post("/api/v1/auth/signup", json=build_signup_payload()).json()["id"]
     login = client.post("/api/v1/auth/login", json=build_login_payload()).json()
     headers = {"Authorization": "Bearer " + login["access_token"]}
-    before = asyncio.run(Users.get_auth_user_by_id(user_id)).password_hash
+    before = asyncio.run(stored_digest(user_id))
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     sender = AsyncMock()
-    monkeypatch.setattr("app.bindings.notifications.mail_queue.enqueue_password_change", sender)
+    monkeypatch.setattr(container().resolve(MailQueue), "enqueue_password_change", sender)
     assert client.post("/api/v1/auth/me/password/code", headers=headers).status_code == 200
     monkeypatch.setattr(
         RedisSessionRepository, "revoke_all", AsyncMock(side_effect=OSError("offline"))
@@ -84,7 +87,7 @@ def test_revoke_failure_prevents_password_write(integration_client, monkeypatch)
     )
     assert result.status_code == 503
     assert result.json()["detail"]["error"] == "PASSWORD_CHANGE_FAILED"
-    assert asyncio.run(Users.get_auth_user_by_id(user_id)).password_hash == before
+    assert asyncio.run(stored_digest(user_id)) == before
 
 
 def _last_link_token(client, kind: str) -> str:
@@ -188,7 +191,7 @@ def test_welcome_failure_preserves_activation(email_enabled_integration_client, 
     client.post("/api/v1/auth/signup", json=build_signup_payload())
     token = _last_link_token(client, "signup_verification")
     failed = AsyncMock(side_effect=OSError("offline"))
-    monkeypatch.setattr("app.bindings.notifications.mail_queue.enqueue_welcome", failed)
+    monkeypatch.setattr(container().resolve(MailQueue), "enqueue_welcome", failed)
     result = client.post("/api/v1/auth/verify-email", json={"token": token})
     assert result.status_code == 200
     failed.assert_awaited_once()
@@ -198,7 +201,7 @@ def test_welcome_failure_preserves_activation(email_enabled_integration_client, 
 def test_deletion_rollback_keeps_account_and_discards_notice(integration_client, monkeypatch):
     """Scenario: failed deletion cannot leave a pending notice or start post-commit cleanup."""
     from app.modules.notification.infrastructure.schema import NotificationRow as Notification
-    from app.modules.profile_photo.infrastructure.storage import StoredProfilePhotos
+    from app.modules.profile_photo.module import ProfilePhotoModuleImpl
     from app.modules.user.infrastructure.repository import SqlUserRepository
     from tests.fixtures.account import request_delete_code
 
@@ -210,7 +213,7 @@ def test_deletion_rollback_keeps_account_and_discards_notice(integration_client,
     payload = {"email": signup["email"], "code": code}
     cleanup = AsyncMock()
     revoke = AsyncMock()
-    monkeypatch.setattr(StoredProfilePhotos, "cleanup", cleanup)
+    monkeypatch.setattr(ProfilePhotoModuleImpl, "cleanup", cleanup)
     monkeypatch.setattr(RedisSessionRepository, "revoke_all", revoke)
 
     async def notice():

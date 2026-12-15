@@ -9,14 +9,18 @@ import pytest
 import stripe
 from sqlalchemy import update
 
-from app.bindings.billing import billing_repository
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config
+from app.injection import container
 from app.modules.billing.infrastructure.schema import BillingCheckout
+from app.modules.billing.repository import BillingRepository
 from app.usecases import billing_subscription, startup
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
+
+billing_repository = container().resolve(BillingRepository)
+
 
 pytestmark = pytest.mark.primary_data
 FORM = {**SETUP_REQUEST, "plan": "monthly", "currency": "krw"}
