@@ -1,8 +1,8 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from app.common.logging import get_logger, mask_email
 from app.config.runtime import verification_config
-from app.core.observability.logging import get_logger, mask_email
 from app.infrastructure.celery.interface import TaskPublisher
 
 from ..domain.mail import MAIL_TASK_NAME, MailKind, MailOptionsSource, MailQueue

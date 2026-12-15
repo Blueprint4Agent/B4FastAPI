@@ -105,8 +105,8 @@ From the repository root (read-only list; retry changes one retained failure):
 
 ```sh
 cd src/backend
-uv run python -m app.manage_notifications list --limit 50
-uv run python -m app.manage_notifications retry <64-character-notification-id>
+uv run python -m app.cli.manage_notifications list --limit 50
+uv run python -m app.cli.manage_notifications retry <64-character-notification-id>
 ```
 
 List returns only safe metadata, at most 100 rows ordered newest expiry first. Retry

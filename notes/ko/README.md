@@ -496,7 +496,7 @@ make user-role EMAIL=person@example.com ROLE=user
 
 ```sh
 cd docker
-docker compose exec app .venv/bin/python -m app.manage_user_role --email person@example.com --role admin
+docker compose exec app .venv/bin/python -m app.cli.manage_user_role --email person@example.com --role admin
 ```
 
 마이그레이션이 적용된 대상 DB를 확인한 뒤 실행합니다. 계정이나 테이블을 생성하지

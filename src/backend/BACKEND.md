@@ -29,8 +29,10 @@ src/backend/
       ...
   app/
     injection.py
-    bootstrap/
-      lifespan.py
+    cli/
+      export_openapi.py
+      manage_notifications.py
+      manage_user_role.py
     config/
       application.py
       runtime.py
@@ -79,11 +81,18 @@ src/backend/
       developer_access/
       request_access/
       startup/
+      health/
       integration_health/
       contracts/
     infrastructure/
       object_storage/
+      observability/
+        logging.py
+        health.py
+        tracing.py
       realtime/
+        publisher.py
+        stream.py
       database/
         base.py
         config.py
@@ -99,33 +108,23 @@ src/backend/
         interface.py
         smtp.py
       celery/
+        context.py
         config.py
         interface.py
         client.py
       transaction.py
-    core/
-      observability/
-        logging.py
-        request_context.py
-        metrics.py
-        health.py
-        tracing.py
-      celery/
-        app.py
-        context.py
-        tasks.py
-        mail.py
-      realtime/
-        events.py
-        publisher.py
-        sse.py
-        domain_events/
-          api_key.py
-      error/
-        error.py
-        auth_exception.py
-        api_key_exception.py
+    workers/
+      app.py
+      tasks.py
+      mail.py
+      notifications.py
+      billing.py
     routers/
+      errors/
+      openapi.py
+      observation.py
+      sse.py
+      cookies.py
       exception_handlers.py
       v1/
         registration.py
@@ -137,8 +136,6 @@ src/backend/
         user_directory.py
         developer_access.py
         events.py
-    utils/
-      cookies.py
     deps.py
     main.py
   alembic.ini
@@ -168,25 +165,25 @@ src/backend/
   entry points wire resources. EMAIL and ROLE remain CLI inputs for role management.
   Prefix middleware and static file responses live in `app/routers/frontend.py`.
 
-- `app/core/`
-1. Application-wide infrastructure and cross-cutting concerns
-2. No endpoint-specific business rules
-3. `app/core/observability/` owns logging, request correlation, metrics, tracing, and health checks
+- Infrastructure and entry points
+1. `app/main.py` owns the application lifespan.
+2. Readiness and admin status check database and Redis through `DependencyProbe`.
+3. `app/infrastructure/observability/` implements logging, metrics, tracing and probes.
 4. `app/common/providers/mail.py` and `app/common/providers/celery.py` bind shared transports to infrastructure settings.
    Notification adapters declare `MailTransport` and `TaskPublisher` contracts.
    The module receives only the enabled flag, base URL, brand and lifetimes. SMTP and broker settings stay private.
-5. `app/core/error/` owns the shared domain error foundation and error response builders
-6. `app/core/realtime/` owns SSE transport primitives, broker fan-out, and realtime event schemas
-7. `app/core/celery/` runs workers. `app/modules/notification/infrastructure/` builds jobs and renders mail.
-8. Do not scatter direct `os.getenv(...)` usage across routers/services/utils
+5. `app/routers/errors/` defines HTTP error responses and OpenAPI models.
+6. Transport lives in `app/infrastructure/realtime/`. The router encodes frames in `app/routers/sse.py`.
+7. `app/workers/` runs workers. `app/modules/notification/infrastructure/` builds jobs and renders mail.
+8. Do not scatter direct `os.getenv(...)` usage across routers/use cases/modules
 
-- Shared resources and bootstrap
+- Shared resources and lifespan
 1. `app/infrastructure/database/` owns the ORM base, engine, session factory and migration runner.
 2. `app/infrastructure/redis/` opens one verified client lazily and releases failed connections.
 3. `app/common/providers/database.py` and `app/common/providers/redis.py` bind shared resources. Reuse them in adapters,
    workers and commands. Sessions are separate per operation. Shared infrastructure cannot
-   import modules, services, models or bootstrap.
-4. `app/bootstrap/lifespan.py` orchestrates startup and cleanup. Close Redis even when database
+   import modules, services, models or app.main.
+4. `app/main.py` orchestrates startup and cleanup. Close Redis even when database
    disposal fails. Keep the bootstrap account on the individual FastAPI application's state.
 
 - `app/modules/<domain>/infrastructure/schema.py`
@@ -206,10 +203,8 @@ src/backend/
 3. User and Identity read separate projections in one transaction. The demo policy masks identifiers, rounds dates to UTC days and removes connection addresses before caching. Only aliases are searchable.
 4. Concurrent reads share a 30-second snapshot per process. Check demo access before and after loading. Clear snapshots at startup and shutdown.
 
-- `app/utils/`
-1. Reusable technical helpers shared across services
-2. Transport helpers such as cookie names and attributes
-3. Should not own domain policy decisions
+- `app/routers/cookies.py` owns refresh cookie names, attributes and cleanup.
+- `app/cli/` contains role management, notification recovery and OpenAPI export commands.
 
 - `app/usecases/startup/` and `app/usecases/integration_health/`
 1. Startup validates the billing configuration, verifies read access and checks the configured portal and prices before migrations. The provider adapter handles disabled mode, transport cleanup and sanitized startup failures.
@@ -247,10 +242,10 @@ src/backend/
 2. The module maps the existing table in `infrastructure/schema.py`. Queries and updates enforce ownership and visibility. Soft deletion retains the delivery key.
 3. Account and inquiry producers record items in their current transaction. Billing delivery deduplicates before publishing. Read, delete and delivery events follow a successful commit.
 
-- `app/core/realtime/`
+- `app/infrastructure/realtime/`
 1. Realtime transport primitives for SSE delivery
-2. System event schema (`connected`, `ping`) + broker fan-out (`publisher.py`) + stream heartbeat loop (`sse.py`)
-3. Domain-scoped realtime event enums must be defined under `app/core/realtime/domain_events/` (example: `APIKeyRealtimeEventType` in `app/core/realtime/domain_events/api_key.py`)
+2. System event schema (`connected`, `ping`) + broker fan-out (`publisher.py`) + stream heartbeat loop (`stream.py`)
+3. Define event names in each module’s `domain/events.py`.
 4. The events router passes the authenticated account to `usecases/events`. Publishing and SSE use `EventBus` supplied by `common/providers/redis.py`.
 
 - `app/deps.py`
@@ -350,7 +345,7 @@ flowchart LR
   transactional invariants, ownership predicates and atomic multi-table operations;
   they must not call services, send mail, publish realtime events or call providers.
 - Redis operations are outside this relational boundary. Infrastructure health
-  probes remain in core; admin engine metadata inspection is not relational CRUD.
+  probes live in infrastructure/observability; admin engine metadata inspection is not relational CRUD.
 - Review these rules manually before implementation and completion. Existing
   `backend-architecture-check` only checks its documented import boundaries; passing
   it does not establish this policy. No new automated checks/tests enforce it.
@@ -504,14 +499,14 @@ call or framework type alone is not evidence that another service is needed.
 ## 0.4) Realtime Event Project Pattern
 
 - Rule:
-1. Shared transport/system realtime concerns stay in `app/core/realtime/` (`events.py`, `publisher.py`, `sse.py`)
-2. Domain-owned realtime event types must live under `app/core/realtime/domain_events/`
-3. Services import event enums from `app.core.realtime` (re-export) or `app.core.realtime.domain_events.<domain>`
+1. Transport lives in `app/infrastructure/realtime/`. The router encodes frames in `app/routers/sse.py`.
+2. Domain-owned realtime event types must live under `app/modules/<domain>/domain/events.py`
+3. Use cases publish through interfaces.
 4. Routers must not define/own realtime event enums directly
 
 ```mermaid
 flowchart LR
-    A[Events router] --> B[Events use case] --> C[SSE]
+    A[Events router] --> B[Events use case] --> C[Stream]
     C --> D[EventBus]
     E[API key / Inbox] --> F[Publisher] --> D
     D --> G[Redis]
@@ -543,7 +538,7 @@ When a backend change should be reflected outside the immediate HTTP response, u
 3. Realtime transport serializes and streams the event.
 4. Frontend realtime hooks consume the event and refresh or update affected state.
 
-Do not publish transport-specific events directly from routers. Keep event names and payloads domain-scoped and typed under `app/core/realtime/domain_events/`.
+Do not publish transport-specific events directly from routers. Keep event names and payloads domain-scoped and typed under `app/modules/<domain>/domain/events.py`.
 
 ### 0.5.3) Background Task Loop
 
@@ -615,20 +610,16 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 ## 4) Exception Modeling Rules (Required)
 
-- All domain exceptions must use the shared foundation in `app/core/error/error.py`.
-- Required domain error module pattern:
+- Define exceptions in each module’s `exceptions.py` using `DomainError` from `app/common/exceptions.py`.
+- HTTP error response definitions
 
-1. Create `app/core/error/<domain>_exception.py`
+1. Create `app/routers/errors/<domain>_exception.py`
 2. Define `<Domain>ErrorCode(Enum)` values as `ServiceErrorCode(...)`
 3. Define `<Domain>Exception(ServiceException)`
 4. Build OpenAPI error models via `build_error_models(...)`
 5. Build response mappings via `build_error_responses_from_codes(...)`
 
-- 1:1:1 mapping rule:
-
-1. One router module
-2. One service module
-3. One domain error module
+- Use cases propagate domain errors. Global handlers map them to HTTP responses.
 
 - Router propagation rules:
 
@@ -728,12 +719,12 @@ are defined in `src/backend/TEST.md`. Record selected checks and justified omiss
 - After route/model changes, run root `make contract-export` to update the provider baseline. A frontend adopts new endpoints by updating its own snapshot/provenance and generated types in a child PR. Unused additive provider endpoints do not require a child type rewrite.
 - `make contract-check` verifies export freshness and strict additive compatibility with the pinned consumer. Behavioral requirements are recorded in `contracts/README.md`.
 - Routes using `get_current_user` must merge dependency errors with domain errors through `current_user_error_responses(...)`; do not overwrite models sharing a status code.
-- `app/core/openapi.py` publishes SSE data models and the existing INTERNAL_ERROR envelope. SSE bodies remain string streams; `x-sse-event-schema` references their JSON data model.
+- `app/routers/openapi.py` publishes SSE data models and the existing INTERNAL_ERROR envelope. SSE bodies remain string streams; `x-sse-event-schema` references their JSON data model.
 - Changing error envelopes, cookies, or refresh semantics requires an explicit behavior compatibility review and documentation update.
 
 ## Service Observation Decorator
 
-Use `@observe_service("api_key.create")` from `app.core.observability.service` on
+Use `@observe_service("api_key.create")` from `app.routers.observation` on
 async service methods. API Key create/list/delete/status operations use it.
 It emits one DEBUG completion log with a static operation name, outcome
 (`success`, `error`, `cancelled`, or `aborted`), duration in milliseconds, and a
@@ -779,7 +770,7 @@ and failure semantics. The legacy RedisTaskQueueWorker has been removed.
 
 ## Global Exception Log Levels
 
-`app/core/observability/error_logging.py` owns severity for the global exception handlers:
+`app/routers/errors/error_logging.py` owns severity for the global exception handlers:
 
 - HTTP 5xx domain failures: ERROR, regardless of domain code.
 - INVALID_CREDENTIALS, INVALID_TOKEN, ACCOUNT_LOCKED, INSUFFICIENT_ROLE,
@@ -841,7 +832,7 @@ through app.deps and DTO/Enum imports remain valid. No business logic is moved.
 ## API Key Notification Failure Policy
 
 After a successful transaction commit, API Key create/delete/status operations use
-`app.core.realtime.publisher.publish_user_notification`. Redis/OS/timeout delivery failures are
+`app.infrastructure.realtime.publisher.publish_user_notification`. Redis/OS/timeout delivery failures are
 logged once at WARNING with user/event/error type only and do not change the
 successful HTTP result. Publication is bounded to two seconds. Cancellation and
 programming/serialization errors still propagate. Raw keys and payloads are not
@@ -873,7 +864,7 @@ This uses the backend environment (`src/backend/.env` and exported variables), n
 
 ```sh
 cd docker
-docker compose exec app .venv/bin/python -m app.manage_user_role --email person@example.com --role admin
+docker compose exec app .venv/bin/python -m app.cli.manage_user_role --email person@example.com --role admin
 ```
 
 Run only against the intended database after migrations. The command creates no accounts

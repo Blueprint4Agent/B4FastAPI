@@ -2,8 +2,9 @@ import logging
 
 from fastapi.testclient import TestClient
 
-from app.core.observability.logging import configure_request_context_logging, get_logger
-from app.core.observability.request_context import (
+from app.common.logging import get_logger
+from app.infrastructure.observability.logging import configure_request_context_logging
+from app.infrastructure.observability.request_context import (
     REQUEST_ID_HEADER,
     TRACE_ID_HEADER,
     reset_request_context,
@@ -65,7 +66,7 @@ def test_log_record_includes_request_context(caplog) -> None:
 
 
 def test_metrics_access_filter_preserves_other_requests_and_diagnostics():
-    from app.core.observability.logging import MetricsAccessFilter
+    from app.infrastructure.observability.logging import MetricsAccessFilter
 
     access_filter = MetricsAccessFilter()
     for path, expected in [
@@ -91,7 +92,7 @@ def test_metrics_access_filter_preserves_other_requests_and_diagnostics():
 
 
 def test_metrics_filter_registration_is_idempotent():
-    from app.core.observability.logging import MetricsAccessFilter
+    from app.infrastructure.observability.logging import MetricsAccessFilter
 
     configure_request_context_logging()
     configure_request_context_logging()
@@ -104,7 +105,7 @@ def test_compact_access_console_preserves_original_file_records(monkeypatch, tmp
     import io
     import re
 
-    from app.core.observability.logging import SuccessfulPreflightConsoleFilter
+    from app.infrastructure.observability.logging import SuccessfulPreflightConsoleFilter
 
     # Given: independent console and file sinks on the same Uvicorn access logger.
     output = io.StringIO()
@@ -156,7 +157,7 @@ def test_compact_access_console_preserves_original_file_records(monkeypatch, tmp
 
 def test_compact_access_formatter_keeps_args_and_nonstandard_messages():
     """Scenario: formatting never removes client/protocol evidence from the original record."""
-    from app.core.observability.logging import CompactAccessFormatter
+    from app.infrastructure.observability.logging import CompactAccessFormatter
 
     # Given: a standard Uvicorn record and an unexpected diagnostic on its logger.
     formatter = CompactAccessFormatter(
@@ -180,7 +181,7 @@ def test_compact_levels_keep_error_context_traceback_and_file_formatter(monkeypa
     import io
     import re
 
-    import app.core.observability.logging as app_logging
+    import app.infrastructure.observability.logging as app_logging
 
     # Given: a console and a caller-configured file handler, with normal INFO context policy.
     output = io.StringIO()
@@ -228,7 +229,7 @@ def test_compact_levels_keep_error_context_traceback_and_file_formatter(monkeypa
 
 def test_debug_mode_keeps_source_and_request_ids(monkeypatch):
     """Scenario: DEBUG mode retains source and correlation IDs even for INFO messages."""
-    import app.core.observability.logging as app_logging
+    import app.infrastructure.observability.logging as app_logging
 
     # Given: verbose diagnostic context with the compact visual format.
     monkeypatch.setattr(app_logging, "_REQUEST_CONTEXT_LOG_ENABLED", True)
@@ -254,7 +255,7 @@ def test_request_field_colors_preserve_visible_alignment_and_original_records():
     """Scenario: HTTP verbs, time and API path use distinct colors without shifting columns."""
     from rich.text import Text
 
-    from app.core.observability.logging import CompactAccessFormatter
+    from app.infrastructure.observability.logging import CompactAccessFormatter
 
     # Given: explicitly enabled terminal colors and a plain formatter for comparison.
     format_string = "%(asctime)s  %(method)s %(path)s %(status_code)s"
@@ -292,7 +293,7 @@ def test_console_color_detection_respects_no_color_and_redirected_streams(monkey
     """Scenario: NO_COLOR and nonterminal output never acquire ANSI escape sequences."""
     import io
 
-    from app.core.observability.logging import _console_uses_colors
+    from app.infrastructure.observability.logging import _console_uses_colors
 
     # Given: redirected output and an emulated color-capable terminal.
     class Terminal(io.StringIO):

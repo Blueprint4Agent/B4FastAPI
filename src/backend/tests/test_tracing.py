@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 
 from app.config.runtime import telemetry_config
-from app.core.observability import tracing
+from app.infrastructure.observability import tracing
 
 
 def test_tracing_setup_is_noop_when_disabled() -> None:

@@ -5,8 +5,8 @@ from urllib.parse import urlsplit
 
 import stripe
 
+from app.common.logging import get_logger
 from app.config.runtime import billing_config
-from app.core.observability.logging import get_logger
 
 from ..domain.provider import PaymentProvider
 from ..exceptions import (

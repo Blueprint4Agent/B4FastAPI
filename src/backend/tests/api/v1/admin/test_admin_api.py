@@ -12,8 +12,8 @@ from app.config.runtime import (
     redis_config,
     storage_config,
 )
-from app.core.observability import health
 from app.deps import get_current_user
+from app.infrastructure.observability import health
 from app.injection import container
 from app.main import register_exception_handlers
 from app.modules.admin.domain.ports import DemoCache, StatusProbe
@@ -21,6 +21,7 @@ from app.modules.billing.interface import BillingModule
 from app.routers.v1.admin import router
 from app.usecases import admin
 from app.usecases.contracts.account import UserRole
+from app.usecases.health import get_readiness
 
 
 async def status(storage=None):
@@ -36,7 +37,7 @@ pytestmark = pytest.mark.api_test
 
 @pytest.fixture(autouse=True)
 def isolated_provider_checks(monkeypatch):
-    from app.core.observability.integration_health import IntegrationHealth
+    from app.infrastructure.observability.integration_health import IntegrationHealth
 
     async def healthy():
         return None
@@ -63,13 +64,13 @@ def test_status_role_contract(monkeypatch, role, expected):
     app.state.object_storage = AsyncMock()
     app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1, role=UserRole(role))
 
-    async def healthy():
+    async def healthy(*_):
         return {
             name: health.DependencyCheck(status="ok", latency_ms=1)
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.modules.admin.infrastructure.status.check_dependencies", healthy)
+    monkeypatch.setattr("app.common.providers.health.check_dependencies", healthy)
     # When: the protected read endpoint is requested.
     response = TestClient(app).get("/api/v1/admin/status")
     # Then: the role guard and no-store successful response are enforced.
@@ -96,18 +97,18 @@ def test_dependency_timeout_and_failure_are_isolated(monkeypatch):
     """Scenario: a stalled database does not hide the cache failure or hang readiness."""
 
     # Given: one slow probe and one failed probe.
-    async def slow():
+    async def slow(*_):
         await asyncio.sleep(1)
         return "ok"
 
-    async def failed():
+    async def failed(*_):
         raise RuntimeError("private-connection-string")
 
     monkeypatch.setattr(health, "PROBE_TIMEOUT_SECONDS", 0.01)
     monkeypatch.setattr(health, "check_database", slow)
     monkeypatch.setattr(health, "check_redis", failed)
     # When: the shared readiness check runs.
-    result = asyncio.run(health.get_readiness())
+    result = asyncio.run(get_readiness())
     # Then: each result is bounded and sanitized.
     assert result.status == "degraded"
     assert result.checks == {"database": "timeout", "redis": "failed"}
@@ -122,13 +123,13 @@ def test_environment_effective_flags(monkeypatch):
     monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
     monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "private-value-never-expose")
 
-    async def healthy():
+    async def healthy(*_):
         return {
             name: health.DependencyCheck(status="ok", latency_ms=1)
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.modules.admin.infrastructure.status.check_dependencies", healthy)
+    monkeypatch.setattr("app.common.providers.health.check_dependencies", healthy)
     # When: projecting the safe environment allowlist.
     result = asyncio.run(status())
     # Then: gates are effective and secrets never enter the schema.
@@ -143,18 +144,18 @@ def test_environment_effective_flags(monkeypatch):
 
 def test_startup_evidence_is_not_inferred_from_enabled_flags(monkeypatch):
     """Scenario: enabled providers are not reported healthy without successful startup evidence."""
-    from app.core.observability.startup_checks import STARTUP_CHECKS, record_startup_check
+    from app.infrastructure.observability.startup_checks import STARTUP_CHECKS, record_startup_check
 
     # Given: no completed checks in a fresh process.
     monkeypatch.setattr("app.modules.admin.infrastructure.status.STARTUP_CHECKS", {})
 
-    async def healthy():
+    async def healthy(*_):
         return {
             name: health.DependencyCheck(status="ok", latency_ms=1)
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.modules.admin.infrastructure.status.check_dependencies", healthy)
+    monkeypatch.setattr("app.common.providers.health.check_dependencies", healthy)
     # When / Then: unknown evidence remains unverified, regardless of configuration.
     result = asyncio.run(status())
     assert all(check.status == "unverified" for check in result.startup_checks.values())
@@ -193,13 +194,13 @@ def test_database_address_excludes_credentials_and_options(monkeypatch):
         redis_config, "REDIS_URL", "redis://private-user:private-password@cache.internal:6380/2"
     )
 
-    async def healthy():
+    async def healthy(*_):
         return {
             name: health.DependencyCheck(status="ok", latency_ms=1)
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.modules.admin.infrastructure.status.check_dependencies", healthy)
+    monkeypatch.setattr("app.common.providers.health.check_dependencies", healthy)
     # When: returning the safe status projection.
     result = asyncio.run(status())
     # Then: address metadata is separate from credentials/database name/query options.
@@ -285,7 +286,7 @@ def test_admin_billing_probe_is_gated_cached_and_sanitized(monkeypatch, enabled)
         name: health.DependencyCheck(status="ok", latency_ms=1) for name in ("database", "redis")
     }
     monkeypatch.setattr(
-        "app.modules.admin.infrastructure.status.check_dependencies", AsyncMock(return_value=checks)
+        "app.common.providers.health.check_dependencies", AsyncMock(return_value=checks)
     )
 
     async def scenario():

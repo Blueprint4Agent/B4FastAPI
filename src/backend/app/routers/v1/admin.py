@@ -2,10 +2,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 
-from app.core.observability.service import observe_service
 from app.deps import get_current_admin_user
 from app.routers.error_contracts import AccountRoute, errors_from
 from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
+from app.routers.observation import observe_service
 from app.usecases import admin
 from app.usecases.contracts.account import UserResponse, UserRole
 from app.usecases.contracts.admin import AdminStatusResponse, AdminUserListResponse

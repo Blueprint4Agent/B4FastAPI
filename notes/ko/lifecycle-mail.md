@@ -91,8 +91,8 @@ SMTP 수락 직후 워커가 종료되면 중복 전달될 수 있으므로 불�
 
 ```sh
 cd src/backend
-uv run python -m app.manage_notifications list --limit 50
-uv run python -m app.manage_notifications retry <64자리-notification-id>
+uv run python -m app.cli.manage_notifications list --limit 50
+uv run python -m app.cli.manage_notifications retry <64자리-notification-id>
 ```
 
 list는 수신 정보 없이 안전한 메타데이터만 만료 시각 내림차순으로 최대 100건 반환합니다.

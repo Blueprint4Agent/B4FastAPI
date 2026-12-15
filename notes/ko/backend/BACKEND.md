@@ -29,8 +29,10 @@ src/backend/
       ...
   app/
     injection.py
-    bootstrap/
-      lifespan.py
+    cli/
+      export_openapi.py
+      manage_notifications.py
+      manage_user_role.py
     config/
       application.py
       runtime.py
@@ -79,11 +81,18 @@ src/backend/
       developer_access/
       request_access/
       startup/
+      health/
       integration_health/
       contracts/
     infrastructure/
       object_storage/
+      observability/
+        logging.py
+        health.py
+        tracing.py
       realtime/
+        publisher.py
+        stream.py
       database/
         base.py
         config.py
@@ -99,33 +108,23 @@ src/backend/
         interface.py
         smtp.py
       celery/
+        context.py
         config.py
         interface.py
         client.py
       transaction.py
-    core/
-      observability/
-        logging.py
-        request_context.py
-        metrics.py
-        health.py
-        tracing.py
-      celery/
-        app.py
-        context.py
-        tasks.py
-        mail.py
-      realtime/
-        events.py
-        publisher.py
-        sse.py
-        domain_events/
-          api_key.py
-      error/
-        error.py
-        auth_exception.py
-        api_key_exception.py
+    workers/
+      app.py
+      tasks.py
+      mail.py
+      notifications.py
+      billing.py
     routers/
+      errors/
+      openapi.py
+      observation.py
+      sse.py
+      cookies.py
       exception_handlers.py
       v1/
         registration.py
@@ -137,8 +136,6 @@ src/backend/
         user_directory.py
         developer_access.py
         events.py
-    utils/
-      cookies.py
     deps.py
     main.py
   alembic.ini
@@ -165,24 +162,24 @@ src/backend/
   앱과 워커의 시작 코드에서 필요한 설정을 연결한다. 관리 명령의 EMAIL과 ROLE은 CLI 입력이다.
   경로 접두사 미들웨어와 정적 파일 응답은 `app/routers/frontend.py`에서 처리한다.
 
-- `app/core/`
-1. 애플리케이션 전역 인프라와 횡단 관심사
-2. 엔드포인트별 비즈니스 규칙 금지
-3. `app/core/observability/`는 logging, request correlation, metrics, tracing, health check를 담당
+- 공통 인프라 및 진입점
+1. `app/main.py`에서 앱 생명주기를 관리한다.
+2. `usecases/health`와 관리자 상태 조회는 `DependencyProbe` 인터페이스로 DB와 Redis를 확인한다.
+3. `app/infrastructure/observability/`에서 로깅, 메트릭, 추적과 연결 검사를 구현한다.
 4. `app/common/providers/mail.py`와 `app/common/providers/celery.py`가 인프라 설정으로 공용 전송 객체를 구성한다.
    알림 어댑터는 `MailTransport`와 `TaskPublisher` 인터페이스를 선언한다.
    모듈은 활성화 여부, 기본 URL, 브랜드명과 만료 시간만 받으며 SMTP나 브로커 설정을 읽지 않는다.
-5. `app/core/error/`는 공통 도메인 에러 기반과 에러 응답 빌더를 담당
-6. `app/core/realtime/`은 SSE 전송 프리미티브, broker fan-out, realtime event schema를 담당
-7. `app/core/celery/`는 워커 실행을, `app/modules/notification/infrastructure/`는 작업 구성과 메일 렌더링을 담당한다.
-8. router/service/utils 전역에 `os.getenv(...)` 직접 사용 분산 금지
+5. `app/routers/errors/`에서 HTTP 오류 응답과 OpenAPI 모델을 정의한다.
+6. 구독과 발행은 `app/infrastructure/realtime/`에서 처리하고 `app/routers/sse.py`에서 SSE 응답을 만든다.
+7. `app/workers/`는 워커 실행을, `app/modules/notification/infrastructure/`는 작업 구성과 메일 렌더링을 담당한다.
+8. router/usecase/module 전역에 `os.getenv(...)` 직접 사용 분산 금지
 
 - 공통 자원과 초기화
 1. `app/infrastructure/database/`는 ORM 기반 클래스, 엔진, 세션 팩토리와 마이그레이션 실행을 담당한다.
 2. `app/infrastructure/redis/`는 첫 요청에 연결을 검증하고 클라이언트 하나를 공유하며 실패한 연결을 닫는다.
 3. `app/common/providers/database.py`와 `app/common/providers/redis.py`에서 공통 자원을 연결한다. 어댑터, 워커, 명령은 공통 공급자를
-   재사용하고 세션은 작업별로 분리한다. 공통 인프라는 모듈, 서비스, 모델, bootstrap을 참조하지 않는다.
-4. `app/bootstrap/lifespan.py`는 앱 시작과 종료를 담당한다. DB 종료가 실패해도 Redis를 닫는다.
+   재사용하고 세션은 작업별로 분리한다. 공통 인프라는 모듈, 서비스, 모델, app.main을 참조하지 않는다.
+4. `app/main.py`는 앱 시작과 종료를 담당한다. DB 종료가 실패해도 Redis를 닫는다.
    개발용 초기 계정은 각 FastAPI 앱의 상태로 관리한다.
 
 - `app/modules/<domain>/infrastructure/schema.py`
@@ -202,10 +199,8 @@ src/backend/
 3. User와 Identity가 한 트랜잭션에서 각각 필요한 열만 조회한다. 데모 정책은 캐시 저장 전에 식별자를 가명으로 바꾸고 날짜를 UTC 일 단위로 줄이며 연결 주소를 제거한다. 검색은 가명에만 적용한다.
 4. 동시 요청은 프로세스별 30초 캐시를 공유한다. 조회 전후에 데모 활성 여부를 확인하고 앱 시작과 종료 시 캐시를 비운다.
 
-- `app/utils/`
-1. 서비스 간 공유 가능한 재사용 기술 헬퍼
-2. 쿠키 이름과 속성 등 HTTP 처리에 필요한 기술 함수
-3. 도메인 정책 결정 로직 보유 금지
+- `app/routers/cookies.py`에서 갱신 쿠키 이름과 속성, 삭제를 관리한다.
+- `app/cli/`에 역할 관리, 알림 복구, OpenAPI 내보내기 명령을 둔다.
 
 - `app/usecases/startup/` 및 `app/usecases/integration_health/`
 1. 서버 시작 시 마이그레이션 전에 결제 설정과 읽기 권한, 등록된 포털과 가격을 검증한다. 결제사 어댑터가 비활성 모드 처리, 연결 정리, 민감한 정보를 제외한 오류 안내를 맡는다.
@@ -243,10 +238,10 @@ src/backend/
 2. `infrastructure/schema.py`는 기존 테이블을 매핑한다. 저장소는 소유자별로 삭제되지 않은 알림만 조회·변경하며 삭제 시 중복 방지 키를 보존한다.
 3. 가입과 문의는 기존 트랜잭션에 알림을 기록한다. 결제 웹훅은 중복을 확인해 저장하고 커밋된 새 알림만 실시간으로 알린다. 읽음과 삭제도 커밋 후에 발행한다.
 
-- `app/core/realtime/`
+- `app/infrastructure/realtime/`
 1. SSE 전달을 위한 실시간 전송 프리미티브
-2. 시스템 이벤트 스키마(`connected`, `ping`) + 브로커 fan-out(`publisher.py`) + 스트림 heartbeat 루프(`sse.py`) 구성
-3. 도메인 단위 실시간 이벤트 enum은 `app/core/realtime/domain_events/` 하위에 정의 (예시: `app/core/realtime/domain_events/api_key.py`의 `APIKeyRealtimeEventType`)
+2. 시스템 이벤트 스키마(`connected`, `ping`) + 브로커 fan-out(`publisher.py`) + 스트림 heartbeat 루프(`stream.py`) 구성
+3. 각 모듈의 `domain/events.py`에서 이벤트 이름을 정의한다.
 4. 이벤트 라우터는 인증된 계정을 `usecases/events`에 전달한다. 발행과 SSE 구독은 `common/providers/redis.py`에서 공급하는 `EventBus`를 사용한다.
 
 - `app/deps.py`
@@ -343,7 +338,7 @@ flowchart LR
 - 유즈케이스는 흐름을 조율하고 모듈에서 업무 정책을 검증합니다. 리포지토리는 트랜잭션 불변조건,
   소유권 조건, 원자적 다중 테이블 작업을 처리할 수 있지만 서비스를 호출하거나
   메일·실시간 이벤트·외부 연동을 실행하면 안 됩니다.
-- Redis는 이 관계형 경계에서 제외합니다. 인프라 헬스 프로브는 core에 유지하며
+- Redis는 이 관계형 경계에서 제외합니다. 인프라 헬스 프로브는 infrastructure/observability에 두며
   관리자용 엔진 메타데이터 확인은 관계형 CRUD에 해당하지 않습니다.
 - 구현 전과 완료 시 수동으로 이 경계를 리뷰합니다. 기존
   `backend-architecture-check`는 문서화된 import 경계만 검사하므로 통과가 이 규칙을
@@ -450,7 +445,7 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
   외부 연동 판단을 조합하는 업무 흐름은 유즈케이스 또는 기존 서비스가, HTTP 파싱과 응답 구성은 핸들러가 담당합니다.
 - 라우터는 난수 세션 ID 생성, 쿠키, 언어/헤더 파싱, URL 구성, 로깅, 에러 응답 빌더처럼
   순수 기술/전송 유틸을 직접 사용할 수 있습니다. 이를 감싸기 위한 전달 서비스는 만들지
-  않습니다. core import 여부는 디렉터리 이름이 아니라 수행하는 책임으로 판단합니다.
+  않습니다. 공통 코드 참조 여부는 디렉터리 이름이 아니라 수행하는 책임으로 판단합니다.
 - `app/deps.py`의 가드는 인증된 사용자의 역할과 필요한 권한을 request_access를 통해
   `AuthorizeUser`에 전달합니다. Authorization 모듈은 관리자에게 `admin_access`를,
   관리자와 매니저에게 `directory_read`를 허용합니다. 저장소 조회 없이 판정하며
@@ -484,14 +479,14 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
 ## 0.4) 실시간 이벤트 프로젝트 패턴
 
 - 규칙:
-1. 공통 전송/시스템 실시간 로직은 `app/core/realtime/`에 유지 (`events.py`, `publisher.py`, `sse.py`)
-2. 도메인 소유 실시간 이벤트 타입은 `app/core/realtime/domain_events/`에 배치
-3. 서비스는 `app.core.realtime`(re-export) 또는 `app.core.realtime.domain_events.<domain>`에서 이벤트 enum import
+1. 구독과 발행은 `app/infrastructure/realtime/`에서 처리하고 `app/routers/sse.py`에서 SSE 응답을 만든다.
+2. 도메인 소유 실시간 이벤트 타입은 `app/modules/<domain>/domain/events.py`에 배치
+3. 유즈케이스는 이벤트 발행 인터페이스를 사용한다.
 4. 라우터에서 실시간 이벤트 enum을 직접 정의/소유하지 않음
 
 ```mermaid
 flowchart LR
-    A[Events router] --> B[Events use case] --> C[SSE]
+    A[Events router] --> B[Events use case] --> C[Stream]
     C --> D[EventBus]
     E[API key / Inbox] --> F[Publisher] --> D
     D --> G[Redis]
@@ -523,7 +518,7 @@ flowchart LR
 3. realtime transport가 이벤트를 직렬화하고 스트리밍
 4. 프론트엔드 realtime hook이 이벤트를 소비하고 영향을 받는 상태를 refresh 또는 update
 
-라우터에서 transport-specific 이벤트를 직접 발행하지 않습니다. 이벤트 이름과 payload는 `app/core/realtime/domain_events/` 아래에서 도메인 단위와 타입을 유지합니다.
+라우터에서 transport-specific 이벤트를 직접 발행하지 않습니다. 이벤트 이름과 payload는 `app/modules/<domain>/domain/events.py` 아래에서 도메인 단위와 타입을 유지합니다.
 
 ### 0.5.3) Background Task 루프
 
@@ -593,20 +588,16 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 
 ## 4) 예외 모델링 규칙 (필수)
 
-- 모든 도메인 예외는 `app/core/error/error.py`의 공통 기반을 사용해야 합니다.
-- 필수 도메인 에러 모듈 패턴:
+- 각 모듈의 `exceptions.py`에서 `app/common/exceptions.py`의 `DomainError`를 상속한다.
+- HTTP 오류 응답 정의
 
-1. `app/core/error/<domain>_exception.py` 생성
+1. `app/routers/errors/<domain>_exception.py` 생성
 2. `<Domain>ErrorCode(Enum)` 값을 `ServiceErrorCode(...)`로 정의
 3. `<Domain>Exception(ServiceException)` 정의
 4. `build_error_models(...)`로 OpenAPI 에러 모델 구성
 5. `build_error_responses_from_codes(...)`로 응답 매핑 구성
 
-- 1:1:1 매핑 규칙:
-
-1. router 모듈 1개
-2. service 모듈 1개
-3. domain error 모듈 1개
+- 유즈케이스는 모듈의 도메인 오류를 전파한다. 전역 핸들러에서 HTTP 응답으로 변환한다.
 
 - Router 전파 규칙:
 
@@ -705,12 +696,12 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 - 라우터·모델 변경 시 루트 `make contract-export`로 제공자 기준 파일을 갱신합니다. 프론트가 새 API를 도입할 때 자식 PR에서 자체 기준 파일·출처·타입을 갱신하며, 사용하지 않는 추가 API 때문에 자식을 강제로 다시 생성하지 않습니다.
 - `make contract-check`는 내보내기 최신 여부와 고정 소비자 계약의 엄격한 추가 호환성을 검사합니다. 동작 계약은 `contracts/README.md`, 한국어는 `notes/ko/contracts/README.md`를 따릅니다.
 - `get_current_user` 사용 라우터는 `current_user_error_responses(...)`로 인증·API Key 오류와 도메인 오류를 병합합니다. 동일 상태 코드의 응답 모델을 덮어쓰지 않습니다.
-- `app/core/openapi.py`는 SSE 데이터 스키마와 기존 INTERNAL_ERROR 응답을 문서화합니다. SSE 본문은 문자열 스트림이며 JSON data 모델은 `x-sse-event-schema`로 연결합니다.
+- `app/routers/openapi.py`는 SSE 데이터 스키마와 기존 INTERNAL_ERROR 응답을 문서화합니다. SSE 본문은 문자열 스트림이며 JSON data 모델은 `x-sse-event-schema`로 연결합니다.
 - 오류 형식·쿠키·refresh 동작을 바꾸려면 문서 변경과 별도의 동작 호환성 검토가 필요합니다.
 
 ## 서비스 관측 데코레이터
 
-`app.core.observability.service`의 `@observe_service("api_key.create")`를
+`app.routers.observation`의 `@observe_service("api_key.create")`를
 비동기 서비스 메서드에 적용합니다. API Key 생성·조회·삭제·상태 변경에 적용되어 있습니다.
 고정 작업명, 결과(`success`, `error`, `cancelled`, `aborted`), 소요 시간(ms),
 도메인 에러 코드 또는 `INTERNAL_ERROR`를 완료 시 DEBUG 로그 한 건으로 기록합니다.
@@ -751,7 +742,7 @@ Celery ContextTask는 task_log_context로 task ID와 trace ID를 설정하고 �
 
 ## 전역 예외 로그 레벨
 
-`app/core/observability/error_logging.py`에서 전역 핸들러의 레벨을 결정합니다.
+`app/routers/errors/error_logging.py`에서 전역 핸들러의 레벨을 결정합니다.
 
 - 도메인 HTTP 5xx: 에러 코드와 관계없이 ERROR.
 - INVALID_CREDENTIALS, INVALID_TOKEN, ACCOUNT_LOCKED, INSUFFICIENT_ROLE,
@@ -799,7 +790,7 @@ make user-role EMAIL=person@example.com ROLE=user
 
 ```sh
 cd docker
-docker compose exec app .venv/bin/python -m app.manage_user_role --email person@example.com --role admin
+docker compose exec app .venv/bin/python -m app.cli.manage_user_role --email person@example.com --role admin
 ```
 
 마이그레이션이 적용된 대상 DB를 확인한 뒤 실행합니다. 계정이나 테이블을 생성하지

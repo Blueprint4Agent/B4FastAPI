@@ -2,10 +2,10 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 
 from app.routers.account_http import REFRESH_COOKIE_HEADERS, client_ip
+from app.routers.cookies import set_refresh_cookies
 from app.routers.error_contracts import AccountRoute, errors_from
 from app.usecases import sign_in
 from app.usecases.contracts.sign_in import LoginForm, LoginResponse
-from app.utils.cookies import set_refresh_cookies
 
 router = APIRouter(route_class=AccountRoute)
 

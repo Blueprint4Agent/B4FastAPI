@@ -2,21 +2,22 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.core.realtime.contracts import RealtimeStreamEvent
-from app.core.realtime.events import build_realtime_event, encode_sse_event
+from app.common.events import build_realtime_event
 from app.deps import get_current_user
 from app.main import register_exception_handlers
 from app.routers.v1 import events
 from app.usecases.contracts.account import UserResponse
+from app.usecases.contracts.events import RealtimeStreamEvent
 
 pytestmark = pytest.mark.api_test
 
 
-async def finite_stream(*, user_id, is_disconnected, last_event_id):
-    yield encode_sse_event(
+async def finite_stream(*, user_id, **kwargs):
+    yield (
         build_realtime_event(
             "connected", {"user_id": user_id, "channel": f"realtime:user:{user_id}"}
-        )
+        ),
+        None,
     )
 
 
@@ -43,7 +44,7 @@ def test_events_stream_requires_authentication(sample_user: UserResponse):
 
 def test_events_stream_returns_sse_contract(sample_user: UserResponse, monkeypatch):
     """Scenario: events stream returns text/event-stream payload when authenticated."""
-    monkeypatch.setattr("app.common.providers.application.stream_user_events", finite_stream)
+    monkeypatch.setattr("app.common.providers.realtime.stream_user_events", finite_stream)
     client = create_events_test_client(sample_user, with_user_auth=True)
 
     # When: stream endpoint is requested with injected current user.

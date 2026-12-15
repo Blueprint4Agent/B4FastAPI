@@ -9,11 +9,11 @@ from celery.exceptions import Retry
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.config.runtime import celery_config, mail_config
-from app.core.celery import mail
 from app.infrastructure.redis.hash_writer import RedisHashWriter
 from app.injection import container
 from app.modules.notification.domain.mail import MailFailureArchive, MailOptions
 from app.modules.notification.infrastructure.queue import MAIL_TASK_NAME, NotificationQueue
+from app.workers import mail
 
 
 def message(kind="signup_verification", expires_at=None):

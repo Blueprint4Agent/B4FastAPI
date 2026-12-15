@@ -1,7 +1,7 @@
 from collections.abc import Awaitable
 
 from app.common.application import TokenCleanup
-from app.core.observability.logging import get_logger
+from app.common.logging import get_logger
 
 logger = get_logger("app.session.cleanup")
 

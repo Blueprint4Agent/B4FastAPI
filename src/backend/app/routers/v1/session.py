@@ -2,11 +2,11 @@ from fastapi import APIRouter, Body, Depends, Header, Request, Response, status
 
 from app.deps import get_current_user
 from app.routers.account_http import REFRESH_COOKIE_HEADERS
+from app.routers.cookies import clear_refresh_cookies, get_refresh_cookie_value, set_refresh_cookies
 from app.routers.error_contracts import AccountRoute, errors_from
 from app.usecases import session
 from app.usecases.contracts.account import UserResponse
 from app.usecases.contracts.session import CsrfTokenResponse, RefreshResponse
-from app.utils.cookies import clear_refresh_cookies, get_refresh_cookie_value, set_refresh_cookies
 
 router = APIRouter(route_class=AccountRoute)
 

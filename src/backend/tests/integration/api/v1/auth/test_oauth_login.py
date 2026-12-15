@@ -17,7 +17,7 @@ from app.modules.inbox.module import InboxModuleImpl
 from app.modules.notification.domain.mail import MailQueue
 from app.modules.session.infrastructure.repository import RedisSessionRepository
 from app.modules.user.infrastructure.schema import User
-from app.utils.cookies import refresh_cookie_names
+from app.routers.cookies import refresh_cookie_names
 from tests.fixtures.payload_data import build_signup_payload
 
 pytestmark = pytest.mark.primary_data

@@ -1,4 +1,7 @@
+import asyncio
 import logging
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -8,29 +11,47 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette._utils import get_route_path
 
-from app.bootstrap.lifespan import lifespan
-from app.common.providers.storage import request_storage
-from app.config.runtime import application_config
-from app.core.observability.display import display_options
-from app.core.observability.health import HealthCheckResult, ReadinessResponse, get_readiness
-from app.core.observability.log_export import setup_log_export
-from app.core.observability.logging import configure_request_context_logging, get_logger
-from app.core.observability.metrics import setup_metrics
-from app.core.observability.request_context import (
+from app.common.logging import get_logger
+from app.common.providers.database import dispose_db, init_db
+from app.common.providers.display import display_options
+from app.common.providers.mail import mail_transport
+from app.common.providers.redis import redis_manager
+from app.common.providers.storage import object_storage_lifespan, request_storage
+from app.config.runtime import (
+    application_config,
+    database_config,
+    mail_config,
+    oauth_config,
+    session_config,
+    storage_config,
+)
+from app.infrastructure.database.migrations import run_startup_schema_migrations
+from app.infrastructure.observability.integration_health import INTEGRATION_HEALTH
+from app.infrastructure.observability.log_export import setup_log_export
+from app.infrastructure.observability.logging import configure_request_context_logging
+from app.infrastructure.observability.metrics import setup_metrics
+from app.infrastructure.observability.request_context import (
     add_request_context_headers,
     reset_request_context,
     resolve_request_id,
     resolve_trace_id,
     set_request_context,
 )
-from app.core.observability.startup_display import (
+from app.infrastructure.observability.startup_checks import STARTUP_CHECKS, record_startup_check
+from app.infrastructure.observability.startup_display import (
+    ShutdownDisplay,
+    StartupDisplay,
     configure_startup_console,
+    show_shutdown_farewell,
+    shutdown_step,
+    startup_phase,
+    startup_step,
 )
-from app.core.observability.tracing import setup_tracing
-from app.core.openapi import register_openapi_contracts
+from app.infrastructure.observability.tracing import setup_tracing
 from app.routers.error_contracts import swagger_schema
 from app.routers.exception_handlers import register_exception_handlers
 from app.routers.frontend import PrefixPathMiddleware, RuntimeStaticFiles, validate_frontend_path
+from app.routers.openapi import register_openapi_contracts
 from app.routers.v1 import (
     account_routers,
     admin,
@@ -45,8 +66,10 @@ from app.routers.v1 import (
     inbox,
     inquiry,
 )
-from app.usecases import startup
+from app.usecases import admin as admin_actions, startup
 from app.usecases.contracts.account import UserResponse
+from app.usecases.contracts.health import HealthCheckResult, ReadinessResponse
+from app.usecases.health import get_readiness
 
 logger = get_logger("app.main")
 
@@ -64,6 +87,89 @@ class AppConfigResponse(BaseModel):
     oauth_providers: list[str]
     bootstrap_user: UserResponse | None = None
     bootstrap_access_token: str | None = None
+
+
+@asynccontextmanager
+async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
+    await admin_actions.reset_demo_cache()
+    await INTEGRATION_HEALTH.reset()
+    STARTUP_CHECKS.clear()
+    try:
+        application_config.validate_runtime_mode()
+        session_config.validate_signing_key()
+        with startup_step("redis"):
+            await asyncio.wait_for(redis_manager.verify_startup(), timeout=5)
+        with startup_step("oauth", success="Configured"):
+            if not oauth_config.OAUTH_ENABLED:
+                logger.info("OAuth integration is disabled.")
+            else:
+                logger.info(
+                    "OAuth integration enabled (providers=%s).",
+                    ",".join(oauth_config.oauth_provider_list),
+                )
+
+            oauth_errors = oauth_config.get_oauth_validation_errors()
+            if oauth_errors:
+                raise RuntimeError("Invalid OAuth configuration: " + " ".join(oauth_errors))
+            if oauth_config.OAUTH_ENABLED:
+                logger.info("OAuth configuration validation succeeded.")
+
+            record_startup_check(
+                "oauth", "configured" if oauth_config.OAUTH_ENABLED else "disabled"
+            )
+        with startup_step(
+            "email",
+            success="Verified" if mail_config.SMTP_VALIDATE_ON_STARTUP else "Configured",
+            detail="" if mail_config.SMTP_VALIDATE_ON_STARTUP else "Connection check skipped",
+        ):
+            await mail_transport.initialize()
+        record_startup_check(
+            "email",
+            "disabled"
+            if not mail_config.EMAIL_ENABLED
+            else "ok"
+            if mail_config.SMTP_VALIDATE_ON_STARTUP
+            else "configured",
+        )
+        with startup_step("billing"):
+            billing_enabled = await startup.initialize_billing()
+        record_startup_check("billing", "ok" if billing_enabled else "disabled")
+        with startup_step("database", success="Ready"):
+            startup_phase("database", "Migrating…")
+            await run_startup_schema_migrations(database_config.DATABASE_URL)
+            logger.info("Database schema migration check complete (target=head).")
+            startup_phase("database", "Initializing…")
+            await init_db()
+            logger.info("Database initialization complete.")
+            app.state.bootstrap_user = None
+            if not application_config.LOGIN_ENABLED:
+                app.state.bootstrap_user = UserResponse.model_validate(await startup.initialize())
+        logger.info("Application startup sequence complete.")
+        yield
+    finally:
+        await admin_actions.reset_demo_cache()
+        await INTEGRATION_HEALTH.reset()
+        try:
+            with shutdown_step("database"):
+                await dispose_db()
+        finally:
+            with shutdown_step("redis"):
+                await redis_manager.close()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # The storage client is also closed if subsequent application startup fails.
+    async with AsyncExitStack() as stack:
+        with StartupDisplay(display_options()).activate():
+            await stack.enter_async_context(object_storage_lifespan(app, storage_config))
+            await stack.enter_async_context(application_lifespan(app))
+        try:
+            yield
+        finally:
+            with ShutdownDisplay(display_options(), redis_open=redis_manager.is_open).activate():
+                await stack.aclose()
+    show_shutdown_farewell(display_options())
 
 
 def create_app() -> FastAPI:

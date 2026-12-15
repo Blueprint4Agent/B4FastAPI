@@ -56,7 +56,7 @@ compatible while rolling out tasks. Do not scale Beat. In containers, do not use
 localhost for another container's Redis. Worker/Beat retries broker startup;
 Compose's detached start alone is not a worker readiness check. Use inspect ping
 and the probe via `docker compose exec celery-worker ./.venv/bin/celery -A
-app.core.celery.app:celery_app ...` (replace `...` with `inspect ping` or
+app.workers.app:celery_app ...` (replace `...` with `inspect ping` or
 `call b4fastapi.probe`).
 
 ## Execution contract

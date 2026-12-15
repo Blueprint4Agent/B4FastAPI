@@ -1,8 +1,8 @@
 from app.common.application import KeyPublisher
 from app.common.transaction import Transactions
 from app.common.usecase import errors
-from app.core.realtime import APIKeyRealtimeEventType
 from app.injection import inject
+from app.modules.api_key.domain.events import APIKeyRealtimeEventType
 from app.modules.api_key.exceptions import KeyCreationFailed
 from app.usecases.contracts.developer_access import (
     APIKeyCreateResponse,

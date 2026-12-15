@@ -150,7 +150,7 @@ def test_key_events_follow_commit_and_exclude_secrets(integration_client, monkey
     headers = {"Authorization": "Bearer " + login["access_token"]}
     events = []
 
-    async def publish(*, user_id, event_type, payload):
+    async def publish(*, event_bus, user_id, event_type, payload):
         assert user_id == login["user"]["id"]
         key = payload["api_key"]
         async with get_db() as db:
@@ -162,7 +162,7 @@ def test_key_events_follow_commit_and_exclude_secrets(integration_client, monkey
                 assert bool(stored.revoked_at) == bool(key["revoked_at"])
         events.append((event_type, key))
 
-    monkeypatch.setattr("app.core.realtime.publisher.publish_user_notification", publish)
+    monkeypatch.setattr("app.common.providers.realtime.publish_user_notification", publish)
     path = "/api/v1/api-keys"
     result = client.post(path, headers=headers, json={"name": " event-key "})
     assert result.status_code == 200

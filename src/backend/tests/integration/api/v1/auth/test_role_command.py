@@ -8,9 +8,9 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
+from app.cli.manage_user_role import change_role, main
 from app.common.providers.database import get_db
 from app.config.runtime import application_config, database_config
-from app.manage_user_role import change_role, main
 from app.modules.user.infrastructure.schema import User
 from app.usecases.contracts.account import UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
@@ -116,7 +116,7 @@ def test_role_module_runs_in_fresh_process(integration_client, role):
     backend = Path(__file__).resolve().parents[5]
     # When: invoking the same standalone module used by Make, without app.main imports.
     result = subprocess.run(
-        [sys.executable, "-m", "app.manage_user_role"],
+        [sys.executable, "-m", "app.cli.manage_user_role"],
         cwd=backend,
         env=env,
         capture_output=True,
@@ -136,7 +136,7 @@ def test_role_module_runs_in_fresh_process(integration_client, role):
     if role == "admin":
         env["ROLE"] = "manager"
         denied = subprocess.run(
-            [sys.executable, "-m", "app.manage_user_role"],
+            [sys.executable, "-m", "app.cli.manage_user_role"],
             cwd=backend,
             env=env,
             capture_output=True,

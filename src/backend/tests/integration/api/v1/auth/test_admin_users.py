@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
+from app.cli.manage_user_role import change_role
 from app.common.providers.database import get_db
-from app.manage_user_role import change_role
 from app.modules.identity.infrastructure.schema import AuthIdentity
 from app.modules.user.infrastructure.schema import User
 from app.usecases.contracts.account import UserRole

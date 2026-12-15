@@ -1,5 +1,7 @@
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from typing import Any, Protocol
+
+from app.common.events import StreamItem
 
 
 class ApplicationInfo(Protocol):
@@ -18,8 +20,14 @@ class EventStream(Protocol):
         user_id: int,
         is_disconnected: Callable[[], Awaitable[bool]],
         last_event_id: str | None,
-    ) -> AsyncIterator[str]: ...
+    ) -> AsyncGenerator[StreamItem]: ...
 
 
 class TokenCleanup(Protocol):
     async def __call__(self, operation: Awaitable[object], user_id: int) -> None: ...
+
+
+class NotificationPublisher(Protocol):
+    async def __call__(
+        self, *, user_id: int, event_type: str, payload: Mapping[str, Any] | None = None
+    ) -> None: ...

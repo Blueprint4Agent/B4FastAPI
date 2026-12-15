@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, Response
 
-from app.core.observability.service import observe_service
 from app.deps import get_current_user
 from app.routers.error_contracts import AccountRoute, errors_from
+from app.routers.observation import observe_service
 from app.usecases import billing_catalog
 from app.usecases.contracts.account import UserResponse
 from app.usecases.contracts.billing_catalog import BillingConfigResponse, BillingPlansResponse

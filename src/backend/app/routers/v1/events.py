@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends, Header, Request, status
 from fastapi.responses import StreamingResponse
 
-from app.core.error.response_contracts import current_user_error_responses
 from app.deps import get_current_user
+from app.routers.errors.response_contracts import current_user_error_responses
+from app.routers.sse import sse_frames
 from app.usecases import events
 from app.usecases.contracts.account import UserResponse
 
@@ -39,7 +40,7 @@ async def stream_events(
         last_event_id=last_event_id,
     )
     return StreamingResponse(
-        stream,
+        sse_frames(stream),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-store",

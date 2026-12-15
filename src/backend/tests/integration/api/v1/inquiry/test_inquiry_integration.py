@@ -19,9 +19,7 @@ pytestmark = pytest.mark.primary_data
 def test_private_inquiry_lifecycle_and_notifications(integration_client, monkeypatch):
     client = integration_client
     publish = AsyncMock()
-    monkeypatch.setattr(
-        "app.modules.inbox.infrastructure.events.publish_user_notification", publish
-    )
+    monkeypatch.setattr("app.common.providers.realtime.publish_user_notification", publish)
     headers = []
     for email in [
         "support-owner@example.com",
@@ -149,9 +147,7 @@ def test_inbox_failure_rolls_back_inquiry(integration_client, monkeypatch):
         == 200
     )
     publish = AsyncMock()
-    monkeypatch.setattr(
-        "app.modules.inbox.infrastructure.events.publish_user_notification", publish
-    )
+    monkeypatch.setattr("app.common.providers.realtime.publish_user_notification", publish)
     record = InboxModuleImpl.record
 
     def fail_after_record(self, **kwargs):

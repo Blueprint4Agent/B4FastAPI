@@ -7,12 +7,12 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 
+from app.common.logging import get_logger
 from app.config.runtime import storage_config
-from app.core.observability.logging import get_logger
-from app.core.observability.startup_display import shutdown_step, startup_step
 from app.infrastructure.object_storage.base import ActiveStorage, ObjectStorage, StorageError
 from app.infrastructure.object_storage.client import create_object_storage
 from app.infrastructure.object_storage.config import StorageConfig
+from app.infrastructure.observability.startup_display import shutdown_step, startup_step
 
 logger = get_logger(__name__)
 

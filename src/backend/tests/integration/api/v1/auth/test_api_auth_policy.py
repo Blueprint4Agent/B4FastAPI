@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from app.manage_user_role import change_role
+from app.cli.manage_user_role import change_role
 from app.usecases.contracts.account import UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
@@ -86,9 +86,11 @@ def test_general_routes_accept_api_key_and_mixed_invalid_bearer_is_rejected(
     _, key, _ = credentials
 
     async def finite_stream(**kwargs):
-        yield "event: connected\ndata: {}\n\n"
+        from app.common.events import build_realtime_event
 
-    monkeypatch.setattr("app.common.providers.application.stream_user_events", finite_stream)
+        yield build_realtime_event("connected"), None
+
+    monkeypatch.setattr("app.common.providers.realtime.stream_user_events", finite_stream)
     # When/Then: the ordinary operations accept API-key authentication.
     client = integration_client
     assert client.get("/api/v1/auth/me", headers=key).status_code == 200

@@ -8,10 +8,10 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select, update
 
+from app.cli.manage_notifications import retry_notification
 from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config, session_config
 from app.injection import container
-from app.manage_notifications import retry_notification
 from app.modules.notification.domain.mail import MailDelivery, MailQueue
 from app.modules.notification.domain.outbox import Notice
 from app.modules.notification.infrastructure.repository import notification_id, outbox_cipher

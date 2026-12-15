@@ -10,17 +10,17 @@ from fastapi.dependencies.utils import get_dependant
 from fastapi.routing import APIRoute
 
 from app.common.usecase import errors
-from app.core.error import (
+from app.routers.errors import (
     APIKeyErrorCode,
     AuthErrorCode,
     api_key_error_responses,
     auth_error_responses,
 )
-from app.core.error.admin_exception import AdminErrorCode, admin_error_responses
-from app.core.error.billing_exception import BillingErrorCode, billing_error_responses
-from app.core.error.inbox_exception import InboxErrorCode, inbox_error_responses
-from app.core.error.inquiry_exception import InquiryErrorCode, inquiry_error_responses
-from app.core.error.response_contracts import current_user_error_responses
+from app.routers.errors.admin_exception import AdminErrorCode, admin_error_responses
+from app.routers.errors.billing_exception import BillingErrorCode, billing_error_responses
+from app.routers.errors.inbox_exception import InboxErrorCode, inbox_error_responses
+from app.routers.errors.inquiry_exception import InquiryErrorCode, inquiry_error_responses
+from app.routers.errors.response_contracts import current_user_error_responses
 
 
 def errors_from(operation: Callable):

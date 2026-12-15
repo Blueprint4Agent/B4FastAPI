@@ -1,4 +1,4 @@
-from app.core.observability.logging import get_logger
+from app.common.logging import get_logger
 from app.infrastructure.object_storage.base import ActiveStorage, StorageError, StorageErrorCode
 
 from ..domain.storage import PhotoStorage

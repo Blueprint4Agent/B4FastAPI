@@ -3,7 +3,7 @@ from io import BytesIO
 from PIL import Image, ImageOps, UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
-from app.core.error import AuthErrorCode, AuthException
+from app.modules.profile_photo.exceptions import InvalidPhoto
 
 from ..domain.storage import PhotoEncoder
 
@@ -22,7 +22,7 @@ def normalize_image(data: bytes) -> bytes:
             image.save(output, "WEBP", quality=82, exif=b"", xmp=b"", icc_profile=b"")
             return output.getvalue()
     except (ValueError, OSError, SyntaxError, UnidentifiedImageError, Image.DecompressionBombError):
-        raise AuthException(code=AuthErrorCode.PROFILE_PHOTO_INVALID) from None
+        raise InvalidPhoto() from None
 
 
 class WebPEncoder(PhotoEncoder):

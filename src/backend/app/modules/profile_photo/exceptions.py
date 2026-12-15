@@ -23,3 +23,7 @@ class PhotoConflict(DomainError):
 
 class PhotoUpdateFailed(DomainError):
     code = "PROFILE_UPDATE_FAILED"
+
+
+class InvalidPhoto(DomainError):
+    code = "PROFILE_PHOTO_INVALID"

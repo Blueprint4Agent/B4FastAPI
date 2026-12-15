@@ -1,5 +1,5 @@
+from app.common.logging import get_logger, mask_email
 from app.config.runtime import mail_config
-from app.core.observability.logging import get_logger, mask_email
 from app.infrastructure.mail.interface import MailMessage, MailTransport
 
 from ..domain.mail import MailDelivery, MailJob, MailOptions, MailOptionsSource

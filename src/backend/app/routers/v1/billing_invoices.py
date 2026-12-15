@@ -2,9 +2,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Response
 
-from app.core.observability.service import observe_service
 from app.deps import get_current_user
 from app.routers.error_contracts import AccountRoute, errors_from
+from app.routers.observation import observe_service
 from app.usecases import billing_invoices as invoices
 from app.usecases.contracts.account import UserResponse
 from app.usecases.contracts.billing_invoices import BillingInvoiceDetail, BillingInvoicesResponse

@@ -1,20 +1,23 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 
+from app.common.health import DependencyProbe
 from app.common.providers.database import get_engine
 from app.common.providers.mail import mail_transport
 from app.common.providers.redis import cache_connection
 from app.common.providers.storage import request_storage, storage_connection
 from app.config.runtime import application_config, billing_config, mail_config, oauth_config
-from app.core.observability.health import check_dependencies
-from app.core.observability.integration_health import INTEGRATION_HEALTH
-from app.core.observability.startup_checks import STARTUP_CHECKS, StartupCheck
+from app.infrastructure.observability.integration_health import INTEGRATION_HEALTH
+from app.infrastructure.observability.startup_checks import STARTUP_CHECKS, StartupCheck
 
 from ..domain.policy import StatusPolicy, StatusReport
 from ..domain.ports import DemoEnabled, StatusProbe
 
 
 class SystemProbe(StatusProbe):
+    def __init__(self, check_dependencies: DependencyProbe):
+        self._check_dependencies = check_dependencies
+
     async def read(
         self,
         *,
@@ -30,7 +33,7 @@ class SystemProbe(StatusProbe):
             await storage.check_connection()
 
         checks, email_check, billing_check, storage_check = await asyncio.gather(
-            check_dependencies(),
+            self._check_dependencies(),
             INTEGRATION_HEALTH.check("email", email_enabled, mail_transport.check_connection),
             INTEGRATION_HEALTH.check("billing", billing_enabled, billing_probe),
             INTEGRATION_HEALTH.check("object_storage", True, storage_probe),

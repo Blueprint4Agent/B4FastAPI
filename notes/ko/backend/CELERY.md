@@ -50,7 +50,7 @@ Beat는 계속 선택 사항이며 일정 변경 시 docker-celery-up으로 갱�
 API와 worker의 task 계약 호환성을 유지합니다.
 컨테이너 간 Redis 주소에 localhost를 쓰지 않습니다. 시작 재시도는 있지만
 Compose 시작 성공이 worker 준비 완료를 뜻하지는 않습니다. worker 컨테이너에서
-`./.venv/bin/celery -A app.core.celery.app:celery_app inspect ping` 및
+`./.venv/bin/celery -A app.workers.app:celery_app inspect ping` 및
 `call b4fastapi.probe`로 확인합니다. API readiness는 Celery 상태를 검사하지 않습니다.
 
 ## 실행 규칙

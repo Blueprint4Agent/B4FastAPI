@@ -4,20 +4,7 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.common.exceptions import DomainError
-from app.core.error import (
-    APIKeyErrorCode,
-    APIKeyException,
-    AuthErrorCode,
-    AuthException,
-    ServiceException,
-    service_exception_to_http,
-)
-from app.core.error.admin_exception import AdminErrorCode, AdminException
-from app.core.error.billing_exception import BillingErrorCode, BillingException
-from app.core.error.inbox_exception import InboxErrorCode, InboxException
-from app.core.error.inquiry_exception import InquiryErrorCode, InquiryException
-from app.core.observability.error_logging import exception_log_level
-from app.core.observability.logging import get_logger
+from app.common.logging import get_logger
 from app.modules.admin.exceptions import AdminError
 from app.modules.api_key.exceptions import APIKeyError
 from app.modules.authorization.exceptions import CredentialOwnerMismatch, CredentialsRequired
@@ -33,6 +20,19 @@ from app.modules.oauth.exceptions import (
 )
 from app.modules.session.exceptions import InvalidAccessToken, MissingRefreshCredentials
 from app.modules.verification.exceptions import InvalidEmailLink, InvalidResetLink
+from app.routers.errors import (
+    APIKeyErrorCode,
+    APIKeyException,
+    AuthErrorCode,
+    AuthException,
+    ServiceException,
+    service_exception_to_http,
+)
+from app.routers.errors.admin_exception import AdminErrorCode, AdminException
+from app.routers.errors.billing_exception import BillingErrorCode, BillingException
+from app.routers.errors.error_logging import exception_log_level
+from app.routers.errors.inbox_exception import InboxErrorCode, InboxException
+from app.routers.errors.inquiry_exception import InquiryErrorCode, InquiryException
 from app.usecases import oauth
 
 logger = get_logger("app.main")

@@ -9,7 +9,6 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "src/backend/app"
 DB_MODULES = (
-    "app.core.db",
     "app.infrastructure.database",
     "app.common.providers.database",
     "sqlalchemy",
@@ -20,7 +19,7 @@ DB_MODULES = (
     "psycopg2",
     "databases",
 )
-SCHEMA_BASES = {"pydantic.BaseModel", "enum.Enum", "enum.StrEnum", "enum.IntEnum"}
+SCHEMA_BASES = {"pydantic.BaseModel", "pydantic.RootModel", "enum.Enum", "enum.StrEnum", "enum.IntEnum"}
 
 
 def within(name: str, prefix: str) -> bool:
@@ -55,18 +54,17 @@ def qualified(node: ast.expr, bindings: dict[str, str]) -> str:
 # External ports available to each infrastructure adapter.
 ADAPTER_IMPORTS = {
     "profile_photo": {
-        "app.core.observability.logging.get_logger",
+        "app.common.logging.get_logger",
         "app.infrastructure.object_storage.base.ObjectStorage", "app.infrastructure.object_storage.base.StorageError",
-        "app.infrastructure.object_storage.base.StorageErrorCode", "app.core.error.AuthErrorCode",
-        "app.core.error.AuthException",
+        "app.infrastructure.object_storage.base.StorageErrorCode",
     },
     "notification": {
         "app.infrastructure.redis.interface.HashWriter",
         "app.infrastructure.mail.interface.MailMessage",
         "app.infrastructure.mail.interface.MailTransport",
         "app.infrastructure.celery.interface.TaskPublisher",
-        "app.core.observability.logging.get_logger",
-        "app.core.observability.logging.mask_email",
+        "app.common.logging.get_logger",
+        "app.common.logging.mask_email",
     },
 }
 
@@ -78,7 +76,7 @@ ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
 
 WORKFLOW_IMPORTS = {
     "app.common.usecase.errors",
-    "app.core.error.failures.operation_failure",
+    "app.common.exceptions.operation_failure",
     "app.modules.user.exceptions.OAuthSignupFailed", "app.modules.user.exceptions.InvalidRegistration",
     "app.modules.api_key.exceptions.KeyCreationFailed",
     "app.modules.user.exceptions.AccountDeletionFailed", "app.modules.user.exceptions.DeletionCodeSendFailed",
@@ -94,7 +92,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
     parts = module.split(".")
     dependency = target.split(".")
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
-    if any(within(target, prefix) for prefix in ("app.services", "app.models", "app.bindings")):
+    if any(within(target, prefix) for prefix in ("app.services", "app.models", "app.bindings", "app.bootstrap", "app.utils", "app.core")):
         return False
     if within(module,"app.usecases") and not within(module,"app.usecases.contracts"):
         if target in {"app.injection.inject", "app.common.transaction.Transactions"}:
@@ -104,7 +102,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         if target in {"app.modules.authorization.interface.AccessSettings", "app.modules.oauth.interface.OAuthSettings"}:
             return True
         if target in {
-            "app.usecases.events": {"app.common.application.EventStream"},
+            "app.usecases.events": {"app.common.application.EventStream", "app.common.events.StreamItem"},
             "app.usecases.developer_access": {"app.common.application.KeyPublisher"},
             "app.usecases.my_account": {"app.common.application.TokenCleanup"},
             "app.usecases.startup": {"app.common.application.ApplicationInfo"},
@@ -114,19 +112,19 @@ def modular_import_allowed(module: str, target: str) -> bool:
     if module == "app.modules.admin.infrastructure.status" and target in {
         "app.common.providers.database.get_engine", "app.common.providers.mail.mail_transport",
         "app.common.providers.redis.cache_connection", "app.common.providers.storage.storage_connection",
-        "app.common.providers.storage.request_storage", "app.core.observability.health.check_dependencies",
-        "app.core.observability.integration_health.INTEGRATION_HEALTH",
-        "app.core.observability.startup_checks.STARTUP_CHECKS", "app.core.observability.startup_checks.StartupCheck",
+        "app.common.providers.storage.request_storage", "app.common.health.DependencyProbe",
+        "app.infrastructure.observability.integration_health.INTEGRATION_HEALTH",
+        "app.infrastructure.observability.startup_checks.STARTUP_CHECKS", "app.infrastructure.observability.startup_checks.StartupCheck",
     }:
         return True
-    if module == "app.bootstrap.lifespan" and any(
+    if module == "app.main" and any(
         within(target, path) for path in (
             "app.modules.billing", "app.services.billing",
             "app.config.runtime.billing_config",
         )
     ):
         return False
-    if module == "app.modules.billing.infrastructure.provider" and target == "app.core.observability.logging.get_logger":
+    if module == "app.modules.billing.infrastructure.provider" and target == "app.common.logging.get_logger":
         return True
     if module == "app.usecases.user_directory" and target == "app.modules.user.exceptions.DirectoryFailed":
         return True
@@ -136,15 +134,17 @@ def modular_import_allowed(module: str, target: str) -> bool:
     }:
         return True
     if module == "app.usecases.developer_access" and target in {
-        "app.core.realtime.APIKeyRealtimeEventType"
+        "app.modules.api_key.domain.events.APIKeyRealtimeEventType"
     }:
         return True
+    if module == "app.usecases.health":
+        return target in {"app.common.health.DependencyProbe", "app.usecases.contracts.health.ReadinessResponse"}
     if module == "app.usecases.integration_health":
         return within(target, module)
-    if module == "app.core.celery.billing":
+    if module == "app.workers.billing":
         return standard or target in {
-            "app.common.providers.database.dispose_db", "app.core.celery.app.celery_app",
-            "app.core.observability.logging.get_logger",
+            "app.common.providers.database.dispose_db", "app.workers.app.celery_app",
+            "app.common.logging.get_logger",
             "app.usecases.billing_subscription.reconcile_subscriptions",
         }
     if module == "app.deps" or (module.startswith("app.routers.v1.") and parts[3] in ACCOUNT_ROUTES):
@@ -158,11 +158,11 @@ def modular_import_allowed(module: str, target: str) -> bool:
         if standard or within(target, "fastapi"):
             return True
         return target in {
-            "app.routers.account_http.client_ip", "app.core.observability.logging.get_logger",
-            "app.core.observability.service.observe_service", "app.routers.error_contracts.AccountRoute",
+            "app.routers.account_http.client_ip", "app.common.logging.get_logger",
+            "app.routers.observation.observe_service", "app.routers.error_contracts.AccountRoute",
             "app.routers.error_contracts.errors_from", "app.routers.account_http.preferred_language",
-            "app.routers.account_http.REFRESH_COOKIE_HEADERS", "app.routers.account_http.email_language", "app.utils.cookies.get_refresh_cookie_value",
-            "app.utils.cookies.set_refresh_cookies", "app.utils.cookies.clear_refresh_cookies",
+            "app.routers.account_http.REFRESH_COOKIE_HEADERS", "app.routers.account_http.email_language", "app.routers.cookies.get_refresh_cookie_value",
+            "app.routers.cookies.set_refresh_cookies", "app.routers.cookies.clear_refresh_cookies",
             "app.deps.get_current_user", "app.deps.get_current_directory_user",
             "app.deps.get_current_session_user",
         } or within(target, "app.routers.list_query")
@@ -170,6 +170,11 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return standard or target in {
             "app.usecases.contracts.account.UserResponse",
         }
+    if module == "app.usecases.contracts.events" and target in {
+        "app.common.events.RealtimeEvent", "app.modules.api_key.domain.events.APIKeyRealtimeEventType",
+        "app.modules.inbox.domain.events.InboxRealtimeEventType",
+    }:
+        return True
     if module=="app.usecases.contracts.principal":
         return standard or target in {"app.common.usecase.BaseOutput", "app.modules.user.interface.UserInfo"}
     if within(module, "app.usecases.contracts"):
@@ -254,9 +259,10 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.infrastructure.database.interface.OpenSession",
         } or target in {
             "profile_photo":{"app.infrastructure.object_storage.base.ActiveStorage"},
-            "inbox":{"app.core.realtime.domain_events.inbox.InboxRealtimeEventType",
-                     "app.core.realtime.publisher.publish_user_notification"},
-            "session":{"app.common.application.TokenCleanup","app.core.observability.logging.get_logger"},
+            "inbox":{"app.modules.inbox.domain.events.InboxRealtimeEventType",
+                     "app.common.application.NotificationPublisher"},
+            "api_key":{"app.common.application.KeyPublisher", "app.common.application.NotificationPublisher"},
+            "session":{"app.common.application.TokenCleanup","app.common.logging.get_logger"},
         }.get(owner, ()) or (target=="app.infrastructure.redis.interface.RedisSource"
             and owner in {"session","login_attempt","verification","oauth"})
     ):
@@ -323,16 +329,18 @@ def main() -> int:
 
     errors = []
     for path, (module, tree, refs) in files.items():
+        if within(module, "app.core"):
+            errors.append(f"{path.relative_to(ROOT)}: retired core package")
         if within(module,"app.modules") and len(module.split("."))==3 and tree.body:
             errors.append(f"{path.relative_to(ROOT)}: module package entry points must stay empty")
         router = within(module, "app.routers")
         lower = any(
             within(module, f"app.{layer}")
-            for layer in ("core", "models", "services", "utils", "modules", "usecases")
+            for layer in ("workers", "modules", "usecases")
         )
         config_owner = module in {
             "app.config.application", "app.config.runtime",
-            "app.manage_user_role",  # EMAIL and ROLE are CLI inputs.
+            "app.cli.manage_user_role",  # EMAIL and ROLE are CLI inputs.
         } or (".infrastructure." in module and module.endswith(".config"))
         restricted = module == "app.deps" or any(
             within(module, "app." + layer)
@@ -367,9 +375,13 @@ def main() -> int:
             if within(module, "app.common.providers") and within(target, "app.modules"):
                 reason = "domain packages own their concrete adapters"
             if within(module, "app.infrastructure") and target.startswith("app.") and not (
-                within(target, "app.infrastructure") or any(
+                within(target, "app.infrastructure") or (
+                    within(module, "app.infrastructure.observability")
+                    and target in {"app.config.runtime.application_config", "app.config.runtime.telemetry_config"}
+                ) or any(
                     within(target, prefix) for prefix in (
-                        "app.common.exceptions", "app.common.transaction", "app.common.usecase"
+                        "app.common.exceptions", "app.common.transaction", "app.common.usecase",
+                        "app.common.logging", "app.common.events", "app.common.health"
                     )
                 )
             ):
@@ -377,7 +389,7 @@ def main() -> int:
             adapter = within(module, "app.modules") and ".infrastructure." in module
             settings = {
                 "app.routers.account_http": {"app.config.runtime.trust_proxy_headers"},
-                "app.utils.cookies": {"app.config.runtime.cookie_path", "app.config.runtime.cookie_lifetime"},
+                "app.routers.cookies": {"app.config.runtime.cookie_path", "app.config.runtime.cookie_lifetime"},
             }
             if restricted and not adapter and target not in settings.get(module, ()) and (within(target, "app.config") or (
                 ".infrastructure." in target and "config" in target.split(".") and ".infrastructure." not in module

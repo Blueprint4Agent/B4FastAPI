@@ -58,15 +58,23 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
                            "app.modules.billing.domain.provider.PaymentSession"):
                 self.assertFalse(allowed(operation, target), target)
 
+    def test_retired_packages_and_transport_boundaries(self):
+        allowed = checker.modular_import_allowed
+        for target in ("app.core.error", "app.bootstrap.lifespan", "app.utils.cookies"):
+            self.assertFalse(allowed("app.main", target))
+        self.assertFalse(allowed("app.modules.profile_photo.infrastructure.image", "app.routers.errors.AuthException"))
+        self.assertFalse(allowed("app.modules.inbox.infrastructure.events", "app.infrastructure.realtime.publisher.publish_user_notification"))
+        self.assertFalse(allowed("app.usecases.health", "app.common.providers.health.check_dependencies"))
+
     def test_billing_probe_boundaries(self):
         allowed = checker.modular_import_allowed
-        for caller in ("app.bootstrap.lifespan", "app.routers.v1.admin",
+        for caller in ("app.main", "app.routers.v1.admin",
                        "app.usecases.startup.initialize_billing",
                        "app.usecases.integration_health.check_billing_connection"):
             for target in ("app.services.billing.BillingService", "app.modules.billing.payments",
                            "app.config.runtime.billing_config", "app.modules.billing.infrastructure.provider.StripeProvider"):
                 self.assertFalse(allowed(caller, target))
-        self.assertTrue(allowed("app.bootstrap.lifespan", "app.usecases.startup"))
+        self.assertTrue(allowed("app.main", "app.usecases.startup"))
         self.assertTrue(allowed("app.usecases.admin", "app.usecases.integration_health.check_billing_connection"))
 
     def test_admin_ownership(self):
@@ -83,7 +91,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
             self.assertFalse(allowed("app.usecases.admin.demo_users", target))
 
     def test_billing_reconciliation_boundary(self):
-        worker = "app.core.celery.billing"
+        worker = "app.workers.billing"
         allowed = checker.modular_import_allowed
         self.assertTrue(allowed(worker, "app.usecases.billing_subscription.reconcile_subscriptions"))
         for target in ("app.services.billing_reconciliation.reconcile_subscriptions",

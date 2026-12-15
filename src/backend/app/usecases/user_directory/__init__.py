@@ -1,6 +1,6 @@
+from app.common.exceptions import operation_failure
 from app.common.transaction import Transactions
 from app.common.usecase import errors
-from app.core.error.failures import operation_failure
 from app.injection import inject
 from app.modules.user.exceptions import DirectoryFailed
 from app.modules.user.interface import AccountModule

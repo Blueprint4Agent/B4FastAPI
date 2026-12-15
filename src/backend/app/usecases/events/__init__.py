@@ -1,8 +1,9 @@
 """Stream events for the authenticated account."""
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 
 from app.common.application import EventStream
+from app.common.events import StreamItem
 from app.injection import inject
 from app.usecases.contracts.account import UserResponse
 
@@ -14,7 +15,7 @@ def stream_events(
     is_disconnected: Callable[[], Awaitable[bool]],
     last_event_id: str | None,
     stream_user_events: EventStream,
-) -> AsyncIterator[str]:
+) -> AsyncGenerator[StreamItem]:
     return stream_user_events(
         user_id=current_user.id, is_disconnected=is_disconnected, last_event_id=last_event_id
     )

@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, Query
 
-from app.core.observability.service import observe_service
 from app.deps import get_current_directory_user
 from app.routers.error_contracts import AccountRoute, errors_from
 from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
+from app.routers.observation import observe_service
 from app.usecases import user_directory
 from app.usecases.contracts.account import UserResponse, UserRole
 from app.usecases.contracts.user_directory import AdminUserListResponse, UserRoleStatsResponse

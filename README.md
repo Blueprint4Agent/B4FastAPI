@@ -509,7 +509,7 @@ This uses the backend environment (`src/backend/.env` and exported variables), n
 
 ```sh
 cd docker
-docker compose exec app .venv/bin/python -m app.manage_user_role --email person@example.com --role admin
+docker compose exec app .venv/bin/python -m app.cli.manage_user_role --email person@example.com --role admin
 ```
 
 Run only against the intended database after migrations. The command creates no accounts

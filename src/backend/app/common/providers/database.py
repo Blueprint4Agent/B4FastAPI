@@ -7,10 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.common.transaction import Transactions
 from app.config.runtime import database_config
-from app.core.observability.tracing import instrument_sqlalchemy_engine
 from app.infrastructure.database.config import DatabaseConfig
 from app.infrastructure.database.interface import CurrentSession, OpenSession
 from app.infrastructure.database.session import Database
+from app.infrastructure.observability.tracing import instrument_sqlalchemy_engine
 from app.infrastructure.transaction import TransactionExecutor
 
 _database: Database | None = None

@@ -1,11 +1,11 @@
 from functools import cache
 
 from app.config.runtime import celery_config
-from app.core.celery.context import ContextTask
-from app.core.observability.request_context import get_trace_id
 from app.infrastructure.celery.client import CeleryPublisher, create_client
 from app.infrastructure.celery.config import CeleryConfig
+from app.infrastructure.celery.context import ContextTask
 from app.infrastructure.celery.interface import TaskPublisher
+from app.infrastructure.observability.request_context import get_trace_id
 
 
 def create_celery_app(settings: CeleryConfig):
@@ -13,10 +13,10 @@ def create_celery_app(settings: CeleryConfig):
         settings,
         task_cls=ContextTask,
         include=[
-            "app.core.celery.tasks",
-            "app.core.celery.mail",
-            "app.core.celery.notifications",
-            "app.core.celery.billing",
+            "app.workers.tasks",
+            "app.workers.mail",
+            "app.workers.notifications",
+            "app.workers.billing",
         ],
         beat_schedule={
             "lifecycle-mail-outbox": {"task": "b4fastapi.notifications.drain", "schedule": 60.0},

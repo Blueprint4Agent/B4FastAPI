@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from app.deps import get_current_session_user, get_current_user
 from app.routers.account_http import email_language, preferred_language
+from app.routers.cookies import clear_refresh_cookies
 from app.routers.error_contracts import AccountRoute, errors_from
 from app.usecases import my_account
 from app.usecases.contracts.account import ResetPasswordResponse, UserResponse
@@ -12,7 +13,6 @@ from app.usecases.contracts.my_account import (
     UpdateProfileForm,
     VerifyAccountCodeForm,
 )
-from app.utils.cookies import clear_refresh_cookies
 
 router = APIRouter(route_class=AccountRoute)
 

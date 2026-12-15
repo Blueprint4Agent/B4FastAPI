@@ -3,12 +3,12 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import RedirectResponse
 
-from app.core.observability.logging import get_logger
+from app.common.logging import get_logger
 from app.routers.account_http import REFRESH_COOKIE_HEADERS, client_ip, email_language
+from app.routers.cookies import set_refresh_cookies
 from app.routers.error_contracts import AccountRoute, errors_from
 from app.usecases import oauth
 from app.usecases.contracts.oauth import OAuthProvider, OAuthProvidersResponse
-from app.utils.cookies import set_refresh_cookies
 
 router = APIRouter(route_class=AccountRoute)
 logger = get_logger("app.router.oauth")

@@ -1,8 +1,8 @@
 import asyncio
 
-from app.core.observability import integration_health
-from app.core.observability.integration_health import IntegrationHealth
 from app.infrastructure.mail.config import MailConfig
+from app.infrastructure.observability import integration_health
+from app.infrastructure.observability.integration_health import IntegrationHealth
 
 
 def test_provider_checks_share_inflight_and_cache(monkeypatch):

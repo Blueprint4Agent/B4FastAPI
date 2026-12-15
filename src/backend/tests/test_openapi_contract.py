@@ -7,13 +7,14 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.error import AuthErrorCode, AuthException
-from app.core.observability.health import ReadinessResponse
-from app.core.realtime.contracts import RealtimeStreamEvent
-from app.core.realtime.events import build_realtime_event, encode_sse_event
+from app.common.events import build_realtime_event
 from app.deps import get_current_user
 from app.main import create_app
+from app.routers.errors import AuthErrorCode, AuthException
+from app.routers.sse import encode_sse_event
 from app.usecases import my_account
+from app.usecases.contracts.events import RealtimeStreamEvent
+from app.usecases.contracts.health import ReadinessResponse
 
 pytestmark = pytest.mark.api_test
 

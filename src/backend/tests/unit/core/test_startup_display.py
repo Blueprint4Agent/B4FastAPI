@@ -7,10 +7,10 @@ import pytest
 from fastapi import FastAPI
 from rich.console import Console
 
+from app.common.logging import get_logger
+from app.common.providers.display import DisplayOptions
 from app.config.runtime import redis_config
-from app.core.observability.display import DisplayOptions
-from app.core.observability.logging import get_logger
-from app.core.observability.startup_display import (
+from app.infrastructure.observability.startup_display import (
     StartupDisplay,
     StartupPreludeFilter,
     configure_startup_console,
@@ -20,7 +20,7 @@ from app.core.observability.startup_display import (
 
 @pytest.fixture
 def settings():
-    from app.core.observability.display import display_options
+    from app.common.providers.display import display_options
 
     options = display_options()
     options.EMAIL_BRAND_NAME = "B4A"
@@ -40,7 +40,7 @@ def settings():
 @pytest.mark.parametrize("mode", ["plain", "auto"])
 def test_configured_brand_replaces_logo_and_farewell(settings, console_logs, monkeypatch, mode):
     # Given: a configured project instead of the template's default brand.
-    from app.core.observability import startup_display as presentation
+    from app.infrastructure.observability import startup_display as presentation
 
     settings.EMAIL_BRAND_NAME = "Acme"
     settings.STARTUP_DISPLAY = mode
@@ -234,7 +234,7 @@ def test_storage_stack_follows_selected_provider(settings, provider, expected):
 
 def test_lifespan_failure_closes_storage_and_does_not_migrate(settings, monkeypatch, console_logs):
     """Scenario: SMTP failure aborts startup, closes storage and never initializes DB."""
-    import app.bootstrap.lifespan as lifecycle
+    import app.main as lifecycle
 
     # Given: real lifespan orchestration with isolated service boundaries.
     monkeypatch.setattr(lifecycle, "display_options", lambda: settings)
@@ -274,7 +274,7 @@ def test_shutdown_closes_resources_before_farewell(
     settings, monkeypatch, console_logs, cleanup_fails
 ):
     """Scenario: cleanup reports each resource and says goodbye only after complete success."""
-    import app.bootstrap.lifespan as lifecycle
+    import app.main as lifecycle
 
     # Given: successful startup with tracked cleanup order and a lazily unused Redis client.
     monkeypatch.setattr(lifecycle, "display_options", lambda: settings)
@@ -364,7 +364,7 @@ def test_cache_failure_aborts_before_integrations_and_closes_storage(
     settings, monkeypatch, console_logs
 ):
     """Scenario: failed Redis startup cannot become a green check or reach SMTP/DB."""
-    import app.bootstrap.lifespan as lifecycle
+    import app.main as lifecycle
 
     # Given: a failing cache probe and safe cleanup boundaries.
     monkeypatch.setattr(lifecycle, "display_options", lambda: settings)

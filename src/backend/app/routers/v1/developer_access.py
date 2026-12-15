@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends
 
-from app.core.observability.logging import get_logger
-from app.core.observability.service import observe_service
+from app.common.logging import get_logger
 from app.deps import get_current_user
 from app.routers.error_contracts import AccountRoute, errors_from
+from app.routers.observation import observe_service
 from app.usecases import developer_access
 from app.usecases.contracts.account import UserResponse
 from app.usecases.contracts.developer_access import (

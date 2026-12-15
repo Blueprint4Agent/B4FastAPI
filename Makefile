@@ -115,10 +115,10 @@ frontend-build-sync: ## Regenerate local pinned types, then build B4React dist
 
 .PHONY: contract-export contract-check frontend-api-generate frontend-typecheck
 contract-export: ## Export the OpenAPI baseline without running a server
-	cd $(BACKEND_DIR) && $(UV) run python -m app.export_openapi ../../contracts/openapi.json
+	cd $(BACKEND_DIR) && $(UV) run python -m app.cli.export_openapi ../../contracts/openapi.json
 
 contract-check: frontend-contract-check ## Check backend export and pinned frontend baseline
-	cd $(BACKEND_DIR) && $(UV) run python -m app.export_openapi ../../contracts/openapi.json --check
+	cd $(BACKEND_DIR) && $(UV) run python -m app.cli.export_openapi ../../contracts/openapi.json --check
 
 frontend-api-generate: ## Generate types from B4React own pinned baseline
 	cd $(FRONTEND_DIR) && $(NPM) run generate:api:contract
@@ -209,7 +209,7 @@ db-migrate: ## Apply all pending migrations to the configured backend database
 export EMAIL ROLE
 .PHONY: user-role
 user-role: ## Set an existing account role: EMAIL=address ROLE=admin|manager|user
-	cd $(BACKEND_DIR) && $(UV) run python -m app.manage_user_role
+	cd $(BACKEND_DIR) && $(UV) run python -m app.cli.manage_user_role
 
 .PHONY: frontend-react-performance-check frontend-test-routes
 frontend-react-performance-check: ## Validate frontend state and memo optimization safeguards
@@ -270,16 +270,16 @@ CELERY_BEAT_SCHEDULE ?= /tmp/b4fastapi-celerybeat
 
 .PHONY: celery-worker celery-beat celery-ping celery-probe
 celery-worker: ## Run standalone Celery worker (local default: solo; Linux production: prefork)
-	cd $(BACKEND_DIR) && $(UV) run celery -A app.core.celery.app:celery_app worker --loglevel=INFO --pool=$(CELERY_POOL) --concurrency=$(CELERY_CONCURRENCY)
+	cd $(BACKEND_DIR) && $(UV) run celery -A app.workers.app:celery_app worker --loglevel=INFO --pool=$(CELERY_POOL) --concurrency=$(CELERY_CONCURRENCY)
 
 celery-beat: ## Run the single scheduler; no business schedules enabled by default
-	cd $(BACKEND_DIR) && $(UV) run celery -A app.core.celery.app:celery_app beat --loglevel=INFO --schedule=$(CELERY_BEAT_SCHEDULE)
+	cd $(BACKEND_DIR) && $(UV) run celery -A app.workers.app:celery_app beat --loglevel=INFO --schedule=$(CELERY_BEAT_SCHEDULE)
 
 celery-ping: ## Check running Celery workers through the configured broker
-	cd $(BACKEND_DIR) && $(UV) run celery -A app.core.celery.app:celery_app inspect ping --timeout=5
+	cd $(BACKEND_DIR) && $(UV) run celery -A app.workers.app:celery_app inspect ping --timeout=5
 
 celery-probe: ## Send a harmless task; confirm completion and task ID in worker logs
-	cd $(BACKEND_DIR) && $(UV) run celery -A app.core.celery.app:celery_app call b4fastapi.probe
+	cd $(BACKEND_DIR) && $(UV) run celery -A app.workers.app:celery_app call b4fastapi.probe
 
 .PHONY: docker-celery-up docker-celery-down
 docker-celery-up: ## Start opt-in Celery worker and singleton Beat using the app image

@@ -175,7 +175,7 @@ def test_live_configuration_requires_https(configured, transport, monkeypatch):
 @pytest.mark.parametrize("reject", [False, True, "authentication"])
 def test_lifespan_waits_for_stripe_before_migrations(configured, transport, monkeypatch, reject):
     """Scenario: FastAPI startup only proceeds after the actual Stripe initializer succeeds."""
-    import app.bootstrap.lifespan as lifecycle
+    import app.main as lifecycle
     from app.main import create_app
 
     # Given: isolated application dependencies and the actual Stripe SDK probe.

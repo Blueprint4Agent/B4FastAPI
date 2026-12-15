@@ -6,9 +6,12 @@ import pytest
 from celery.contrib.testing.worker import start_worker
 
 from app.common.providers.celery import create_celery_app, task_publisher
-from app.core.observability.request_context import reset_request_context, set_request_context
-from app.core.observability.task_context import get_task_context
 from app.infrastructure.celery.config import CeleryConfig
+from app.infrastructure.observability.request_context import (
+    reset_request_context,
+    set_request_context,
+)
+from app.infrastructure.observability.task_context import get_task_context
 from app.infrastructure.redis.config import RedisSettings
 
 
@@ -86,7 +89,7 @@ def test_publish_failure_is_not_reported_as_success(monkeypatch) -> None:
 def test_worker_consumes_messages_and_clears_context(monkeypatch) -> None:
     """Scenario: a real worker consumes serialized messages and isolates task context."""
     # Given: isolated transports and SMTP startup (never use developer credentials).
-    monkeypatch.setattr("app.core.celery.mail.mail_transport.initialize", AsyncMock())
+    monkeypatch.setattr("app.workers.mail.mail_transport.initialize", AsyncMock())
     app = create_celery_app(
         CeleryConfig(
             REDIS_URL="redis://localhost:6379/0",
@@ -121,8 +124,8 @@ def test_worker_consumes_messages_and_clears_context(monkeypatch) -> None:
 
 
 def test_billing_worker_reports_failed_users_and_always_disposes_db(monkeypatch):
-    from app.core.celery import billing
     from app.usecases import billing_subscription
+    from app.workers import billing
 
     reconcile = AsyncMock(side_effect=[(17,), RuntimeError("batch lookup failed")])
     dispose = AsyncMock()

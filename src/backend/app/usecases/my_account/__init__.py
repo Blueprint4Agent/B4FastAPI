@@ -1,9 +1,9 @@
 from collections.abc import AsyncIterable
 
 from app.common.application import TokenCleanup
+from app.common.exceptions import operation_failure
 from app.common.transaction import Transactions
 from app.common.usecase import errors
-from app.core.error.failures import operation_failure
 from app.injection import inject
 from app.modules.authorization.interface import AccessSettings
 from app.modules.notification.interface import NotificationModule

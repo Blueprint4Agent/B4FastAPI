@@ -102,9 +102,7 @@ def test_inbox_ownership_read_idempotency_and_high_water(integration_client, mon
     owner = asyncio.run(seed())
     # Given: a committed record for each owner and best-effort realtime publication.
     publish = AsyncMock()
-    monkeypatch.setattr(
-        "app.modules.inbox.infrastructure.events.publish_user_notification", publish
-    )
+    monkeypatch.setattr("app.common.providers.realtime.publish_user_notification", publish)
     first = client.get("/api/v1/inbox", headers=headers[0])
     assert first.headers["cache-control"] == "no-store"
     data = first.json()
@@ -194,9 +192,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
 
     monkeypatch.setattr(container().resolve(BillingModule), "sync_subscription", AsyncMock())
     publish = AsyncMock()
-    monkeypatch.setattr(
-        "app.modules.inbox.infrastructure.events.publish_user_notification", publish
-    )
+    monkeypatch.setattr("app.common.providers.realtime.publish_user_notification", publish)
 
     async def scenario():
         async with get_db() as db:
@@ -249,9 +245,7 @@ def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
     from app.usecases import inbox
 
     client = integration_client
-    monkeypatch.setattr(
-        "app.modules.inbox.infrastructure.events.publish_user_notification", AsyncMock()
-    )
+    monkeypatch.setattr("app.common.providers.realtime.publish_user_notification", AsyncMock())
     headers = []
     for email in ["delete-owner@example.com", "delete-other@example.com"]:
         client.post("/api/v1/auth/signup", json=build_signup_payload(email=email))
@@ -329,9 +323,7 @@ def test_inbox_rollback_does_not_publish(integration_client, monkeypatch):
         == 200
     )
     publish = AsyncMock()
-    monkeypatch.setattr(
-        "app.modules.inbox.infrastructure.events.publish_user_notification", publish
-    )
+    monkeypatch.setattr("app.common.providers.realtime.publish_user_notification", publish)
 
     async def scenario():
         # Given: one unread welcome item.
