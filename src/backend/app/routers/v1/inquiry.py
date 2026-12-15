@@ -2,15 +2,14 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.common.pagination import PageResponse
-from app.deps import get_current_admin_user, get_current_user
-from app.routers.account import UserResponse
-from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
-from app.routers.observation import observe_service
-from app.routers.openapi import error_responses
+from app.http.dependencies.authentication import AdminUser, CurrentUser
+from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
+from app.http.observation import observe_service
+from app.http.openapi import error_responses
 from app.usecases.inquiry.change_status import change_status as change_status_action
 from app.usecases.inquiry.create import create as create_action
 from app.usecases.inquiry.detail import detail as detail_action
@@ -77,11 +76,11 @@ router = APIRouter()
 @router.get("", response_model=InquiryPage, responses=error_responses(auth="user"))
 @observe_service("inquiries.list")
 async def list_own(
+    user: CurrentUser,
     response: Response,
     page: PageQuery = 1,
     page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
     status: InquiryStatus | None = None,
-    user: UserResponse = Depends(get_current_user),
 ):
     response.headers["Cache-Control"] = "no-store"
     return await list_own_action(user.id, page, page_size, status.value if status else None)
@@ -92,11 +91,11 @@ async def list_own(
 )
 @observe_service("inquiries.list")
 async def list_all(
+    user: AdminUser,
     response: Response,
     page: PageQuery = 1,
     page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
     status: InquiryStatus | None = None,
-    user: UserResponse = Depends(get_current_admin_user),
 ):
     response.headers["Cache-Control"] = "no-store"
     return await list_all_action(page, page_size, status.value if status else None)
@@ -111,7 +110,7 @@ async def list_all(
 async def create(
     form: InquiryCreate,
     response: Response,
-    user: UserResponse = Depends(get_current_user),
+    user: CurrentUser,
 ):
     response.headers["Cache-Control"] = "no-store"
     return await create_action(user.id, str(form.request_id), form.subject, form.body)
@@ -126,10 +125,10 @@ async def create(
 async def detail(
     inquiry_id: int,
     response: Response,
-    user: UserResponse = Depends(get_current_user),
+    user: CurrentUser,
 ):
     response.headers["Cache-Control"] = "no-store"
-    return await detail_action(inquiry_id, user.id, user.role.value)
+    return await detail_action(inquiry_id, user.id, user.role)
 
 
 @router.post(
@@ -142,10 +141,10 @@ async def reply(
     inquiry_id: int,
     form: InquiryReply,
     response: Response,
-    user: UserResponse = Depends(get_current_user),
+    user: CurrentUser,
 ):
     response.headers["Cache-Control"] = "no-store"
-    return await reply_action(inquiry_id, user.id, user.role.value, str(form.request_id), form.body)
+    return await reply_action(inquiry_id, user.id, user.role, str(form.request_id), form.body)
 
 
 @router.patch(
@@ -158,7 +157,7 @@ async def change_status(
     inquiry_id: int,
     form: InquiryStatusForm,
     response: Response,
-    user: UserResponse = Depends(get_current_admin_user),
+    user: AdminUser,
 ):
     response.headers["Cache-Control"] = "no-store"
     return await change_status_action(inquiry_id, form.status.value)

@@ -9,7 +9,6 @@ from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from starlette._utils import get_route_path
 
 from app.common.logging import get_logger
 from app.config.runtime import (
@@ -20,6 +19,10 @@ from app.config.runtime import (
     session_config,
     storage_config,
 )
+from app.http.exception_handlers import register_exception_handlers
+from app.http.frontend import mount_frontend, validate_frontend_path
+from app.http.middleware import PrefixPathMiddleware
+from app.http.openapi import register_openapi_contracts, swagger_schema
 from app.infrastructure.database.migrations import run_startup_schema_migrations
 from app.infrastructure.database.provider import dispose_db, init_db
 from app.infrastructure.mail.provider import mail_transport
@@ -49,9 +52,6 @@ from app.infrastructure.observability.startup_display import (
 from app.infrastructure.observability.tracing import setup_tracing
 from app.infrastructure.redis.provider import redis_manager
 from app.routers.account import UserResponse
-from app.routers.exception_handlers import register_exception_handlers
-from app.routers.frontend import PrefixPathMiddleware, RuntimeStaticFiles, validate_frontend_path
-from app.routers.openapi import register_openapi_contracts, swagger_schema
 from app.routers.v1 import (
     account_recovery,
     admin,
@@ -318,46 +318,11 @@ def create_app() -> FastAPI:
     app.include_router(billing_portal.router, prefix="/api/v1/billing", tags=["Billing"])
     app.include_router(events.router, prefix="/api/v1/events", tags=["Events"])
 
-    if static_dist_dir.exists():
-        frontend = RuntimeStaticFiles(
-            static_dist_dir, application_config.APP_BASE_PATH, application_config.APP_BASE_URL
-        )
-        app.mount("/", frontend, name="frontend")
+    mount_frontend(
+        app, static_dist_dir, application_config.APP_BASE_PATH, application_config.APP_BASE_URL
+    )
 
-        @app.exception_handler(404)
-        async def spa_fallback(request: Request, exc):
-            accepts_html = "text/html" in request.headers.get("accept", "")
-            route_path = get_route_path(request.scope)
-            is_api_path = route_path.startswith("/api/")
-            # Missing public documents/assets must remain 404 (including deleted
-            # discovery URLs); never disguise them as the application shell.
-            is_document_path = (
-                route_path == "/about"
-                or route_path.startswith("/about/")
-                or bool(Path(route_path).suffix)
-            )
-            if (
-                request.method in {"GET", "HEAD"}
-                and accepts_html
-                and not is_api_path
-                and not is_document_path
-            ):
-                index_path = static_dist_dir / "index.html"
-                if index_path.exists():
-                    return await frontend.document_response(index_path, request.scope)
-
-            # Preserve API error payload shape for domain 404 responses.
-            if is_api_path:
-                detail = getattr(exc, "detail", "Not Found")
-                return JSONResponse(
-                    status_code=status.HTTP_404_NOT_FOUND, content={"detail": detail}
-                )
-
-            return JSONResponse(
-                status_code=status.HTTP_404_NOT_FOUND, content={"detail": "Not Found"}
-            )
-
-    register_openapi_contracts(app)
+    register_openapi_contracts(app, events.RealtimeStreamEvent)
     return app
 
 

@@ -1,11 +1,16 @@
-from fastapi import APIRouter, Body, Depends, Header, Request, Response, status
+from fastapi import APIRouter, Body, Header, Request, Response, status
 from pydantic import BaseModel
 
-from app.deps import get_current_user
-from app.routers.account import UserResponse
-from app.routers.account_http import REFRESH_COOKIE_HEADERS
-from app.routers.cookies import clear_refresh_cookies, get_refresh_cookie_value, set_refresh_cookies
-from app.routers.openapi import error_responses
+from app.http.dependencies.authentication import CurrentUser
+from app.http.dependencies.cookies import CurrentRefreshCookies
+from app.http.openapi import error_responses
+from app.http.responses.cookies import (
+    REFRESH_COOKIE_HEADERS,
+    REFRESH_COOKIE_NAME,
+    REFRESH_SID_COOKIE_NAME,
+    clear_refresh_cookies,
+    set_refresh_cookies,
+)
 from app.usecases.session.bootstrap_csrf import bootstrap_csrf
 from app.usecases.session.logout import logout as logout_action
 from app.usecases.session.refresh_token import refresh
@@ -33,8 +38,8 @@ router = APIRouter()
         status.HTTP_200_OK: {
             "headers": {
                 "Set-Cookie": {
-                    "description": "Separate expiry headers for template_refresh_token and "
-                    "template_refresh_sid at Path=/.",
+                    "description": f"Separate expiry headers for {REFRESH_COOKIE_NAME} and "
+                    f"{REFRESH_SID_COOKIE_NAME} at Path=/.",
                     "schema": {"type": "string"},
                 }
             },
@@ -43,7 +48,7 @@ router = APIRouter()
 )
 async def logout(
     response: Response,
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ) -> dict[str, str]:
     await logout_action(current_user.id)
     clear_refresh_cookies(response)
@@ -58,13 +63,14 @@ async def logout(
     responses=error_responses(bootstrap_csrf),
 )
 async def csrf_token(
-    request: Request,
+    cookies: CurrentRefreshCookies,
     response: Response,
     x_csrf_bootstrap: str | None = Header(default=None),
 ) -> CsrfTokenResponse:
-    cookie, sid = get_refresh_cookie_value(request)
     response.headers["Cache-Control"] = "no-store"
-    proof = await bootstrap_csrf(session_id=sid, token=cookie, requested=x_csrf_bootstrap == "1")
+    proof = await bootstrap_csrf(
+        session_id=cookies.session_id, token=cookies.token, requested=x_csrf_bootstrap == "1"
+    )
     return CsrfTokenResponse(csrf_token=proof)
 
 
@@ -78,13 +84,13 @@ async def csrf_token(
     openapi_extra={
         "parameters": [
             {
-                "name": "template_refresh_token",
+                "name": REFRESH_COOKIE_NAME,
                 "in": "cookie",
                 "required": False,
                 "schema": {"type": "string"},
             },
             {
-                "name": "template_refresh_sid",
+                "name": REFRESH_SID_COOKIE_NAME,
                 "in": "cookie",
                 "required": False,
                 "schema": {"type": "string"},
@@ -97,6 +103,7 @@ async def csrf_token(
     },
 )
 async def refresh_token(
+    cookies: CurrentRefreshCookies,
     request: Request,
     response: Response,
     refresh_token: str | None = Body(default=None, embed=True),
@@ -104,13 +111,12 @@ async def refresh_token(
     session_id: str | None = Body(default=None, embed=True),
     x_csrf_token: str | None = Header(default=None),
 ):
-    cookie_token, cookie_session_id = get_refresh_cookie_value(request)
     result = await refresh(
         session_id=session_id,
         refresh_token=refresh_token,
         user_id=user_id,
-        cookie_session_id=cookie_session_id,
-        cookie_token=cookie_token,
+        cookie_session_id=cookies.session_id,
+        cookie_token=cookies.token,
         csrf=x_csrf_token,
     )
     response.headers["Cache-Control"] = "no-store"

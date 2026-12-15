@@ -18,6 +18,7 @@ DB_MODULES = (
     "psycopg2",
     "databases",
 )
+AUTH_DEPS = "app.http.dependencies.authentication"
 SHARED_SCHEMAS = {"app.routers.account", "app.routers.billing", "app.routers.directory", "app.routers.api_key"}
 SCHEMA_BASES = {"pydantic.BaseModel", "pydantic.RootModel", "enum.Enum", "enum.StrEnum", "enum.IntEnum"}
 
@@ -87,6 +88,23 @@ WORKFLOW_IMPORTS = {
 def modular_import_allowed(module: str, target: str) -> bool:
     if within(target,"app.injection") and target != "app.injection.inject":
         return False
+    if within(target, "app.deps"):
+        return False
+    if within(module, "app.http.dependencies") and within(target, "app.http.responses"):
+        return (
+            module == "app.http.dependencies.cookies"
+            and target == "app.http.responses.cookies.refresh_cookie_names"
+        )
+    if within(module, "app.http.responses") and within(target, "app.http.dependencies"):
+        return False
+    if within(module, "app.http") and any(within(target, prefix) for prefix in (
+        "app.routers", "app.main", "app.modules", "app.infrastructure", *DB_MODULES,
+    )):
+        return False
+    if within(target, "app.http") and not (
+        within(module, "app.http") or within(module, "app.routers") or module == "app.main"
+    ):
+        return False
     if within(module, "app.routers") and within(target, "app.modules"):
         return False
     if within(target, "stripe"):
@@ -154,19 +172,21 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.common.logging.get_logger",
             "app.usecases.billing_subscription.reconcile_subscriptions.reconcile_subscriptions",
         }
-    if module == "app.deps" or (module.startswith("app.routers.v1.") and parts[3] in ACCOUNT_ROUTES):
-        workflow = "request_access" if module == "app.deps" else parts[3]
-        if target == "app.routers.account.UserResponse":
+    if module == AUTH_DEPS:
+        return standard or within(target, "fastapi") or target == "app.usecases.principal.Principal" or (
+            within(target, "app.usecases.request_access") and len(dependency) == 5
+            and dependency[-1].islower() and not dependency[-1].startswith("_")
+        )
+    if module.startswith("app.routers.v1.") and parts[3] in ACCOUNT_ROUTES:
+        workflow = parts[3]
+        if within(target, "pydantic") or target in {"app.common.pagination.PageResponse", "app.common.events.RealtimeEvent", "app.http.responses.sse.sse_frames"}:
             return True
-        if module != "app.deps":
-            if within(target, "pydantic") or target in {"app.common.pagination.PageResponse", "app.common.events.RealtimeEvent", "app.routers.sse.sse_frames"}:
-                return True
-            if target == "app.usecases.account_validation.validate_password":
-                return workflow in {"account_recovery", "registration", "my_account"}
-            if target == "app.routers.profile_location.LOCATION_CODES":
-                return workflow == "my_account"
-            if any(within(target, group) for group in SHARED_SCHEMAS):
-                return True
+        if target == "app.usecases.account_validation.validate_password":
+            return workflow in {"account_recovery", "registration", "my_account"}
+        if target == "app.routers.profile_location.LOCATION_CODES":
+            return workflow == "my_account"
+        if any(within(target, group) for group in SHARED_SCHEMAS):
+            return True
         if within(target, "app.usecases"):
             if workflow == "events":
                 return target == "app.usecases.events.stream_events"
@@ -174,19 +194,25 @@ def modular_import_allowed(module: str, target: str) -> bool:
                 len(dependency) == 5 and dependency[2] == workflow
                 and dependency[-1].islower() and not dependency[-1].startswith("_")
             )
-        if workflow in {"inquiry", "admin"} and target == "app.deps.get_current_admin_user":
-            return True
+        if within(target, AUTH_DEPS):
+            return target == f"{AUTH_DEPS}.CurrentUser" or workflow in {
+                f"{AUTH_DEPS}.AdminUser": {"inquiry", "admin"},
+                f"{AUTH_DEPS}.SessionUser": {"my_account"},
+                f"{AUTH_DEPS}.DirectoryUser": {"user_directory"},
+            }.get(target, ())
         if standard or within(target, "fastapi"):
             return True
         return target in {
-            "app.routers.account_http.client_ip", "app.common.logging.get_logger",
-            "app.routers.observation.observe_service", "app.routers.openapi.error_responses",
-            "app.routers.account_http.preferred_language",
-            "app.routers.account_http.REFRESH_COOKIE_HEADERS", "app.routers.account_http.email_language", "app.routers.cookies.get_refresh_cookie_value",
-            "app.routers.cookies.set_refresh_cookies", "app.routers.cookies.clear_refresh_cookies",
-            "app.deps.get_current_user", "app.deps.get_current_directory_user",
-            "app.deps.get_current_session_user",
-        } or within(target, "app.routers.list_query")
+            "app.common.logging.get_logger",
+            "app.http.observation.observe_service", "app.http.openapi.error_responses",
+            "app.http.dependencies.client.CurrentClient", "app.http.dependencies.forms.PasswordForm",
+            "app.http.dependencies.cache.no_store", "app.http.dependencies.cookies.CurrentRefreshCookies",
+            "app.http.dependencies.language.PreferredLanguage", "app.http.dependencies.language.AppLanguage",
+            "app.http.dependencies.language.AcceptLanguage",
+            "app.http.responses.cookies.REFRESH_COOKIE_HEADERS",
+            "app.http.responses.cookies.REFRESH_COOKIE_NAME", "app.http.responses.cookies.REFRESH_SID_COOKIE_NAME",
+            "app.http.responses.cookies.set_refresh_cookies", "app.http.responses.cookies.clear_refresh_cookies",
+        } or within(target, "app.http.dependencies.query")
     if module == "app.usecases.events":
         return standard
     if module == "app.usecases.account_validation":
@@ -350,9 +376,9 @@ def main() -> int:
             "app.config.application", "app.config.runtime",
             "app.cli.manage_user_role",  # EMAIL and ROLE are CLI inputs.
         } or (".infrastructure." in module and module.endswith(".config"))
-        restricted = module == "app.deps" or any(
+        restricted = any(
             within(module, "app." + layer)
-            for layer in ("services", "routers", "models", "utils", "usecases", "modules")
+            for layer in ("services", "routers", "http", "models", "utils", "usecases", "modules")
         )
         bindings = {
             local: target if not direct or local != target.split(".")[0] else local
@@ -388,8 +414,8 @@ def main() -> int:
                 reason = "shared infrastructure must be independent of domains and application wiring"
             adapter = within(module, "app.modules") and ".infrastructure." in module
             settings = {
-                "app.routers.account_http": {"app.config.runtime.trust_proxy_headers"},
-                "app.routers.cookies": {"app.config.runtime.cookie_path", "app.config.runtime.cookie_lifetime"},
+                "app.http.dependencies.client": {"app.config.runtime.trust_proxy_headers"},
+                "app.http.responses.cookies": {"app.config.runtime.cookie_path", "app.config.runtime.cookie_lifetime"},
             }
             if restricted and not adapter and target not in settings.get(module, ()) and (within(target, "app.config") or (
                 ".infrastructure." in target and "config" in target.split(".") and ".infrastructure." not in module
@@ -402,8 +428,8 @@ def main() -> int:
                 within(target, prefix) for prefix in ("app.routers", "app.main")
             ):
                 reason = "lower layers must not depend on routers or app.main"
-            if (router or module == "app.deps") and within(target, "app.usecases") and (
-                target not in actions and target not in {
+            if (router or within(module, "app.http")) and within(target, "app.usecases") and (
+                target not in actions and not (module == AUTH_DEPS and target == "app.usecases.principal.Principal") and target not in {
                     "app.usecases.account_validation.validate_password",
                     "app.usecases.account_validation.EMAIL_PATTERN",
                 }
@@ -425,7 +451,7 @@ def main() -> int:
                     f"{path.relative_to(ROOT)}:{node.lineno}: {reason} ({target})"
                 )
         # Dynamic imports hide dependencies from this static contract.
-        if router or lower or module == "app.deps":
+        if router or within(module, "app.http") or lower:
             validation_errors = {
                 statement for model in tree.body if isinstance(model, ast.ClassDef)
                 and any(qualified(base, bindings) == "pydantic.BaseModel" for base in model.bases)
@@ -440,7 +466,7 @@ def main() -> int:
                 workflow_route = module.startswith("app.routers.v1.") and module.split(".")[3] in ACCOUNT_ROUTES
                 if workflow_route and isinstance(node, ast.Attribute) and node.attr == "state":
                     errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: route must not read infrastructure from app state")
-                if (workflow_route or module == "app.deps" or within(module, "app.usecases")) and isinstance(node, (ast.Try, ast.TryStar, ast.Raise)) and node not in validation_errors:
+                if (workflow_route or module == AUTH_DEPS or within(module, "app.usecases")) and isinstance(node, (ast.Try, ast.TryStar, ast.Raise)) and node not in validation_errors:
                     errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: modules own domain errors")
                 if isinstance(node, ast.Call) and qualified(node.func, bindings) in {
                     "__import__",

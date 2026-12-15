@@ -5,7 +5,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.deps import get_current_directory_user, get_current_user
+from app.config.runtime import application_config
+from app.http.dependencies.authentication import get_current_directory_user, get_current_user
 from app.main import ACCOUNT_ROUTERS, register_exception_handlers
 from app.routers.account import UserResponse
 from app.routers.v1 import my_account, oauth, registration, session, sign_in, user_directory
@@ -171,6 +172,30 @@ def test_oauth_providers_success(sample_user: UserResponse):
     # Then: one provider from fake service is returned.
     assert response.status_code == 200
     assert response.json()["providers"][0]["provider"] == "google"
+
+
+@pytest.mark.parametrize("trusted", [False, True])
+def test_login_uses_http_client_info(sample_user, monkeypatch, trusted):
+    """Scenario: login uses request metadata and respects the proxy trust setting."""
+    monkeypatch.setattr(application_config, "TRUST_PROXY_HEADERS", trusted)
+    client = create_auth_test_client(sample_user)
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            **build_login_payload(email=sample_user.email),
+            "ip": "untrusted",
+            "user_agent": "fake",
+        },
+        headers={
+            "User-Agent": "test-browser",
+            "X-Forwarded-For": "192.0.2.1, 192.0.2.2",
+            "X-Real-IP": "192.0.2.3",
+        },
+    )
+    assert response.status_code == 200
+    arguments = sign_in.login_action.await_args.kwargs
+    assert arguments["ip"] == ("192.0.2.1" if trusted else "testclient")
+    assert arguments["user_agent"] == "test-browser"
 
 
 def test_login_success_returns_token_contract(sample_user: UserResponse):

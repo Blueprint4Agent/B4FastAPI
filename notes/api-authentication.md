@@ -45,7 +45,7 @@ still reject authenticated calls. The shared INVALID_TOKEN message currently say
 "Invalid refresh token" even when a bearer-only guard rejects an API-key-only request;
 use the credential scheme and error code to diagnose that case.
 
-Evidence: `app/deps.py`, the auth/billing/API-key/events routers, runtime OpenAPI, and
+Evidence: `app/http/dependencies/authentication.py`, the auth/billing/API-key/events routers, runtime OpenAPI, and
 `tests/integration/api/v1/auth/test_api_auth_policy.py`. Tests issue real application keys
 in an isolated SQLite database, check both bearer-only operations and all twelve billing key guards, test both admin role
 outcomes, exercise accepted operations and verify the exact OpenAPI exception inventory.

@@ -8,12 +8,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.deps import get_current_user
+from app.http.dependencies.authentication import get_current_user
+from app.http.exception_handlers import register_exception_handlers
+from app.http.responses.sse import encode_sse_event
 from app.infrastructure.realtime.events import build_realtime_event
 from app.main import ReadinessResponse, create_app
 from app.modules.profile_photo.exceptions import PhotoUpdateFailed
-from app.routers.exception_handlers import register_exception_handlers
-from app.routers.sse import encode_sse_event
 from app.routers.v1 import my_account
 from app.routers.v1.events import RealtimeStreamEvent
 

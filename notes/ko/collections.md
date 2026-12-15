@@ -2,7 +2,7 @@
 
 ## 백엔드 사용법
 
-목록 라우터에서 `app.routers.list_query`의 `PageQuery`, `PageSizeQuery`, `SearchQuery`와 같은 모듈의 `DEFAULT_PAGE_SIZE`를 재사용합니다.
+목록 라우터에서 `app.http.dependencies.query`의 `PageQuery`, `PageSizeQuery`, `SearchQuery`와 같은 모듈의 `DEFAULT_PAGE_SIZE`를 재사용합니다.
 
 ```python
 page: PageQuery = 1,

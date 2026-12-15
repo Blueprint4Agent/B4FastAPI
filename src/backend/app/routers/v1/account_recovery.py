@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 from pydantic import BaseModel, Field, field_validator
 
+from app.http.dependencies.language import PreferredLanguage
+from app.http.openapi import error_responses
 from app.routers.account import EMAIL_PATTERN, ResetPasswordResponse
-from app.routers.account_http import preferred_language
-from app.routers.openapi import error_responses
 from app.usecases.account_recovery.request_password_reset import request_reset
 from app.usecases.account_recovery.reset_password import reset
 from app.usecases.account_validation import validate_password
@@ -37,10 +37,10 @@ router = APIRouter()
     responses=error_responses(request_reset),
 )
 async def forgot_password(
-    request: Request,
+    language: PreferredLanguage,
     form: ForgotPasswordForm,
 ) -> ForgotPasswordResponse:
-    await request_reset(email=form.email, language=preferred_language(request))
+    await request_reset(email=form.email, language=language)
     return ForgotPasswordResponse(
         message="If the account exists, a password reset email has been sent.",
     )

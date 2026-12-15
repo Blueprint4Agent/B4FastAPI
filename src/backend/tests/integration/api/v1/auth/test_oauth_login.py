@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.config.runtime import oauth_config, redis_config
+from app.http.responses.cookies import refresh_cookie_names
 from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.identity.infrastructure.schema import AuthIdentity
@@ -17,7 +18,6 @@ from app.modules.inbox.module import InboxModuleImpl
 from app.modules.notification.domain.mail import MailQueue
 from app.modules.session.infrastructure.repository import RedisSessionRepository
 from app.modules.user.infrastructure.schema import User
-from app.routers.cookies import refresh_cookie_names
 from tests.fixtures.payload_data import build_signup_payload
 
 pytestmark = pytest.mark.primary_data

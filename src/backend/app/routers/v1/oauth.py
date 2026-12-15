@@ -6,9 +6,10 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from app.common.logging import get_logger
-from app.routers.account_http import REFRESH_COOKIE_HEADERS, client_ip, email_language
-from app.routers.cookies import set_refresh_cookies
-from app.routers.openapi import error_responses
+from app.http.dependencies.client import CurrentClient
+from app.http.dependencies.language import AcceptLanguage
+from app.http.openapi import error_responses
+from app.http.responses.cookies import REFRESH_COOKIE_HEADERS, set_refresh_cookies
 from app.usecases.oauth.complete_login import complete, failure_destination
 from app.usecases.oauth.list_providers import providers as providers_action
 from app.usecases.oauth.start_login import start
@@ -83,6 +84,8 @@ async def oauth_start(
     },
 )
 async def oauth_callback(
+    client: CurrentClient,
+    language: AcceptLanguage,
     provider: OAuthProvider,
     request: Request,
     code: str | None = Query(default=None),
@@ -105,9 +108,9 @@ async def oauth_callback(
         code=code or "",
         state=state or "",
         redirect_uri=str(request.url_for("oauth_callback", provider=provider.value)),
-        ip=client_ip(request),
-        agent=request.headers.get("user-agent"),
-        language=email_language(request.headers.get("accept-language")),
+        ip=client.ip,
+        agent=client.user_agent,
+        language=language,
     )
 
     response = RedirectResponse(

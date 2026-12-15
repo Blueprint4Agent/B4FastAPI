@@ -47,6 +47,30 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
                 with patch.object(checker, "ROOT", root), patch.object(checker, "APP", app), redirect_stderr(StringIO()), redirect_stdout(StringIO()):
                     self.assertEqual(checker.main(), expected)
 
+    def test_http_transport_boundaries(self):
+        allowed = checker.modular_import_allowed
+        self.assertTrue(allowed("app.routers.v1.sign_in", "app.http.dependencies.client.CurrentClient"))
+        self.assertTrue(allowed("app.main", "app.http.middleware.PrefixPathMiddleware"))
+        for target in (
+            "app.routers.v1.events.RealtimeStreamEvent", "app.modules.session.interface.SessionModule",
+            "app.infrastructure.redis.provider.redis_manager", "app.main.app", "app.deps.get_current_user",
+        ):
+            self.assertFalse(allowed("app.http.openapi", target), target)
+        for caller in ("app.usecases.session.refresh_token", "app.modules.user.module", "app.common.events"):
+            self.assertFalse(allowed(caller, "app.http.dependencies.cookies.CurrentRefreshCookies"), caller)
+
+    def test_request_and_response_helpers_stay_separate(self):
+        allowed = checker.modular_import_allowed
+        auth = "app.http.dependencies.authentication"
+        self.assertTrue(allowed("app.routers.v1.my_account", auth + ".SessionUser"))
+        self.assertFalse(allowed("app.routers.v1.my_account", auth + ".get_current_user"))
+        self.assertFalse(allowed(auth, "app.routers.account.UserResponse"))
+        self.assertTrue(allowed(auth, "app.usecases.principal.Principal"))
+        self.assertFalse(allowed("app.http.responses.cookies", "app.http.dependencies.cookies.RefreshCookies"))
+        self.assertTrue(allowed("app.http.dependencies.cookies", "app.http.responses.cookies.refresh_cookie_names"))
+        self.assertFalse(allowed("app.http.dependencies.cookies", "app.http.responses.cookies.set_refresh_cookies"))
+        self.assertFalse(allowed("app.http.dependencies.cookies", "app.http.responses.cookies.clear_refresh_cookies"))
+
     def test_webhook_boundaries(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing_webhook"
@@ -83,9 +107,9 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         allowed = checker.modular_import_allowed
         for target in ("app.core.error", "app.bootstrap.lifespan", "app.utils.cookies", "app.common.providers.mail"):
             self.assertFalse(allowed("app.main", target))
-        self.assertFalse(allowed("app.modules.profile_photo.infrastructure.image", "app.routers.exception_handlers.HTTP_ERRORS"))
-        self.assertFalse(allowed("app.routers.exception_handlers", "app.modules.api_key.exceptions.APIKeyError"))
-        self.assertTrue(allowed("app.routers.exception_handlers", "app.common.exceptions.DomainError"))
+        self.assertFalse(allowed("app.modules.profile_photo.infrastructure.image", "app.http.exception_handlers.HTTP_ERRORS"))
+        self.assertFalse(allowed("app.http.exception_handlers", "app.modules.api_key.exceptions.APIKeyError"))
+        self.assertTrue(allowed("app.http.exception_handlers", "app.common.exceptions.DomainError"))
         self.assertFalse(allowed("app.modules.inbox.infrastructure.events", "app.infrastructure.realtime.publisher.publish_user_notification"))
         self.assertFalse(allowed("app.usecases.health", "app.infrastructure.observability.provider.check_dependencies"))
 

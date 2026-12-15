@@ -346,7 +346,7 @@ def test_inbox_rollback_does_not_publish(integration_client, monkeypatch):
 
 def test_inbox_swagger_error_is_specific_to_read(integration_client):
     """Scenario: only reading an individual inbox item exposes INBOX_NOT_FOUND."""
-    from app.routers.openapi import swagger_schema
+    from app.http.openapi import swagger_schema
 
     # Given / When: enrich the public schema for Swagger.
     paths = swagger_schema(integration_client.app)["paths"]

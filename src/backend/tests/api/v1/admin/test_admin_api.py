@@ -11,7 +11,7 @@ from app.config.runtime import (
     redis_config,
     storage_config,
 )
-from app.deps import get_current_user
+from app.http.dependencies.authentication import get_current_user
 from app.infrastructure.object_storage.provider import request_storage
 from app.infrastructure.observability import health
 from app.infrastructure.observability.interface import StatusProbe
@@ -313,7 +313,7 @@ def test_admin_billing_probe_is_gated_cached_and_sanitized(monkeypatch, enabled)
 def test_status_errors_are_public_codes_without_probe_details(monkeypatch):
     from unittest.mock import AsyncMock
 
-    from app.deps import get_current_admin_user
+    from app.http.dependencies.authentication import get_current_admin_user
 
     app = FastAPI()
     register_exception_handlers(app)

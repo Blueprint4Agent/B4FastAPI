@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 
-from app.deps import get_current_directory_user
-from app.routers.account import UserResponse, UserRole
+from app.http.dependencies.authentication import DirectoryUser
+from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
+from app.http.observation import observe_service
+from app.http.openapi import error_responses
+from app.routers.account import UserRole
 from app.routers.directory import AdminUserListResponse, UserRoleStatsResponse
-from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
-from app.routers.observation import observe_service
-from app.routers.openapi import error_responses
 from app.usecases.user_directory.list_users import list_users
 from app.usecases.user_directory.role_stats import role_stats
 
@@ -18,7 +18,7 @@ router = APIRouter()
     responses=error_responses(auth="user"),
 )
 async def admin_user_role_stats(
-    _current_admin_user: UserResponse = Depends(get_current_directory_user),
+    _current_admin_user: DirectoryUser,
 ):
     return await role_stats()
 
@@ -30,7 +30,7 @@ async def admin_user_role_stats(
 )
 @observe_service("auth.admin_users")
 async def admin_users(
-    _current_admin_user: UserResponse = Depends(get_current_directory_user),
+    _current_admin_user: DirectoryUser,
     page: PageQuery = 1,
     page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
     search: SearchQuery = "",

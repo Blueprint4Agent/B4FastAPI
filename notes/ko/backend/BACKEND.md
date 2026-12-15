@@ -127,16 +127,28 @@ src/backend/
       mail.py
       notifications.py
       billing.py
+    http/
+      dependencies/
+        authentication.py
+        cache.py
+        client.py
+        cookies.py
+        forms.py
+        language.py
+        query.py
+      responses/
+        cookies.py
+        sse.py
+      middleware.py
+      frontend.py
+      exception_handlers.py
+      openapi.py
+      observation.py
     routers/
       account.py
       api_key.py
       billing.py
       directory.py
-      openapi.py
-      observation.py
-      sse.py
-      cookies.py
-      exception_handlers.py
       v1/
         registration.py
         sign_in.py
@@ -147,7 +159,6 @@ src/backend/
         user_directory.py
         developer_access.py
         events.py
-    deps.py
     main.py
   alembic.ini
   pyproject.toml
@@ -171,7 +182,9 @@ src/backend/
 - 공통 공급자는 구현체에 필요한 설정만 전달하고 도메인 정책과 엔티티에 필요한 값을 주입한다.
   서비스, 라우터, 모델, 유즈케이스, 도메인은 환경 변수와 설정 객체에 직접 접근하지 않는다.
   앱과 워커의 시작 코드에서 필요한 설정을 연결한다. 관리 명령의 EMAIL과 ROLE은 CLI 입력이다.
-  경로 접두사 미들웨어와 정적 파일 응답은 `app/routers/frontend.py`에서 처리한다.
+  `app/main.py`에서 `app/http/middleware.py`의 경로 접두사 미들웨어와 `app/http/frontend.py`의 정적 파일 응답을 등록한다.
+  라우터에서 `app/http/dependencies/`의 `CurrentUser`, `SessionUser`, `CurrentClient` 등을 매개변수 타입으로 선언한다. 인증은 Principal을 반환하고 FastAPI가 응답 모델을 적용한다. 쿠키 설정과 삭제는 `app/http/responses/`의 함수를 직접 호출한다.
+  인증은 `app/http/dependencies/authentication.py`가 담당한다. HTTP 코드는 라우터, 모듈, 인프라를 직접 참조하지 않는다. SSE 스키마는 main에서 OpenAPI 등록 시 전달한다.
 
 - 공통 인프라 및 진입점
 1. `app/main.py`에서 앱 생명주기를 관리한다.
@@ -180,8 +193,8 @@ src/backend/
 4. `app/infrastructure/mail/provider.py`와 `app/infrastructure/celery/provider.py`가 인프라 설정으로 공용 전송 객체를 구성한다.
    알림 어댑터는 `MailTransport`와 `TaskPublisher` 인터페이스를 선언한다.
    모듈은 활성화 여부, 기본 URL, 브랜드명과 만료 시간만 받으며 SMTP나 브로커 설정을 읽지 않는다.
-5. `app/routers/openapi.py`에서 HTTP 오류 응답과 OpenAPI 모델을 정의한다.
-6. 구독과 발행은 `app/infrastructure/realtime/`에서 처리하고 `app/routers/sse.py`에서 SSE 응답을 만든다.
+5. `app/http/openapi.py`에서 HTTP 오류 응답과 OpenAPI 모델을 정의한다.
+6. 구독과 발행은 `app/infrastructure/realtime/`에서 처리하고 `app/http/responses/sse.py`에서 SSE 응답을 만든다.
 7. `app/workers/`는 워커 실행을, `app/modules/notification/infrastructure/`는 작업 구성과 메일 렌더링을 담당한다.
 8. router/usecase/module 전역에 `os.getenv(...)` 직접 사용 분산 금지
 
@@ -210,7 +223,7 @@ src/backend/
 3. User와 Identity가 한 트랜잭션에서 각각 필요한 열만 조회한다. 데모 정책은 캐시 저장 전에 식별자를 가명으로 바꾸고 날짜를 UTC 일 단위로 줄이며 연결 주소를 제거한다. 검색은 가명에만 적용한다.
 4. 동시 요청은 프로세스별 30초 캐시를 공유한다. 조회 전후에 데모 활성 여부를 확인하고 앱 시작과 종료 시 캐시를 비운다.
 
-- `app/routers/cookies.py`에서 갱신 쿠키 이름과 속성, 삭제를 관리한다.
+- `app/http/responses/cookies.py`에서 갱신 쿠키 이름, 설정과 삭제를 담당한다. 조회용 `dependencies/cookies.py`는 이름 계산 함수 `refresh_cookie_names`만 가져온다.
 - `app/cli/`에 역할 관리, 알림 복구, OpenAPI 내보내기 명령을 둔다.
 
 - `app/usecases/startup/` 및 `app/usecases/integration_health/`
@@ -255,7 +268,7 @@ src/backend/
 3. 각 모듈의 `domain/events.py`에서 이벤트 이름을 정의한다.
 4. 이벤트 라우터는 인증된 계정 ID를 `usecases/events.py`에 전달한다. 발행과 SSE 구독은 `infrastructure/realtime/provider.py`에서 공급하는 `EventBus`를 사용한다.
 
-- `app/deps.py`
+- `app/http/dependencies/authentication.py`
 1. auth/session/API-key 컨텍스트 해석용 DI 진입점
 2. 라우터에 request-scope 의존 객체 제공
 3. 의존성 wiring에 집중하고 피처 비즈니스 워크플로 임베딩 방지
@@ -455,7 +468,7 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
 - 라우터는 난수 세션 ID 생성, 쿠키, 언어/헤더 파싱, URL 구성, 로깅, 에러 응답 빌더처럼
   순수 기술/전송 유틸을 직접 사용할 수 있습니다. 이를 감싸기 위한 전달 서비스는 만들지
   않습니다. 공통 코드 참조 여부는 디렉터리 이름이 아니라 수행하는 책임으로 판단합니다.
-- `app/deps.py`의 가드는 인증된 사용자의 역할과 필요한 권한을 request_access를 통해
+- `app/http/dependencies/authentication.py`의 가드는 인증된 사용자의 역할과 필요한 권한을 request_access를 통해
   `AuthorizeUser`에 전달합니다. Authorization 모듈은 관리자에게 `admin_access`를,
   관리자와 매니저에게 `directory_read`를 허용합니다. 저장소 조회 없이 판정하며
   등록되지 않은 권한은 거부합니다.
@@ -487,7 +500,7 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
 ## 0.4) 실시간 이벤트 프로젝트 패턴
 
 - 규칙:
-1. 구독과 발행은 `app/infrastructure/realtime/`에서 처리하고 `app/routers/sse.py`에서 SSE 응답을 만든다.
+1. 구독과 발행은 `app/infrastructure/realtime/`에서 처리하고 `app/http/responses/sse.py`에서 SSE 응답을 만든다.
 2. 도메인 소유 실시간 이벤트 타입은 `app/modules/<domain>/domain/events.py`에 배치
 3. 유즈케이스는 이벤트 발행 인터페이스를 사용한다.
 4. 라우터에서 실시간 이벤트 enum을 직접 정의/소유하지 않음
@@ -509,7 +522,7 @@ flowchart LR
 새 API 동작은 다음 경로를 따라야 합니다.
 
 1. 요청은 `app/routers/v1/*`로 진입
-2. auth/session/request context는 `app/deps.py`를 통해 해석
+2. auth/session/request context는 `app/http/dependencies/authentication.py`를 통해 해석
 3. 라우터는 해당 공개 유즈케이스를 호출
 4. 모듈은 관계형 읽기/쓰기를 리포지토리에 요청하고 DB 세션과 트랜잭션은 리포지토리가 소유
 5. 모듈은 도메인 결과를 반환하거나 도메인 예외를 발생
@@ -597,7 +610,7 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 ## 4) 예외 모델링 규칙 (필수)
 
 - 각 모듈의 `exceptions.py`에서 `app/common/exceptions.py`의 `DomainError`를 상속한다.
-- `routers/exception_handlers.py`의 `HTTP_ERRORS`에서 각 코드의 HTTP 상태, 기본 메시지와 OpenAPI 그룹을 정의한다.
+- `http/exception_handlers.py`의 `HTTP_ERRORS`에서 각 코드의 HTTP 상태, 기본 메시지와 OpenAPI 그룹을 정의한다.
 - 유즈케이스는 `@errors`로 공개 오류를 선언한다. Swagger는 이 선언과 인증 의존성의 오류를 함께 표시한다.
 - 전역 핸들러는 오류 코드로 응답을 직접 생성한다. 같은 코드로 메시지가 다른 경우에만 모듈에서 안전한 `public_message`를 지정한다. 미등록 코드는 내부 정보를 숨긴 500 응답으로 처리한다.
 
@@ -614,14 +627,14 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 
 1. 리포지토리가 SQLAlchemy/드라이버 오류를 잡아 기존 도메인 예외 또는 명시적인 리포지토리 오류 계약으로 변환
 2. 서비스는 업무 흐름·보상 처리를 위해 리포지토리 오류를 처리하고 다른 외부 연동 실패를 도메인 예외로 변환할 수 있지만 SQLAlchemy 예외나 제약조건 이름/error.orig는 해석 금지
-3. `app/routers/exception_handlers.py`의 전역 예외 핸들러가 `DomainError`을 HTTP JSON 응답으로 변환
+3. `app/http/exception_handlers.py`의 전역 예외 핸들러가 `DomainError`을 HTTP JSON 응답으로 변환
 
 ## 5) 예외 처리 및 로깅 패턴
 
 - 책임 분리:
 
 1. 리포지토리는 DB 실패 원인을 정규화하고 서비스는 업무 복구와 다른 외부 연동 실패 변환을 담당
-2. `app/routers/exception_handlers.py`가 공통 도메인 예외의 HTTP 변환 및 에러 로깅 수행
+2. `app/http/exception_handlers.py`가 공통 도메인 예외의 HTTP 변환 및 에러 로깅 수행
 3. 라우터는 엔드포인트별 전송 계층 동작만 처리
 
 - 현재 프로젝트 로깅 동작:
@@ -698,12 +711,12 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 - 라우터·모델 변경 시 루트 `make contract-export`로 제공자 기준 파일을 갱신합니다. 프론트가 새 API를 도입할 때 자식 PR에서 자체 기준 파일·출처·타입을 갱신하며, 사용하지 않는 추가 API 때문에 자식을 강제로 다시 생성하지 않습니다.
 - `make contract-check`는 내보내기 최신 여부와 고정 소비자 계약의 엄격한 추가 호환성을 검사합니다. 동작 계약은 `contracts/README.md`, 한국어는 `notes/ko/contracts/README.md`를 따릅니다.
 - `get_current_user` 사용 라우터는 `error_responses(..., auth="user")`로 인증·API Key 오류와 도메인 오류를 병합합니다. 동일 상태 코드의 응답 모델을 덮어쓰지 않습니다.
-- `app/routers/openapi.py`는 SSE 데이터 스키마와 기존 INTERNAL_ERROR 응답을 문서화합니다. SSE 본문은 문자열 스트림이며 JSON data 모델은 `x-sse-event-schema`로 연결합니다.
+- `app/http/openapi.py`는 SSE 데이터 스키마와 기존 INTERNAL_ERROR 응답을 문서화합니다. SSE 본문은 문자열 스트림이며 JSON data 모델은 `x-sse-event-schema`로 연결합니다.
 - 오류 형식·쿠키·refresh 동작을 바꾸려면 문서 변경과 별도의 동작 호환성 검토가 필요합니다.
 
 ## 서비스 관측 데코레이터
 
-`app.routers.observation`의 `@observe_service("api_key.create")`를
+`app.http.observation`의 `@observe_service("api_key.create")`를
 비동기 서비스 메서드에 적용합니다. API Key 생성·조회·삭제·상태 변경에 적용되어 있습니다.
 고정 작업명, 결과(`success`, `error`, `cancelled`, `aborted`), 소요 시간(ms),
 도메인 에러 코드 또는 `INTERNAL_ERROR`를 완료 시 DEBUG 로그 한 건으로 기록합니다.
@@ -744,7 +757,7 @@ Celery ContextTask는 task_log_context로 task ID와 trace ID를 설정하고 �
 
 ## 전역 예외 로그 레벨
 
-`app/routers/exception_handlers.py`에서 전역 핸들러의 레벨을 결정합니다.
+`app/http/exception_handlers.py`에서 전역 핸들러의 레벨을 결정합니다.
 
 - 도메인 HTTP 5xx: 에러 코드와 관계없이 ERROR.
 - INVALID_CREDENTIALS, INVALID_TOKEN, ACCOUNT_LOCKED, INSUFFICIENT_ROLE,

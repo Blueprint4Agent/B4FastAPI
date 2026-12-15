@@ -13,7 +13,7 @@ Current locale example (`ko`): `docs/ko/backend/README.md`, `docs/ko/backend/BAC
 - Interface review distinguishes business boundary violations from enum/status/policy consistency. Account routers parse HTTP and call public use cases; other services must not use private implementation.
 - Define settings in the owning infrastructure config and bind them in `app/config/runtime.py`.
 - If schema/models change, Alembic migration updates are required
-- RBAC is enforced via dependencies in `app/deps.py` (for example admin-only guards)
+- RBAC is enforced via dependencies in `app/http/dependencies/authentication.py` (for example admin-only guards)
 - In `LOGIN_ENABLED=false` bootstrap mode, bootstrap user is provisioned/promoted as `admin`
 - On startup, backend runs Alembic `upgrade head` against the active `DATABASE_URL` only (no downgrade path)
 - API keys track cumulative usage (`request_count`) and optional expiration (`expires_at`)

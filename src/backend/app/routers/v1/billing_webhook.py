@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Request
 
-from app.routers.openapi import error_responses
+from app.http.openapi import error_responses
 from app.usecases.billing_webhook.receive import receive
 
 router = APIRouter()

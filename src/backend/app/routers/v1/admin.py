@@ -1,15 +1,15 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel
 
-from app.deps import get_current_admin_user
-from app.routers.account import UserResponse, UserRole
+from app.http.dependencies.authentication import AdminUser
+from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
+from app.http.observation import observe_service
+from app.http.openapi import error_responses
+from app.routers.account import UserRole
 from app.routers.directory import AdminUserListResponse as AdminUserListResponse
-from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
-from app.routers.observation import observe_service
-from app.routers.openapi import error_responses
 from app.usecases.admin.demo_access import require_demo_enabled
 from app.usecases.admin.demo_status import demo_status as demo_status_action
 from app.usecases.admin.demo_users import demo_users as demo_users_action
@@ -96,7 +96,7 @@ router = APIRouter()
 @observe_service("admin.status")
 async def status(
     response: Response,
-    current_user: Annotated[UserResponse, Depends(get_current_admin_user)],
+    current_user: AdminUser,
 ):
     response.headers["Cache-Control"] = "no-store"
     return await status_action()

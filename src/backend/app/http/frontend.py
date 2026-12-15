@@ -6,10 +6,13 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
+from starlette._utils import get_route_path
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, Response
 from starlette.staticfiles import StaticFiles
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import Scope
 
 
 def validate_frontend_path(dist: Path, base_path: str) -> None:
@@ -26,26 +29,6 @@ def validate_frontend_path(dist: Path, base_path: str) -> None:
     built_path = metadata.get("basePath")
     if built_path != base_path:
         raise ValueError("Frontend build basePath does not match APP_BASE_PATH; rebuild the image")
-
-
-class PrefixPathMiddleware:
-    """Restore a prefix stripped by the reverse proxy for correct absolute redirects.
-
-    ASGI root_path alone does not restore scope.path in a raw Uvicorn deployment.
-    All upstream requests must therefore arrive without the public prefix.
-    """
-
-    def __init__(self, app: ASGIApp, base_path: str) -> None:
-        self.app = app
-        self.base_path = base_path
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if self.base_path and scope["type"] in {"http", "websocket"}:
-            scope = dict(scope)
-            scope["path"] = self.base_path + scope["path"]
-            if "raw_path" in scope:
-                scope["raw_path"] = self.base_path.encode() + scope["raw_path"]
-        await self.app(scope, receive, send)
 
 
 class RuntimeStaticFiles(StaticFiles):
@@ -145,3 +128,39 @@ class RuntimeStaticFiles(StaticFiles):
             # Retain ordinary conditional/range handling for immutable assets.
             return await super().get_response(path, scope)
         return response
+
+
+def mount_frontend(app: FastAPI, static_dist_dir: Path, base_path: str, public_url: str) -> None:
+    if not static_dist_dir.exists():
+        return
+    frontend = RuntimeStaticFiles(static_dist_dir, base_path, public_url)
+    app.mount("/", frontend, name="frontend")
+
+    @app.exception_handler(404)
+    async def spa_fallback(request: Request, exc):
+        accepts_html = "text/html" in request.headers.get("accept", "")
+        route_path = get_route_path(request.scope)
+        is_api_path = route_path.startswith("/api/")
+        # Missing public documents/assets must remain 404 (including deleted
+        # discovery URLs); never disguise them as the application shell.
+        is_document_path = (
+            route_path == "/about"
+            or route_path.startswith("/about/")
+            or bool(Path(route_path).suffix)
+        )
+        if (
+            request.method in {"GET", "HEAD"}
+            and accepts_html
+            and not is_api_path
+            and not is_document_path
+        ):
+            index_path = static_dist_dir / "index.html"
+            if index_path.exists():
+                return await frontend.document_response(index_path, request.scope)
+
+        # Preserve API error payload shape for domain 404 responses.
+        if is_api_path:
+            detail = getattr(exc, "detail", "Not Found")
+            return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": detail})
+
+        return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": "Not Found"})

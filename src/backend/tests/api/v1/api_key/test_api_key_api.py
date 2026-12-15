@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.deps import get_current_user
+from app.http.dependencies.authentication import get_current_user
 from app.main import register_exception_handlers
 from app.routers.account import UserResponse
 from app.routers.v1 import developer_access

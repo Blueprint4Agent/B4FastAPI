@@ -2,7 +2,7 @@
 
 ## Backend usage
 
-Reuse `PageQuery`, `PageSizeQuery`, `SearchQuery` from `app.routers.list_query` in list routers and its `DEFAULT_PAGE_SIZE`:
+Reuse `PageQuery`, `PageSizeQuery`, `SearchQuery` from `app.http.dependencies.query` in list routers and its `DEFAULT_PAGE_SIZE`:
 
 ```python
 page: PageQuery = 1,

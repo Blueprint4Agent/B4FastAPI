@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.config.runtime import billing_config
-from app.deps import get_current_user
+from app.http.dependencies.authentication import get_current_user
 from app.main import register_exception_handlers
 from app.routers.v1.billing_account import BillingSetupResponse, router as account_router
 from app.routers.v1.billing_catalog import router as catalog_router

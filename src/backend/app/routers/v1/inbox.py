@@ -1,14 +1,13 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from app.common.pagination import PageResponse
-from app.deps import get_current_user
-from app.routers.account import UserResponse
-from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
-from app.routers.observation import observe_service
-from app.routers.openapi import error_responses
+from app.http.dependencies.authentication import CurrentUser
+from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
+from app.http.observation import observe_service
+from app.http.openapi import error_responses
 from app.usecases.inbox.get_summary import summary as summary_action
 from app.usecases.inbox.list_items import list_items
 from app.usecases.inbox.read_all import read_all as read_all_action
@@ -50,11 +49,11 @@ router = APIRouter()
 @router.get("", response_model=InboxPage, responses=error_responses(auth="user"))
 @observe_service("inbox.list")
 async def list_notifications(
+    user: CurrentUser,
     response: Response,
     page: PageQuery = 1,
     page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
     unread_only: bool = False,
-    user: UserResponse = Depends(get_current_user),
 ):
     response.headers["Cache-Control"] = "no-store"
     return await list_items(user.id, page, page_size, unread_only)
@@ -64,7 +63,7 @@ async def list_notifications(
 @observe_service("inbox.summary")
 async def summary(
     response: Response,
-    user: UserResponse = Depends(get_current_user),
+    user: CurrentUser,
 ):
     response.headers["Cache-Control"] = "no-store"
     return await summary_action(user.id)
@@ -75,7 +74,7 @@ async def summary(
 async def read_all(
     form: InboxReadAllForm,
     response: Response,
-    user: UserResponse = Depends(get_current_user),
+    user: CurrentUser,
 ):
     response.headers["Cache-Control"] = "no-store"
     return await read_all_action(user.id, form.through_id)
@@ -90,7 +89,7 @@ async def read_all(
 async def read(
     notification_id: int,
     response: Response,
-    user: UserResponse = Depends(get_current_user),
+    user: CurrentUser,
 ):
     response.headers["Cache-Control"] = "no-store"
     return await read_action(user.id, notification_id)
@@ -101,7 +100,7 @@ async def read(
 async def read_selected(
     form: InboxSelectionForm,
     response: Response,
-    user: UserResponse = Depends(get_current_user),
+    user: CurrentUser,
 ):
     response.headers["Cache-Control"] = "no-store"
     return await update_selected(user.id, form.notification_ids, remove=False)
@@ -112,7 +111,7 @@ async def read_selected(
 async def delete_selected(
     form: InboxSelectionForm,
     response: Response,
-    user: UserResponse = Depends(get_current_user),
+    user: CurrentUser,
 ):
     response.headers["Cache-Control"] = "no-store"
     return await update_selected(user.id, form.notification_ids, remove=True)

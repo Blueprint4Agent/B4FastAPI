@@ -11,7 +11,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, create_model
 
 from app.common.events import RealtimeEvent
-from app.routers.exception_handlers import HTTP_ERRORS
+from app.http.exception_handlers import HTTP_ERRORS
 from app.usecases.request_access.authenticate_api_key import api_key
 from app.usecases.request_access.authenticate_user import bearer as bearer_action
 from app.usecases.request_access.verify_credential_owners import verify_owners
@@ -146,8 +146,7 @@ class InternalErrorResponse(BaseModel):
     message: str
 
 
-def register_openapi_contracts(app: FastAPI) -> None:
-    from app.routers.v1.events import RealtimeStreamEvent
+def register_openapi_contracts(app: FastAPI, stream_event: type[BaseModel]) -> None:
 
     original_openapi = app.openapi
 
@@ -156,7 +155,7 @@ def register_openapi_contracts(app: FastAPI) -> None:
             return app.openapi_schema
         schema = original_openapi()
         schemas = schema.setdefault("components", {}).setdefault("schemas", {})
-        for model in (RealtimeEvent, RealtimeStreamEvent, InternalErrorResponse):
+        for model in (RealtimeEvent, stream_event, InternalErrorResponse):
             model_schema = model.model_json_schema(
                 ref_template="#/components/schemas/{model}", mode="serialization"
             )

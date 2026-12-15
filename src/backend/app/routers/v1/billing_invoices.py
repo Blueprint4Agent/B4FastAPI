@@ -1,12 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel
 
-from app.deps import get_current_user
-from app.routers.account import UserResponse
-from app.routers.observation import observe_service
-from app.routers.openapi import error_responses
+from app.http.dependencies.authentication import CurrentUser
+from app.http.dependencies.cache import no_store
+from app.http.observation import observe_service
+from app.http.openapi import error_responses
 from app.usecases.billing_invoices.invoice_detail import invoice_detail as invoice_detail_action
 from app.usecases.billing_invoices.list_invoices import list_invoices
 
@@ -43,10 +43,6 @@ class BillingInvoicesResponse(BaseModel):
     next_cursor: str | None = None
 
 
-def no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
-
-
 router = APIRouter(dependencies=[Depends(no_store)])
 
 
@@ -57,11 +53,11 @@ router = APIRouter(dependencies=[Depends(no_store)])
 )
 @observe_service("billing.invoices")
 async def billing_invoices(
+    current_user: CurrentUser,
     limit: Annotated[int, Query(ge=1, le=100)] = 4,
     starting_after: Annotated[
         str | None, Query(pattern=r"^in_[A-Za-z0-9]+$", max_length=255)
     ] = None,
-    current_user: UserResponse = Depends(get_current_user),
 ):
     return await list_invoices(current_user.id, limit, starting_after)
 
@@ -74,6 +70,6 @@ async def billing_invoices(
 @observe_service("billing.invoice_detail")
 async def invoice_detail(
     invoice_id: Annotated[str, Path(pattern=r"^in_[A-Za-z0-9]+$", max_length=255)],
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await invoice_detail_action(current_user.id, invoice_id)

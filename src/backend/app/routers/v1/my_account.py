@@ -1,16 +1,16 @@
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.deps import get_current_session_user, get_current_user
+from app.http.dependencies.authentication import CurrentUser, SessionUser
+from app.http.dependencies.language import AcceptLanguage, AppLanguage, PreferredLanguage
+from app.http.openapi import error_responses
+from app.http.responses.cookies import clear_refresh_cookies
 from app.routers.account import (
     EMAIL_PATTERN,
     KeyboardShortcuts,
     ResetPasswordResponse,
     UserResponse,
 )
-from app.routers.account_http import email_language, preferred_language
-from app.routers.cookies import clear_refresh_cookies
-from app.routers.openapi import error_responses
 from app.routers.profile_location import LOCATION_CODES
 from app.usecases.account_validation import validate_password
 from app.usecases.my_account.change_password import change_password as change_password_action
@@ -108,7 +108,7 @@ router = APIRouter()
 
 
 @router.get("/me", response_model=UserResponse, responses=error_responses(auth="user"))
-async def me(current_user: UserResponse = Depends(get_current_user)) -> UserResponse:
+async def me(current_user: CurrentUser):
     return current_user
 
 
@@ -119,7 +119,7 @@ async def me(current_user: UserResponse = Depends(get_current_user)) -> UserResp
 )
 async def update_me(
     form: UpdateProfileForm,
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await update_profile(current_user.id, form.model_dump(exclude_unset=True))
 
@@ -135,12 +135,10 @@ async def update_me(
     ),
 )
 async def request_password_change_code(
-    request: Request,
-    current_user: UserResponse = Depends(get_current_session_user),
+    language: AppLanguage,
+    current_user: SessionUser,
 ) -> DeleteAccountCodeResponse:
-    expires, retry = await request_password_code(
-        current_user.id, email_language(request.headers.get("X-App-Language"))
-    )
+    expires, retry = await request_password_code(current_user.id, language)
     return DeleteAccountCodeResponse(expires_in=expires, retry_after=retry)
 
 
@@ -156,7 +154,7 @@ async def request_password_change_code(
 )
 async def verify_password_change_code(
     form: VerifyAccountCodeForm,
-    current_user: UserResponse = Depends(get_current_session_user),
+    current_user: SessionUser,
 ) -> ResetPasswordResponse:
     await verify_password_code(current_user.id, form.code)
     return ResetPasswordResponse(message="Code verified.")
@@ -169,7 +167,7 @@ async def verify_password_change_code(
 )
 async def verify_deletion_code(
     form: VerifyAccountCodeForm,
-    current_user: UserResponse = Depends(get_current_session_user),
+    current_user: SessionUser,
 ) -> ResetPasswordResponse:
     await verify_deletion_code_action(current_user.id, form.code)
     return ResetPasswordResponse(message="Code verified.")
@@ -187,7 +185,7 @@ async def verify_deletion_code(
 )
 async def change_password(
     form: ChangePasswordForm,
-    current_user: UserResponse = Depends(get_current_session_user),
+    current_user: SessionUser,
 ) -> ResetPasswordResponse:
     await change_password_action(user_id=current_user.id, code=form.code, password=form.password)
     return ResetPasswordResponse(message="Password changed.")
@@ -212,7 +210,7 @@ async def change_password(
 )
 async def upload_profile_photo(
     request: Request,
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await upload_photo(current_user.id, request.stream())
 
@@ -232,8 +230,8 @@ async def upload_profile_photo(
     },
 )
 async def read_profile_photo(
+    current_user: CurrentUser,
     version: str | None = Query(default=None, max_length=32),
-    current_user: UserResponse = Depends(get_current_user),
 ) -> Response:
     data = await read_photo(current_user.id, version)
     return Response(
@@ -253,7 +251,7 @@ async def read_profile_photo(
     ),
 )
 async def delete_profile_photo(
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await delete_photo(current_user.id)
 
@@ -264,12 +262,10 @@ async def delete_profile_photo(
     responses=error_responses(request_deletion_code_action, auth="session"),
 )
 async def request_deletion_code(
-    request: Request,
-    current_user: UserResponse = Depends(get_current_session_user),
+    language: PreferredLanguage,
+    current_user: SessionUser,
 ) -> DeleteAccountCodeResponse:
-    expires, retry = await request_deletion_code_action(
-        current_user.id, preferred_language(request)
-    )
+    expires, retry = await request_deletion_code_action(current_user.id, language)
     return DeleteAccountCodeResponse(expires_in=expires, retry_after=retry)
 
 
@@ -281,14 +277,14 @@ async def request_deletion_code(
 )
 async def delete_me(
     form: DeleteAccountForm,
-    request: Request,
+    language: AcceptLanguage,
     response: Response,
-    current_user: UserResponse = Depends(get_current_session_user),
+    current_user: SessionUser,
 ) -> None:
     await delete_account(
         user_id=current_user.id,
         email=form.email,
         code=form.code,
-        language=email_language(request.headers.get("accept-language")),
+        language=language,
     )
     clear_refresh_cookies(response)

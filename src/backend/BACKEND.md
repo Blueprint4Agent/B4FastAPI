@@ -127,16 +127,28 @@ src/backend/
       mail.py
       notifications.py
       billing.py
+    http/
+      dependencies/
+        authentication.py
+        cache.py
+        client.py
+        cookies.py
+        forms.py
+        language.py
+        query.py
+      responses/
+        cookies.py
+        sse.py
+      middleware.py
+      frontend.py
+      exception_handlers.py
+      openapi.py
+      observation.py
     routers/
       account.py
       api_key.py
       billing.py
       directory.py
-      openapi.py
-      observation.py
-      sse.py
-      cookies.py
-      exception_handlers.py
       v1/
         registration.py
         sign_in.py
@@ -147,7 +159,6 @@ src/backend/
         user_directory.py
         developer_access.py
         events.py
-    deps.py
     main.py
   alembic.ini
   pyproject.toml
@@ -174,7 +185,9 @@ src/backend/
   and entities. Services, routers, models, use cases and domain code do not read
   environment variables or configuration objects directly. Application and worker
   entry points wire resources. EMAIL and ROLE remain CLI inputs for role management.
-  Prefix middleware and static file responses live in `app/routers/frontend.py`.
+  `app/main.py` registers prefix middleware from `app/http/middleware.py` and mounts the frontend from `app/http/frontend.py`.
+  Use annotated parameters such as `CurrentUser`, `SessionUser` and `CurrentClient` from `app/http/dependencies/`. Authentication returns a Principal. FastAPI applies the endpoint response model. Keep explicit response operations under `app/http/responses/`.
+  Authentication stays in `app/http/dependencies/authentication.py`. HTTP helpers must not import routers, modules or infrastructure. Pass the event schema to OpenAPI registration from main.
 
 - Infrastructure and entry points
 1. `app/main.py` owns the application lifespan.
@@ -183,8 +196,8 @@ src/backend/
 4. `app/infrastructure/mail/provider.py` and `app/infrastructure/celery/provider.py` bind shared transports to infrastructure settings.
    Notification adapters declare `MailTransport` and `TaskPublisher` contracts.
    The module receives only the enabled flag, base URL, brand and lifetimes. SMTP and broker settings stay private.
-5. `app/routers/openapi.py` defines HTTP error responses and OpenAPI models.
-6. Transport lives in `app/infrastructure/realtime/`. The router encodes frames in `app/routers/sse.py`.
+5. `app/http/openapi.py` defines HTTP error responses and OpenAPI models.
+6. Transport lives in `app/infrastructure/realtime/`. The router encodes frames in `app/http/responses/sse.py`.
 7. `app/workers/` runs workers. `app/modules/notification/infrastructure/` builds jobs and renders mail.
 8. Do not scatter direct `os.getenv(...)` usage across routers/use cases/modules
 
@@ -214,7 +227,7 @@ src/backend/
 3. User and Identity read separate projections in one transaction. The demo policy masks identifiers, rounds dates to UTC days and removes connection addresses before caching. Only aliases are searchable.
 4. Concurrent reads share a 30-second snapshot per process. Check demo access before and after loading. Clear snapshots at startup and shutdown.
 
-- `app/routers/cookies.py` owns refresh cookie names, attributes and cleanup.
+- `app/http/responses/cookies.py` owns refresh cookie names, settings and cleanup. The reader in `dependencies/cookies.py` shares only `refresh_cookie_names`.
 - `app/cli/` contains role management, notification recovery and OpenAPI export commands.
 
 - `app/usecases/startup/` and `app/usecases/integration_health/`
@@ -259,7 +272,7 @@ src/backend/
 3. Define event names in each module’s `domain/events.py`.
 4. The events router passes the authenticated account ID to `usecases/events.py`. Publishing and SSE use `EventBus` supplied by `infrastructure/realtime/provider.py`.
 
-- `app/deps.py`
+- `app/http/dependencies/authentication.py`
 1. Dependency injection entry points for auth/session/API-key context resolution
 2. Provides request-scoped dependency objects to routers
 3. Keeps dependency wiring focused and avoids embedding feature business workflows
@@ -474,7 +487,7 @@ call or framework type alone is not evidence that another service is needed.
   generation, cookie helpers, language/header parsing, URL construction, logging
   and error-response builders. Do not add forwarding services just to wrap these.
   Core imports are reviewed by their responsibility, not prohibited by directory.
-- Route guards in `app/deps.py` pass the authenticated role and requested permission
+- Route guards in `app/http/dependencies/authentication.py` pass the authenticated role and requested permission
   to `AuthorizeUser` through request_access. The Authorization module
   grants `admin_access` to administrators and `directory_read` to administrators
   and managers. It denies unknown permissions without querying storage.
@@ -508,7 +521,7 @@ call or framework type alone is not evidence that another service is needed.
 ## 0.4) Realtime Event Project Pattern
 
 - Rule:
-1. Transport lives in `app/infrastructure/realtime/`. The router encodes frames in `app/routers/sse.py`.
+1. Transport lives in `app/infrastructure/realtime/`. The router encodes frames in `app/http/responses/sse.py`.
 2. Domain-owned realtime event types must live under `app/modules/<domain>/domain/events.py`
 3. Use cases publish through interfaces.
 4. Routers must not define/own realtime event enums directly
@@ -530,7 +543,7 @@ Use these loops as the default check when adding or changing backend behavior. A
 New API behavior should follow this path:
 
 1. Request enters `app/routers/v1/*`.
-2. Auth/session/request context is resolved through `app/deps.py`.
+2. Auth/session/request context is resolved through `app/http/dependencies/authentication.py`.
 3. The router calls the matching public use case.
 4. Modules request relational reads/writes through repositories; repositories own DB sessions and transactions.
 5. The module returns a domain result or raises a domain exception.
@@ -620,7 +633,7 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 ## 4) Exception Modeling Rules (Required)
 
 - Define exceptions in each module’s `exceptions.py` using `DomainError` from `app/common/exceptions.py`.
-- Define each code's HTTP status, default message and OpenAPI group in `HTTP_ERRORS` in `routers/exception_handlers.py`.
+- Define each code's HTTP status, default message and OpenAPI group in `HTTP_ERRORS` in `http/exception_handlers.py`.
 - Use cases declare failures with `@errors`. Swagger combines them with authentication dependency errors.
 - The global handler renders the response directly by code. Use a safe `public_message` only for variants sharing a code. Unmapped codes return a sanitized 500 response.
 
@@ -637,14 +650,14 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 1. Repositories catch SQLAlchemy/driver failures and translate database details into existing domain exceptions or an explicit repository error contract
 2. Services may handle repository errors for workflow/compensation and translate other provider failures into domain exceptions; never catch SQLAlchemy errors or inspect constraint names/error.orig here
-3. `app/routers/exception_handlers.py` converts `DomainError` instances to HTTP JSON responses through the global exception handler
+3. `app/http/exception_handlers.py` converts `DomainError` instances to HTTP JSON responses through the global exception handler
 
 ## 5) Exception Handling and Logging Pattern
 
 - Responsibility split:
 
 1. Repositories normalize database failure causes; services own business recovery and other provider failure mapping
-2. `app/routers/exception_handlers.py` performs shared domain-exception HTTP conversion and error logging
+2. `app/http/exception_handlers.py` performs shared domain-exception HTTP conversion and error logging
 3. Routers handle only endpoint-specific transport behavior
 
 - Current project logging behavior:
@@ -722,12 +735,12 @@ are defined in `src/backend/TEST.md`. Record selected checks and justified omiss
 - After route/model changes, run root `make contract-export` to update the provider baseline. A frontend adopts new endpoints by updating its own snapshot/provenance and generated types in a child PR. Unused additive provider endpoints do not require a child type rewrite.
 - `make contract-check` verifies export freshness and strict additive compatibility with the pinned consumer. Behavioral requirements are recorded in `contracts/README.md`.
 - Routes using `get_current_user` must merge dependency errors with domain errors through `error_responses(..., auth="user")`; do not overwrite models sharing a status code.
-- `app/routers/openapi.py` publishes SSE data models and the existing INTERNAL_ERROR envelope. SSE bodies remain string streams; `x-sse-event-schema` references their JSON data model.
+- `app/http/openapi.py` publishes SSE data models and the existing INTERNAL_ERROR envelope. SSE bodies remain string streams; `x-sse-event-schema` references their JSON data model.
 - Changing error envelopes, cookies, or refresh semantics requires an explicit behavior compatibility review and documentation update.
 
 ## Service Observation Decorator
 
-Use `@observe_service("api_key.create")` from `app.routers.observation` on
+Use `@observe_service("api_key.create")` from `app.http.observation` on
 async service methods. API Key create/list/delete/status operations use it.
 It emits one DEBUG completion log with a static operation name, outcome
 (`success`, `error`, `cancelled`, or `aborted`), duration in milliseconds, and a
@@ -773,7 +786,7 @@ and failure semantics. The legacy RedisTaskQueueWorker has been removed.
 
 ## Global Exception Log Levels
 
-`app/routers/exception_handlers.py` owns severity for the global exception handlers:
+`app/http/exception_handlers.py` owns severity for the global exception handlers:
 
 - HTTP 5xx domain failures: ERROR, regardless of domain code.
 - INVALID_CREDENTIALS, INVALID_TOKEN, ACCOUNT_LOCKED, INSUFFICIENT_ROLE,
@@ -828,7 +841,7 @@ This enforces explicit import boundaries, not arbitrary call-graph correctness.
 Custom schema mixins are not inferred, so
 prefer explicit schema imports or extend the checker with a documented rule.
 Dependencies hidden behind wrappers/reflection still require review. Existing DI
-through app.deps and DTO/Enum imports remain valid. No business logic is moved.
+through app.http.dependencies.authentication and DTO/Enum imports remain valid. No business logic is moved.
 
 ## API Key Notification Failure Policy
 

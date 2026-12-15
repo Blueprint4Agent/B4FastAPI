@@ -1,13 +1,13 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Query, Response, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.deps import get_current_user
-from app.routers.account import UserResponse
+from app.http.dependencies.authentication import CurrentUser
+from app.http.dependencies.cache import no_store
+from app.http.observation import observe_service
+from app.http.openapi import error_responses
 from app.routers.billing import BillingSetupForm, BillingSetupResponse
-from app.routers.observation import observe_service
-from app.routers.openapi import error_responses
 from app.usecases.billing_account.card_setup_status import (
     card_setup_status as card_setup_status_action,
 )
@@ -84,10 +84,6 @@ class BillingProfileResponse(BaseModel):
     portal_enabled: bool = False
 
 
-def no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
-
-
 router = APIRouter(dependencies=[Depends(no_store)])
 
 
@@ -100,7 +96,7 @@ router = APIRouter(dependencies=[Depends(no_store)])
 @observe_service("billing.create_setup")
 async def create_setup(
     form: BillingSetupForm,
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await create_setup_action(current_user.id, str(form.request_id))
 
@@ -113,7 +109,7 @@ async def create_setup(
 @observe_service("billing.setup_status")
 async def setup_status(
     session_id: Annotated[str, Path(pattern=r"^cs_[A-Za-z0-9_]+$", max_length=255)],
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await setup_status_action(current_user.id, session_id)
 
@@ -125,12 +121,12 @@ async def setup_status(
 )
 @observe_service("billing.list_payment_methods")
 async def list_payment_methods(
+    current_user: CurrentUser,
     method_type: Literal["card", "link"] = "card",
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     starting_after: Annotated[
         str | None, Query(pattern=r"^pm_[A-Za-z0-9]+$", max_length=255)
     ] = None,
-    current_user: UserResponse = Depends(get_current_user),
 ):
     return await list_payment_methods_action(current_user.id, method_type, limit, starting_after)
 
@@ -142,7 +138,7 @@ async def list_payment_methods(
 )
 @observe_service("billing.profile")
 async def billing_profile(
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await profile(current_user.id)
 
@@ -155,7 +151,7 @@ async def billing_profile(
 @observe_service("billing.update_profile")
 async def update_billing_profile(
     form: BillingProfileForm,
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await update_profile(
         current_user.id, str(form.request_id), form.email, form.name, form.address.model_dump()
@@ -171,7 +167,7 @@ async def update_billing_profile(
 async def manage_billing_method(
     method_id: Annotated[str, Path(pattern=r"^pm_[A-Za-z0-9]+$", max_length=255)],
     form: BillingMethodForm,
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await manage_method(current_user.id, method_id, str(form.request_id), form.action)
 
@@ -185,7 +181,7 @@ async def manage_billing_method(
 @observe_service("billing.create_card_setup")
 async def create_card_setup(
     form: BillingSetupForm,
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await create_card_setup_action(current_user.id, str(form.request_id))
 
@@ -198,6 +194,6 @@ async def create_card_setup(
 @observe_service("billing.card_setup_status")
 async def card_setup_status(
     intent_id: Annotated[str, Path(pattern=r"^seti_[A-Za-z0-9]+$", max_length=255)],
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await card_setup_status_action(current_user.id, intent_id)

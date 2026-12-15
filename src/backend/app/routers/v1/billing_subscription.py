@@ -1,13 +1,13 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Response, status
+from fastapi import APIRouter, Depends, Path, status
 from pydantic import BaseModel, Field
 
-from app.deps import get_current_user
-from app.routers.account import UserResponse
+from app.http.dependencies.authentication import CurrentUser
+from app.http.dependencies.cache import no_store
+from app.http.observation import observe_service
+from app.http.openapi import error_responses
 from app.routers.billing import BillingSetupForm, BillingSetupResponse as BillingSetupResponse
-from app.routers.observation import observe_service
-from app.routers.openapi import error_responses
 from app.usecases.billing_subscription.change_subscription import (
     change_subscription as change_subscription_action,
 )
@@ -51,10 +51,6 @@ class BillingChangeForm(BillingSetupForm):
     expected_version: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
-def no_store(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
-
-
 router = APIRouter(dependencies=[Depends(no_store)])
 
 
@@ -65,7 +61,7 @@ router = APIRouter(dependencies=[Depends(no_store)])
 )
 @observe_service("billing.subscription")
 async def subscription(
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await subscription_action(current_user.id)
 
@@ -79,7 +75,7 @@ async def subscription(
 @observe_service("billing.create_checkout")
 async def create_checkout(
     form: BillingCheckoutForm,
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await create_checkout_action(current_user.id, form.plan, form.currency)
 
@@ -92,7 +88,7 @@ async def create_checkout(
 @observe_service("billing.checkout_status")
 async def checkout_status(
     session_id: Annotated[str, Path(pattern=r"^cs_[A-Za-z0-9_]+$", max_length=255)],
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await checkout_status_action(current_user.id, session_id)
 
@@ -105,7 +101,7 @@ async def checkout_status(
 @observe_service("billing.change_subscription")
 async def change_subscription(
     form: BillingChangeForm,
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     return await change_subscription_action(
         current_user.id, form.plan, form.expected_version, str(form.request_id)

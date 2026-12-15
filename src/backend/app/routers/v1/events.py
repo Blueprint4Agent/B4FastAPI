@@ -1,15 +1,14 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, Request, status
+from fastapi import APIRouter, Header, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, RootModel
 
 from app.common.events import RealtimeEvent
-from app.deps import get_current_user
-from app.routers.account import UserResponse
+from app.http.dependencies.authentication import CurrentUser
+from app.http.openapi import error_responses
+from app.http.responses.sse import sse_frames
 from app.routers.api_key import APIKeyResponse
-from app.routers.openapi import error_responses
-from app.routers.sse import sse_frames
 from app.usecases.events import stream_events as stream_events_action
 
 
@@ -77,7 +76,7 @@ router = APIRouter()
 )
 async def stream_events(
     request: Request,
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
     last_event_id: str | None = Header(
         default=None, description="Accepted for diagnostics only; events are not replayed."
     ),

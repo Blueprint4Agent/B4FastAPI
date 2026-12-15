@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, Request, Response, status
-from fastapi.security import OAuth2PasswordRequestForm
+from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel, Field
 
+from app.http.dependencies.client import CurrentClient
+from app.http.dependencies.forms import PasswordForm
+from app.http.openapi import error_responses
+from app.http.responses.cookies import REFRESH_COOKIE_HEADERS, set_refresh_cookies
 from app.routers.account import EMAIL_PATTERN, UserResponse
-from app.routers.account_http import REFRESH_COOKIE_HEADERS, client_ip
-from app.routers.cookies import set_refresh_cookies
-from app.routers.openapi import error_responses
 from app.usecases.sign_in.login import login as login_action
 
 
@@ -27,8 +27,8 @@ router = APIRouter()
 
 @router.post("/token", response_model=LoginResponse, responses=error_responses(login_action))
 async def oauth_token_login(
-    request: Request,
-    form_data: OAuth2PasswordRequestForm = Depends(),
+    client: CurrentClient,
+    form_data: PasswordForm,
 ):
     form = LoginForm(
         email=form_data.username,
@@ -39,8 +39,8 @@ async def oauth_token_login(
         email=form.email,
         password=form.password,
         remember_me=form.remember_me,
-        ip=client_ip(request),
-        user_agent=request.headers.get("user-agent"),
+        ip=client.ip,
+        user_agent=client.user_agent,
     )
 
 
@@ -56,13 +56,14 @@ async def login(
     request: Request,
     response: Response,
     form: LoginForm,
+    client: CurrentClient,
 ):
     result = await login_action(
         email=form.email,
         password=form.password,
         remember_me=form.remember_me,
-        ip=client_ip(request),
-        user_agent=request.headers.get("user-agent"),
+        ip=client.ip,
+        user_agent=client.user_agent,
     )
 
     set_refresh_cookies(

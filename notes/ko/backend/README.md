@@ -11,7 +11,7 @@
 - 인터페이스 리뷰는 업무 책임 위반과 enum/status/정책값 일관성을 구분합니다. 계정 라우터는 HTTP 파싱과 공개 유즈케이스 호출을 담당하며 타 서비스 private 구현 의존은 금지합니다.
 - 환경 변수는 담당 인프라의 설정 클래스에서 읽고 `app/config/runtime.py`에서 연결합니다.
 - 스키마/모델이 바뀌면 Alembic 마이그레이션 업데이트 필수
-- RBAC는 `app/deps.py` 의존성(예: admin 전용 가드)으로 강제
+- RBAC는 `app/http/dependencies/authentication.py` 의존성(예: admin 전용 가드)으로 강제
 - `LOGIN_ENABLED=false` 부트스트랩 모드에서는 bootstrap 사용자를 `admin`으로 프로비저닝/승격
 - 시작 시 백엔드는 현재 `DATABASE_URL`에 대해 Alembic `upgrade head`만 수행(다운그레이드 경로 없음)
 - API 키는 누적 사용량(`request_count`)과 선택적 만료(`expires_at`)를 추적

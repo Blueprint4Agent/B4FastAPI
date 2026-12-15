@@ -15,6 +15,16 @@ def refresh_cookie_names() -> tuple[str, str]:
     return REFRESH_COOKIE_NAME + suffix, REFRESH_SID_COOKIE_NAME + suffix
 
 
+REFRESH_COOKIE_HEADERS = {
+    "Set-Cookie": {
+        "description": f"Two separate Set-Cookie headers: {REFRESH_COOKIE_NAME} and "
+        f"{REFRESH_SID_COOKIE_NAME}; HttpOnly, Path=/; HTTPS uses Secure and SameSite=None, "
+        "HTTP uses SameSite=Lax. Persistent expiry is set only with remember_me=true.",
+        "schema": {"type": "string"},
+    }
+}
+
+
 def _is_https_request(request: Request) -> bool:
     forwarded_proto = request.headers.get("x-forwarded-proto", "")
     if forwarded_proto:
@@ -22,11 +32,6 @@ def _is_https_request(request: Request) -> bool:
         if first_proto == "https":
             return True
     return request.url.scheme == "https"
-
-
-def get_refresh_cookie_value(request: Request) -> tuple[str | None, str | None]:
-    token_name, sid_name = refresh_cookie_names()
-    return request.cookies.get(token_name), request.cookies.get(sid_name)
 
 
 def set_refresh_cookies(

@@ -4,10 +4,10 @@ from unittest.mock import AsyncMock
 import fakeredis.aioredis
 from redis.exceptions import ConnectionError as RedisConnectionError
 
+from app.http.responses.sse import sse_frames
 from app.infrastructure.realtime import publisher, stream as sse
 from app.infrastructure.realtime.config import RealtimeConfig
 from app.infrastructure.realtime.redis import RedisEventBus
-from app.routers.sse import sse_frames
 
 
 def test_stream_and_publisher_share_user_channel():

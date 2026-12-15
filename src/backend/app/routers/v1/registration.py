@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 from pydantic import BaseModel, Field, field_validator
 
+from app.http.dependencies.language import PreferredLanguage
+from app.http.openapi import error_responses
 from app.routers.account import EMAIL_PATTERN, UserResponse
-from app.routers.account_http import preferred_language
-from app.routers.openapi import error_responses
 from app.usecases.account_validation import validate_password
 from app.usecases.registration.register_user import signup as signup_action
 from app.usecases.registration.resend_verification_email import resend
@@ -44,14 +44,14 @@ router = APIRouter()
 
 @router.post("/signup", response_model=UserResponse, responses=error_responses(signup_action))
 async def signup(
-    request: Request,
+    language: PreferredLanguage,
     form: SignupForm,
 ):
     return await signup_action(
         email=form.email,
         name=form.name,
         password=form.password,
-        language=preferred_language(request),
+        language=language,
     )
 
 
@@ -61,10 +61,10 @@ async def signup(
     responses=error_responses(verify),
 )
 async def verify_email(
-    request: Request,
+    language: PreferredLanguage,
     form: VerifyEmailForm,
 ) -> VerifyEmailResponse:
-    user = await verify(token=form.token, language=preferred_language(request))
+    user = await verify(token=form.token, language=language)
     return VerifyEmailResponse(message="Email verified successfully.", user=user)
 
 
@@ -74,10 +74,10 @@ async def verify_email(
     responses=error_responses(resend),
 )
 async def resend_verification_email(
-    request: Request,
+    language: PreferredLanguage,
     form: ResendVerificationForm,
 ) -> ResendVerificationResponse:
-    await resend(email=form.email, language=preferred_language(request))
+    await resend(email=form.email, language=language)
     return ResendVerificationResponse(
         message="If an unverified account exists, a verification email has been sent.",
     )
