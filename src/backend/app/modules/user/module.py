@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable
 
 from .domain.entity import OAuthRegistration, Registration, User
+from .domain.policy import UserPolicy
 from .exceptions import DuplicateEmail, InvalidCredentials, ProfileUpdateFailed, UserNotFound
 from .interface import AccountModule, UserChangeModule, UserInfo, UserModule
 from .repository import AccountRepository, UserChangeRepository, UserRepository
@@ -141,6 +142,8 @@ class AccountModuleImpl(AccountModule):
         return user
 
     async def update_profile(self, user_id: int, changes: dict) -> dict:
+        if "location" in changes:
+            changes = {**changes, "location": UserPolicy.normalize_location(changes["location"])}
         user = await self._repository.update_profile(user_id, changes)
         if user is None:
             raise ProfileUpdateFailed()

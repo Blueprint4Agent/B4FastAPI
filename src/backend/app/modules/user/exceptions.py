@@ -1,6 +1,11 @@
 from app.common.exceptions import DomainError
 
 
+class InvalidProfileLocation(ValueError):
+    def __init__(self):
+        super().__init__("Select a supported country and region.")
+
+
 class InvalidCredentials(DomainError):
     code = "INVALID_CREDENTIALS"
 

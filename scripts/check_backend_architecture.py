@@ -183,7 +183,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
             return True
         if target == "app.usecases.account_validation.validate_password":
             return workflow in {"account_recovery", "registration", "my_account"}
-        if target == "app.routers.profile_location.LOCATION_CODES":
+        if target == "app.usecases.account_validation.normalize_location":
             return workflow == "my_account"
         if any(within(target, group) for group in SHARED_SCHEMAS):
             return True
@@ -432,6 +432,7 @@ def main() -> int:
                 target not in actions and not (module == AUTH_DEPS and target == "app.usecases.principal.Principal") and target not in {
                     "app.usecases.account_validation.validate_password",
                     "app.usecases.account_validation.EMAIL_PATTERN",
+                    "app.usecases.account_validation.normalize_location",
                 }
             ):
                 reason = "import public actions directly from their use case files"

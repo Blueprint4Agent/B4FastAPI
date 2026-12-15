@@ -62,8 +62,9 @@ Location options use a pinned MIT country-region-data snapshot (249 countries,
 4,387 subdivisions), not an exhaustive world-city database. Country names use
 Intl.DisplayNames; Korean regions have native Korean labels. Country changes clear
 the region draft, and Save requires a valid pair or no location. Where upstream
-shortcodes are absent, stable internal hashed IDs are used. Backend validates the
-same adopted pairs. Source and license:
+shortcodes are absent, stable internal hashed IDs are used. The user module validates
+the same pairs before saving. PATCH preserves an omitted location, clears it on
+null or blank input and returns 422 for unsupported codes. Source and license:
 https://github.com/country-regions/country-region-data/tree/e65e124da5e846a833eba68e228b6d50aad42817
 
 Both Account and Profile show the current plan from the existing account-owned

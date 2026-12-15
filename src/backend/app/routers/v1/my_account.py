@@ -1,5 +1,7 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Query, Request, Response, status
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
 from app.http.dependencies.authentication import CurrentUser, SessionUser
 from app.http.dependencies.language import AcceptLanguage, AppLanguage, PreferredLanguage
@@ -11,8 +13,7 @@ from app.routers.account import (
     ResetPasswordResponse,
     UserResponse,
 )
-from app.routers.profile_location import LOCATION_CODES
-from app.usecases.account_validation import validate_password
+from app.usecases.account_validation import normalize_location, validate_password
 from app.usecases.my_account.change_password import change_password as change_password_action
 from app.usecases.my_account.delete_account import delete_account
 from app.usecases.my_account.photo import delete_photo, read_photo, upload_photo
@@ -39,7 +40,7 @@ class DeleteAccountForm(BaseModel):
 
 class UpdateProfileForm(BaseModel):
     bio: str | None = Field(default=None, max_length=100)
-    location: str | None = Field(
+    location: Annotated[str | None, AfterValidator(normalize_location)] = Field(
         default=None,
         max_length=100,
         description="Pinned country:region ID selected from the location catalog, or null.",
@@ -57,15 +58,6 @@ class UpdateProfileForm(BaseModel):
         deprecated=True,
         description="Use PUT/DELETE /auth/me/photo; legacy PATCH photo writes are rejected.",
     )
-
-    @field_validator("location")
-    @classmethod
-    def validate_location(cls, value: str | None) -> str | None:
-        if value is None or not value.strip():
-            return None
-        if value not in LOCATION_CODES:
-            raise ValueError("Select a supported country and region.")
-        return value
 
     @field_validator("profile_image_url")
     @classmethod

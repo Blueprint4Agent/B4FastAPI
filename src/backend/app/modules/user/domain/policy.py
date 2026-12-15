@@ -4,15 +4,25 @@ from ..exceptions import (
     ConfirmationRequired,
     EmailNotVerified,
     InvalidCredentials,
+    InvalidProfileLocation,
     InvalidRegistration,
     LastAdminRequired,
     OAuthSignupFailed,
     UserNotFound,
 )
+from .profile_location import LOCATION_CODES
 
 
 class UserPolicy:
     EMAIL_PATTERN = r"^[^\s@]+@[^\s@]+\.[^\s@]+$"
+
+    @staticmethod
+    def normalize_location(value: str | None) -> str | None:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if not isinstance(value, str) or value not in LOCATION_CODES:
+            raise InvalidProfileLocation()
+        return value
 
     @classmethod
     def validate_registration(cls, email: str, name: str) -> None:

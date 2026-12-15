@@ -214,7 +214,7 @@ src/backend/
 1. Module infrastructure owns SQLAlchemy tables and queries. Alembic registers each schema explicitly. User owns the users and role audit tables. Identity, Credential and API Key each own their tables and use foreign keys with cascading deletes.
 2. Profile photo persistence maps only the required user columns locally. Keep revision checks and ambiguous write recovery. Do not import another module's repository.
 3. Use cases combine profile fields with password presence and provider names. Development bootstrap writes the account, login identity and welcome message in one transaction. Operator role changes retain the last-admin lock and audit.
-4. Declare Pydantic models above the endpoints that use them. Shared HTTP models and the location notice live in `app/routers/`. The architecture check rejects imports from the retired services and models packages.
+4. Declare Pydantic models above the endpoints that use them. Shared HTTP models live in `app/routers/`. The user domain owns the profile location catalog, license and validation policy. The architecture check rejects imports from the retired services and models packages.
 
 - `app/routers/`
 1. HTTP transport layer only (request parsing, response mapping, status/response declarations)

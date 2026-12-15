@@ -46,8 +46,14 @@ def test_profile_fields_are_private_bounded_and_patch_preserves_omissions(integr
     assert client.get("/api/v1/auth/me", headers=headers).json()["bio"] == "Hello\nworld"
     # Then: another account sees only its own blank profile; invalid writes preserve saved data.
     assert client.get("/api/v1/auth/me", headers=other).json()["bio"] is None
-    for body in ({"bio": "x" * 101}, {"location": "x" * 101}, {"location": "US:11"}):
+    for body in ({"bio": "x" * 101}, {"location": "x" * 101}):
         assert client.patch("/api/v1/auth/me", headers=headers, json=body).status_code == 422
+    invalid = client.patch("/api/v1/auth/me", headers=headers, json={"location": "US:11"})
+    assert invalid.status_code == 422
+    error = invalid.json()["detail"][0]
+    assert error["loc"] == ["body", "location"]
+    assert "Select a supported country and region." in error["msg"]
+    assert client.get("/api/v1/auth/me", headers=headers).json()["location"] == "KR:11"
     assert client.patch("/api/v1/auth/me", json={"bio": "anonymous"}).status_code == 401
     cleared = client.patch("/api/v1/auth/me", headers=headers, json={"bio": None, "location": "  "})
     assert cleared.json()["bio"] is None and cleared.json()["location"] is None
