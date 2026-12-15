@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.api_key.domain.events import APIKeyRealtimeEventType, KeyPublisher
 from app.modules.api_key.exceptions import KeyCreationFailed
@@ -21,7 +21,6 @@ class Output(BaseOutput):
     key: APIKeyInfo
 
 
-@errors("API_KEY_CREATE_FAILED", "API_KEY_NAME_ALREADY_EXISTS")
 class CreateAPIKey(BaseUseCase[Input, Output]):
     def __init__(self, keys: APIKeyModule, publish_key: KeyPublisher):
         self._keys = keys

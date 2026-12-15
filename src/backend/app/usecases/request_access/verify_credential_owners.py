@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import inject
 from app.modules.authorization.interface import AuthorizationModule
 
@@ -27,7 +27,6 @@ class VerifyCredentialOwners(BaseUseCase[Input, Output]):
         return Output()
 
 
-@errors("API_KEY_USER_MISMATCH")
 @inject
 async def verify_owners(
     token_user_id: int, api_key_user_id: int, *, operation: VerifyCredentialOwners

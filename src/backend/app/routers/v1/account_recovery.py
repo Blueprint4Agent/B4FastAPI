@@ -32,7 +32,7 @@ router = APIRouter()
 @router.post(
     "/forgot-password",
     response_model=ForgotPasswordResponse,
-    responses=error_responses(RequestPasswordReset),
+    responses=error_responses("LOGIN_DISABLED", "EMAIL_DISABLED"),
 )
 @inject
 async def forgot_password(
@@ -47,7 +47,9 @@ async def forgot_password(
 @router.post(
     "/reset-password",
     response_model=ResetPasswordResponse,
-    responses=error_responses(ResetPassword),
+    responses=error_responses(
+        "LOGIN_DISABLED", "EMAIL_DISABLED", "INVALID_TOKEN", "USER_NOT_FOUND"
+    ),
 )
 @inject
 async def reset_password(

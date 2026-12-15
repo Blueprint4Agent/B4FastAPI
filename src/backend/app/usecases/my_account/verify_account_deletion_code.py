@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 
 from app.common.exceptions import operation_failure
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.authorization.interface import AccessSettings
 from app.modules.user.exceptions import (
     AccountDeletionFailed,
@@ -20,7 +20,6 @@ class Output(BaseOutput):
     pass
 
 
-@errors("LOGIN_DISABLED", "EMAIL_DISABLED", "ACCOUNT_DELETE_CODE_INVALID", "ACCOUNT_DELETE_FAILED")
 class VerifyAccountDeletionCode(BaseUseCase[Input, Output]):
     def __init__(self, verification: VerificationModule, access: AccessSettings):
         self._verification = verification

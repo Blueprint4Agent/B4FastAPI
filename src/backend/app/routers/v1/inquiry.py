@@ -77,7 +77,7 @@ class InquiryPage(PageResponse[InquiryItem]):
 router = APIRouter()
 
 
-@router.get("", response_model=InquiryPage, responses=error_responses(auth="user"))
+@router.get("", response_model=InquiryPage)
 @observe_service("inquiries.list")
 @inject
 async def list_own(
@@ -96,7 +96,8 @@ async def list_own(
 
 
 @router.get(
-    "/admin", response_model=InquiryPage, responses=error_responses(ListInquiries, auth="user")
+    "/admin",
+    response_model=InquiryPage,
 )
 @observe_service("inquiries.list")
 @inject
@@ -118,7 +119,7 @@ async def list_all(
 @router.post(
     "",
     response_model=InquiryDetail,
-    responses=error_responses(CreateInquiry, auth="user", client_group="Inquiry"),
+    responses=error_responses(client_group="Inquiry"),
 )
 @observe_service("inquiries.create")
 @inject
@@ -136,7 +137,7 @@ async def create(
 @router.get(
     "/{inquiry_id}",
     response_model=InquiryDetail,
-    responses=error_responses(GetInquiry, auth="user", client_group="Inquiry"),
+    responses=error_responses("INQUIRY_NOT_FOUND", client_group="Inquiry"),
 )
 @observe_service("inquiries.detail")
 @inject
@@ -148,7 +149,12 @@ async def detail(inquiry_id: int, response: Response, user: CurrentUser, *, oper
 @router.post(
     "/{inquiry_id}/messages",
     response_model=InquiryDetail,
-    responses=error_responses(ReplyToInquiry, auth="user", client_group="Inquiry"),
+    responses=error_responses(
+        "INQUIRY_NOT_FOUND",
+        "INQUIRY_CLOSED",
+        "INQUIRY_THREAD_FULL",
+        client_group="Inquiry",
+    ),
 )
 @observe_service("inquiries.reply")
 @inject
@@ -171,7 +177,7 @@ async def reply(
 @router.patch(
     "/{inquiry_id}/status",
     response_model=InquiryDetail,
-    responses=error_responses(ChangeStatus, auth="user", client_group="Inquiry"),
+    responses=error_responses("INQUIRY_NOT_FOUND", client_group="Inquiry"),
 )
 @observe_service("inquiries.status")
 @inject

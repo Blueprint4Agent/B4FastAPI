@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.exceptions import operation_failure
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.notification.interface import NotificationModule
@@ -26,12 +26,6 @@ class Output(BaseOutput):
     name: str
 
 
-@errors(
-    "LOGIN_DISABLED",
-    "EMAIL_DISABLED",
-    "ACCOUNT_DELETE_CODE_THROTTLED",
-    "ACCOUNT_DELETE_CODE_SEND_FAILED",
-)
 class RequestAccountDeletionCode(BaseUseCase[Input, Output]):
     def __init__(
         self,

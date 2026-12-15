@@ -8,8 +8,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.http.dependencies.authentication import get_current_user
+from app.http.dependencies.authentication import (
+    AdminUser,
+    CurrentUser,
+    DirectoryUser,
+    SessionUser,
+    get_current_user,
+)
 from app.http.exception_handlers import register_exception_handlers
+from app.http.openapi import register_openapi_contracts, swagger_schema
 from app.http.responses.sse import encode_sse_event
 from app.infrastructure.realtime.events import build_realtime_event
 from app.main import ReadinessResponse, create_app
@@ -141,6 +148,55 @@ def test_domain_and_unexpected_errors_preserve_both_envelopes(
     assert unexpected.json()["error"] == "INTERNAL_ERROR"
     response = contract_app.openapi()["paths"]["/api/v1/auth/me"]["patch"]["responses"]["500"]
     assert len(response["content"]["application/json"]["schema"]["anyOf"]) == 2
+    paths = client.get("/docs/openapi.json").json()["paths"]
+    examples = paths["/api/v1/auth/me"]["patch"]["responses"]["500"]["content"]["application/json"][
+        "examples"
+    ]
+    assert examples["PROFILE_UPDATE_FAILED"]["value"] == domain.json()
+    assert examples["INTERNAL_ERROR"]["value"] == unexpected.json()
+
+
+@pytest.mark.parametrize("principal", [CurrentUser, SessionUser, AdminUser, DirectoryUser])
+def test_auth_responses_follow_dependencies_without_route_declarations(principal):
+    """A new endpoint inherits its direct or nested credential requirements."""
+    app = FastAPI()
+
+    @app.get("/protected")
+    async def protected(user: principal):
+        return {}
+
+    @app.get("/public")
+    async def public():
+        return {}
+
+    register_openapi_contracts(app, RealtimeStreamEvent)
+    paths = swagger_schema(app)["paths"]
+    responses = paths["/protected"]["get"]["responses"]
+    assert {"401", "403", "404"}.isdisjoint(paths["/public"]["get"]["responses"])
+    expected = {"401": {"INVALID_TOKEN"}, "403": {"INSUFFICIENT_ROLE"}, "404": {"USER_NOT_FOUND"}}
+    if principal is not SessionUser:
+        expected["401"].add("API_KEY_INVALID")
+        expected["403"].add("API_KEY_USER_MISMATCH")
+    for number, codes in expected.items():
+        assert set(responses[number]["content"]["application/json"]["examples"]) == codes
+
+
+def test_swagger_common_failures_match_endpoint_security(contract_app):
+    """All public operations describe unexpected errors and their own credential failures."""
+    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    for path, methods in paths.items():
+        for method, operation in methods.items():
+            responses = operation["responses"]
+            examples = responses["500"]["content"]["application/json"]["examples"]
+            assert examples["INTERNAL_ERROR"]["value"]["error"] == "INTERNAL_ERROR", (method, path)
+            schemes = {name for security in operation.get("security", []) for name in security}
+            if "OAuth2PasswordBearer" in schemes:
+                credentials = responses["401"]["content"]["application/json"]["examples"]
+                assert "INVALID_TOKEN" in credentials, (method, path)
+                assert ("API_KEY_INVALID" in credentials) == ("APIKeyHeader" in schemes), (
+                    method,
+                    path,
+                )
 
 
 @pytest.mark.parametrize(

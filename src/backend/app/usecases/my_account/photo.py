@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterable
 from dataclasses import dataclass, field
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.profile_photo.interface import ProfilePhotoModule
 
 from .profile import GetProfile, GetProfileInput, Output
@@ -29,13 +29,6 @@ class PhotoData(BaseOutput):
     content: bytes = field(repr=False)
 
 
-@errors(
-    "PROFILE_PHOTO_CONFLICT",
-    "PROFILE_UPDATE_FAILED",
-    "PROFILE_PHOTO_INVALID",
-    "PROFILE_PHOTO_TOO_LARGE",
-    "PROFILE_PHOTO_UNAVAILABLE",
-)
 class UploadPhoto(BaseUseCase[UploadPhotoInput, Output]):
     def __init__(self, photos: ProfilePhotoModule, profile: GetProfile):
         self._photos = photos
@@ -46,7 +39,6 @@ class UploadPhoto(BaseUseCase[UploadPhotoInput, Output]):
         return await self._profile.execute(GetProfileInput(data.user_id))
 
 
-@errors("PROFILE_PHOTO_CONFLICT", "PROFILE_UPDATE_FAILED")
 class DeletePhoto(BaseUseCase[DeletePhotoInput, Output]):
     def __init__(self, photos: ProfilePhotoModule, profile: GetProfile):
         self._photos = photos
@@ -57,7 +49,6 @@ class DeletePhoto(BaseUseCase[DeletePhotoInput, Output]):
         return await self._profile.execute(GetProfileInput(data.user_id))
 
 
-@errors("PROFILE_PHOTO_NOT_FOUND", "PROFILE_PHOTO_UNAVAILABLE")
 class ReadPhoto(BaseUseCase[ReadPhotoInput, PhotoData]):
     def __init__(self, photos: ProfilePhotoModule):
         self._photos = photos

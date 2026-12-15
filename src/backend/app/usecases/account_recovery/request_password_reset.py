@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.domain.email import Email
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.identity.interface import IdentityModule
@@ -26,7 +26,6 @@ class Output(BaseOutput):
     name: str = ""
 
 
-@errors("LOGIN_DISABLED", "EMAIL_DISABLED")
 class RequestPasswordReset(BaseUseCase[Input, Output]):
     def __init__(
         self,

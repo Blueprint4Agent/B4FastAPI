@@ -40,7 +40,11 @@ class ResendVerificationResponse(BaseModel):
 router = APIRouter()
 
 
-@router.post("/signup", response_model=UserResponse, responses=error_responses(RegisterUser))
+@router.post(
+    "/signup",
+    response_model=UserResponse,
+    responses=error_responses("LOGIN_DISABLED", "EMAIL_ALREADY_EXISTS", "SIGNUP_FAILED"),
+)
 @inject
 async def signup(language: PreferredLanguage, form: SignupForm, *, operation: RegisterUser):
     return await operation.execute(
@@ -53,7 +57,9 @@ async def signup(language: PreferredLanguage, form: SignupForm, *, operation: Re
 @router.post(
     "/verify-email",
     response_model=VerifyEmailResponse,
-    responses=error_responses(VerifyEmail),
+    responses=error_responses(
+        "LOGIN_DISABLED", "EMAIL_DISABLED", "INVALID_TOKEN", "USER_NOT_FOUND"
+    ),
 )
 @inject
 async def verify_email(
@@ -66,7 +72,7 @@ async def verify_email(
 @router.post(
     "/resend-verification",
     response_model=ResendVerificationResponse,
-    responses=error_responses(ResendVerificationEmail),
+    responses=error_responses("LOGIN_DISABLED"),
 )
 @inject
 async def resend_verification_email(

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, errors
+from app.common.usecase import BaseInput
 from app.injection import transactional
 
 from .workflow import InquiryWrite, Output
@@ -12,7 +12,6 @@ class Input(BaseInput):
     status: str
 
 
-@errors("INQUIRY_NOT_FOUND", "INSUFFICIENT_ROLE")
 class ChangeStatus(InquiryWrite[Input]):
     @transactional
     async def execute(self, data: Input) -> Output:

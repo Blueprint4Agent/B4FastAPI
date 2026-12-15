@@ -26,7 +26,13 @@ router = APIRouter(dependencies=[Depends(no_store)])
     "/portal-sessions",
     response_model=BillingSetupResponse,
     status_code=status.HTTP_201_CREATED,
-    responses=error_responses(CreatePortalSession, auth="user", client_group="Billing"),
+    responses=error_responses(
+        "BILLING_DISABLED",
+        "BILLING_UNAVAILABLE",
+        "BILLING_PLAN_UNAVAILABLE",
+        "BILLING_RECONCILIATION_REQUIRED",
+        client_group="Billing",
+    ),
 )
 @observe_service("billing.portal")
 @inject

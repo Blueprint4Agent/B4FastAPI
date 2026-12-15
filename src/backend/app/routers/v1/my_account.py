@@ -104,10 +104,34 @@ class ChangePasswordForm(BaseModel):
     password: PasswordInput
 
 
+EMAIL_ACCESS_ERRORS = ("LOGIN_DISABLED", "EMAIL_DISABLED")
+REQUEST_CODE_ERRORS = (
+    *EMAIL_ACCESS_ERRORS,
+    "INVALID_CREDENTIALS",
+    "PASSWORD_CHANGE_CODE_THROTTLED",
+    "PASSWORD_CHANGE_CODE_SEND_FAILED",
+)
+VERIFY_CODE_ERRORS = (
+    *EMAIL_ACCESS_ERRORS,
+    "PASSWORD_CHANGE_CODE_INVALID",
+    "PASSWORD_CHANGE_FAILED",
+)
+PASSWORD_CLIENT_CODES = (*REQUEST_CODE_ERRORS, *VERIFY_CODE_ERRORS)
+
+READ_PHOTO_ERRORS = ("PROFILE_PHOTO_NOT_FOUND", "PROFILE_PHOTO_UNAVAILABLE")
+WRITE_PHOTO_ERRORS = ("PROFILE_PHOTO_CONFLICT", "PROFILE_UPDATE_FAILED")
+UPLOAD_PHOTO_ERRORS = (
+    *WRITE_PHOTO_ERRORS,
+    "PROFILE_PHOTO_INVALID",
+    "PROFILE_PHOTO_TOO_LARGE",
+    "PROFILE_PHOTO_UNAVAILABLE",
+)
+PHOTO_CLIENT_CODES = (*READ_PHOTO_ERRORS, *UPLOAD_PHOTO_ERRORS)
+
 router = APIRouter()
 
 
-@router.get("/me", response_model=UserResponse, responses=error_responses(auth="user"))
+@router.get("/me", response_model=UserResponse)
 async def me(current_user: CurrentUser):
     return current_user
 
@@ -115,7 +139,7 @@ async def me(current_user: CurrentUser):
 @router.patch(
     "/me",
     response_model=UserResponse,
-    responses=error_responses(UpdateProfile, auth="user"),
+    responses=error_responses("PROFILE_UPDATE_FAILED"),
 )
 @inject
 async def update_me(
@@ -130,9 +154,8 @@ async def update_me(
     "/me/password/code",
     response_model=DeleteAccountCodeResponse,
     responses=error_responses(
-        RequestPasswordChangeCode,
-        auth="session",
-        include=(RequestPasswordChangeCode, VerifyPasswordChangeCode),
+        *REQUEST_CODE_ERRORS,
+        client_codes=PASSWORD_CLIENT_CODES,
         client_api_key=True,
     ),
 )
@@ -150,9 +173,8 @@ async def request_password_change_code(
     "/me/password/code/verify",
     response_model=ResetPasswordResponse,
     responses=error_responses(
-        VerifyPasswordChangeCode,
-        auth="session",
-        include=(RequestPasswordChangeCode, VerifyPasswordChangeCode),
+        *VERIFY_CODE_ERRORS,
+        client_codes=PASSWORD_CLIENT_CODES,
         client_api_key=True,
     ),
 )
@@ -167,7 +189,12 @@ async def verify_password_change_code(
 @router.post(
     "/me/deletion-code/verify",
     response_model=ResetPasswordResponse,
-    responses=error_responses(VerifyAccountDeletionCode, auth="session", client_api_key=True),
+    responses=error_responses(
+        *EMAIL_ACCESS_ERRORS,
+        "ACCOUNT_DELETE_CODE_INVALID",
+        "ACCOUNT_DELETE_FAILED",
+        client_api_key=True,
+    ),
 )
 @inject
 async def verify_deletion_code(
@@ -181,9 +208,11 @@ async def verify_deletion_code(
     "/me/password",
     response_model=ResetPasswordResponse,
     responses=error_responses(
-        ChangePassword,
-        auth="session",
-        include=(RequestPasswordChangeCode, VerifyPasswordChangeCode),
+        *EMAIL_ACCESS_ERRORS,
+        "INVALID_CREDENTIALS",
+        "PASSWORD_CHANGE_CODE_INVALID",
+        "PASSWORD_CHANGE_FAILED",
+        client_codes=PASSWORD_CLIENT_CODES,
         client_api_key=True,
     ),
 )
@@ -209,9 +238,8 @@ async def change_password(
         }
     },
     responses=error_responses(
-        UploadPhoto,
-        auth="user",
-        include=(ReadPhoto, UploadPhoto),
+        *UPLOAD_PHOTO_ERRORS,
+        client_codes=PHOTO_CLIENT_CODES,
     ),
 )
 @inject
@@ -226,9 +254,8 @@ async def upload_profile_photo(
     response_class=Response,
     responses={
         **error_responses(
-            ReadPhoto,
-            auth="user",
-            include=(ReadPhoto, UploadPhoto),
+            *READ_PHOTO_ERRORS,
+            client_codes=PHOTO_CLIENT_CODES,
         ),
         status.HTTP_200_OK: {
             "content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}
@@ -253,11 +280,7 @@ async def read_profile_photo(
 @router.delete(
     "/me/photo",
     response_model=UserResponse,
-    responses=error_responses(
-        DeletePhoto,
-        auth="user",
-        include=(ReadPhoto, UploadPhoto),
-    ),
+    responses=error_responses(*WRITE_PHOTO_ERRORS, client_codes=PHOTO_CLIENT_CODES),
 )
 @inject
 async def delete_profile_photo(current_user: CurrentUser, *, operation: DeletePhoto):
@@ -267,7 +290,11 @@ async def delete_profile_photo(current_user: CurrentUser, *, operation: DeletePh
 @router.post(
     "/me/deletion-code",
     response_model=DeleteAccountCodeResponse,
-    responses=error_responses(RequestAccountDeletionCode, auth="session"),
+    responses=error_responses(
+        *EMAIL_ACCESS_ERRORS,
+        "ACCOUNT_DELETE_CODE_THROTTLED",
+        "ACCOUNT_DELETE_CODE_SEND_FAILED",
+    ),
 )
 @inject
 async def request_deletion_code(
@@ -283,7 +310,14 @@ async def request_deletion_code(
     "/me",
     status_code=status.HTTP_204_NO_CONTENT,
     description="Permanently deletes the current account, credentials, OAuth identities and API keys. Requires bearer authentication, matching email confirmation and a single-use emailed code. Clears refresh cookies; all sessions stop authenticating.",
-    responses=error_responses(DeleteAccount, auth="session"),
+    responses=error_responses(
+        *EMAIL_ACCESS_ERRORS,
+        "ACCOUNT_DELETE_FAILED",
+        "ACCOUNT_BILLING_REVIEW_REQUIRED",
+        "ACCOUNT_DELETE_CODE_INVALID",
+        "ACCOUNT_DELETE_CONFIRMATION_REQUIRED",
+        "LAST_ADMIN_REQUIRED",
+    ),
 )
 @inject
 async def delete_me(

@@ -86,13 +86,15 @@ class AdminStatusResponse(BaseModel):
     integration_checks: dict[str, IntegrationCheck]
 
 
+DEMO_ERRORS = ("ADMIN_DEMO_DISABLED", "ADMIN_DEMO_FAILED")
+
 router = APIRouter()
 
 
 @router.get(
     "/status",
     response_model=AdminStatusResponse,
-    responses=error_responses(GetStatus, auth="user"),
+    responses=error_responses("ADMIN_STATUS_FAILED"),
 )
 @observe_service("admin.status")
 @inject
@@ -105,7 +107,7 @@ async def status(response: Response, current_user: AdminUser, *, operation: GetS
     "/demo/users",
     response_model=AdminUserListResponse,
     dependencies=[Depends(require_demo_enabled)],
-    responses=error_responses(ListDemoUsers),
+    responses=error_responses(*DEMO_ERRORS),
 )
 @observe_service("admin.demo_users")
 @inject
@@ -137,7 +139,7 @@ async def demo_users(
     "/demo/status",
     response_model=AdminStatusResponse,
     dependencies=[Depends(require_demo_enabled)],
-    responses=error_responses(GetDemoStatus),
+    responses=error_responses(*DEMO_ERRORS),
 )
 @observe_service("admin.demo_status")
 @inject

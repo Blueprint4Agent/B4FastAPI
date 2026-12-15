@@ -80,7 +80,7 @@ assert "app.config.runtime" not in sys.modules
 def test_login_uses_only_declared_interfaces():
     assert "operation" not in inspect.signature(login).parameters
     assert get_type_hints(inspect.unwrap(login))["operation"] is Login
-    assert "INVALID_CREDENTIALS" in Login.error_codes
+    assert not hasattr(Login, "error_codes")
     assert list(inspect.signature(LoginInput).parameters) == [
         "email",
         "password",

@@ -24,10 +24,12 @@ class LoginResponse(BaseModel):
     user: UserResponse
 
 
+LOGIN_ERRORS = ("LOGIN_DISABLED", "INVALID_CREDENTIALS", "EMAIL_NOT_VERIFIED", "ACCOUNT_LOCKED")
+
 router = APIRouter()
 
 
-@router.post("/token", response_model=LoginResponse, responses=error_responses(Login))
+@router.post("/token", response_model=LoginResponse, responses=error_responses(*LOGIN_ERRORS))
 @inject
 async def oauth_token_login(client: CurrentClient, form_data: PasswordForm, *, operation: Login):
     form = validate_password_form(LoginForm, form_data)
@@ -46,7 +48,7 @@ async def oauth_token_login(client: CurrentClient, form_data: PasswordForm, *, o
     "/login",
     response_model=LoginResponse,
     responses={
-        **error_responses(Login),
+        **error_responses(*LOGIN_ERRORS),
         status.HTTP_200_OK: {"headers": REFRESH_COOKIE_HEADERS},
     },
 )

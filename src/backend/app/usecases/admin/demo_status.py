@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.exceptions import operation_failure
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.admin.exceptions import DemoFailed
 from app.modules.admin.interface import AdminModule
 
@@ -18,7 +18,6 @@ class Output(BaseOutput):
     result: dict
 
 
-@errors("ADMIN_DEMO_DISABLED", "ADMIN_DEMO_FAILED")
 class GetDemoStatus(BaseUseCase[Input, Output]):
     def __init__(self, admin: AdminModule, status: GetStatus):
         self._admin = admin

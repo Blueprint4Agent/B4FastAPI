@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from app.common.usecase import BaseInput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseUseCase
 from app.injection import inject, transactional
 from app.modules.api_key.interface import APIKeyModule
 from app.modules.credential.interface import CredentialModule
@@ -38,7 +38,6 @@ class AuthenticateAPIKey(BaseUseCase[Input, Output]):
         )
 
 
-@errors("API_KEY_INVALID", "USER_NOT_FOUND")
 @inject
 async def api_key(raw: str, *, operation: AuthenticateAPIKey) -> Output:
     return await operation.execute(Input(raw))

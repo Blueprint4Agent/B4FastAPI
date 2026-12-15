@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, errors
+from app.common.usecase import BaseInput
 from app.injection import transactional
 
 from .workflow import InquiryWrite, Output
@@ -15,7 +15,6 @@ class Input(BaseInput):
     body: str
 
 
-@errors("INQUIRY_NOT_FOUND", "INQUIRY_CLOSED", "INQUIRY_THREAD_FULL")
 class ReplyToInquiry(InquiryWrite[Input]):
     @transactional
     async def execute(self, data: Input) -> Output:

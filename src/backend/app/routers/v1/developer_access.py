@@ -45,7 +45,7 @@ logger = get_logger("app.router.api_key")
 @router.post(
     "",
     response_model=APIKeyCreateResponse,
-    responses=error_responses(CreateAPIKey, auth="user"),
+    responses=error_responses("API_KEY_CREATE_FAILED", "API_KEY_NAME_ALREADY_EXISTS"),
 )
 @observe_service("api_key.create")
 @inject
@@ -57,7 +57,7 @@ async def create_api_key(
     )
 
 
-@router.get("", response_model=APIKeysResponse, responses=error_responses(auth="user"))
+@router.get("", response_model=APIKeysResponse)
 @observe_service("api_key.list")
 @inject
 async def list_api_keys(current_user: CurrentUser, *, operation: ListAPIKeys):
@@ -67,7 +67,7 @@ async def list_api_keys(current_user: CurrentUser, *, operation: ListAPIKeys):
 @router.delete(
     "/{api_key_id}",
     response_model=APIKeyResponse,
-    responses=error_responses(DeleteAPIKey, auth="user"),
+    responses=error_responses("API_KEY_NOT_FOUND"),
 )
 @observe_service("api_key.delete")
 @inject
@@ -80,7 +80,7 @@ async def delete_api_key(api_key_id: int, current_user: CurrentUser, *, operatio
 @router.patch(
     "/{api_key_id}/status",
     response_model=APIKeyResponse,
-    responses=error_responses(UpdateAPIKeyStatus, auth="user"),
+    responses=error_responses("API_KEY_NOT_FOUND", "API_KEY_UPDATE_FAILED"),
 )
 @observe_service("api_key.update_status")
 @inject

@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.authorization.interface import AccessSettings
 from app.modules.session.interface import SessionModule
 
@@ -17,7 +17,6 @@ class Output(BaseOutput):
     token: str = field(repr=False)
 
 
-@errors("LOGIN_DISABLED", "INVALID_TOKEN", "CSRF_INVALID")
 class BootstrapCsrf(BaseUseCase[Input, Output]):
     def __init__(self, access: AccessSettings, session: SessionModule):
         self._access = access

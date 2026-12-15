@@ -7,7 +7,18 @@ from app.usecases.billing_webhook.receive import Input as ReceiveWebhookInput, R
 router = APIRouter()
 
 
-@router.post("/webhook", responses=error_responses(ReceiveWebhook, client_group="Billing"))
+@router.post(
+    "/webhook",
+    responses=error_responses(
+        "BILLING_WEBHOOK_INVALID",
+        "BILLING_WEBHOOK_UNAVAILABLE",
+        "BILLING_DISABLED",
+        "BILLING_UNAVAILABLE",
+        "BILLING_RECONCILIATION_REQUIRED",
+        "BILLING_NOT_FOUND",
+        client_group="Billing",
+    ),
+)
 @inject
 async def billing_webhook(request: Request, *, operation: ReceiveWebhook) -> dict[str, str]:
     return {

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import inject
 from app.modules.billing.interface import (
     BillingModule,
@@ -26,12 +26,6 @@ class SyncSubscription(BaseUseCase[Input, Output]):
         return Output(await self._billing.sync_subscription(data.user_id))
 
 
-@errors(
-    "BILLING_DISABLED",
-    "BILLING_UNAVAILABLE",
-    "BILLING_RECONCILIATION_REQUIRED",
-    "BILLING_NOT_FOUND",
-)
 @inject
 async def sync_subscription(user_id: int, *, operation: SyncSubscription) -> SubscriptionInfo:
     data = Input(user_id)

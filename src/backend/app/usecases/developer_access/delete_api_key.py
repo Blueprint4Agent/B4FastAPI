@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.api_key.domain.events import APIKeyRealtimeEventType, KeyPublisher
 from app.modules.api_key.interface import APIKeyInfo, APIKeyModule
@@ -17,7 +17,6 @@ class Output(BaseOutput):
     key: APIKeyInfo
 
 
-@errors("API_KEY_NOT_FOUND")
 class DeleteAPIKey(BaseUseCase[Input, Output]):
     def __init__(self, keys: APIKeyModule, publish_key: KeyPublisher):
         self._keys = keys

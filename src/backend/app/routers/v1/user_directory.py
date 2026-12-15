@@ -16,7 +16,6 @@ router = APIRouter()
 @router.get(
     "/admin/user-role-stats",
     response_model=UserRoleStatsResponse,
-    responses=error_responses(auth="user"),
 )
 @inject
 async def admin_user_role_stats(_current_admin_user: DirectoryUser, *, operation: GetRoleStats):
@@ -26,7 +25,7 @@ async def admin_user_role_stats(_current_admin_user: DirectoryUser, *, operation
 @router.get(
     "/admin/users",
     response_model=AdminUserListResponse,
-    responses=error_responses(ListUsers, auth="user"),
+    responses=error_responses("ADMIN_USERS_FAILED"),
 )
 @observe_service("auth.admin_users")
 @inject

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.exceptions import operation_failure
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.identity.interface import IdentityModule
 from app.modules.user.exceptions import DirectoryFailed
@@ -22,7 +22,6 @@ class Output(BaseOutput):
     result: dict
 
 
-@errors("ADMIN_USERS_FAILED")
 class ListUsers(BaseUseCase[Input, Output]):
     def __init__(self, accounts: AccountModule, identities: IdentityModule):
         self._accounts = accounts

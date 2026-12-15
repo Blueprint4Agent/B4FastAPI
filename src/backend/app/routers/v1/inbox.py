@@ -47,7 +47,7 @@ class InboxReadAllForm(BaseModel):
 router = APIRouter()
 
 
-@router.get("", response_model=InboxPage, responses=error_responses(auth="user"))
+@router.get("", response_model=InboxPage)
 @observe_service("inbox.list")
 @inject
 async def list_notifications(
@@ -63,7 +63,7 @@ async def list_notifications(
     return await operation.execute(ListItemsInput(user.id, page, page_size, unread_only))
 
 
-@router.get("/summary", response_model=InboxSummary, responses=error_responses(auth="user"))
+@router.get("/summary", response_model=InboxSummary)
 @observe_service("inbox.summary")
 @inject
 async def summary(response: Response, user: CurrentUser, *, operation: GetSummary):
@@ -71,7 +71,7 @@ async def summary(response: Response, user: CurrentUser, *, operation: GetSummar
     return (await operation.execute(GetSummaryInput(user.id))).summary
 
 
-@router.post("/read-all", response_model=InboxSummary, responses=error_responses(auth="user"))
+@router.post("/read-all", response_model=InboxSummary)
 @observe_service("inbox.read_all")
 @inject
 async def read_all(
@@ -84,7 +84,7 @@ async def read_all(
 @router.post(
     "/{notification_id}/read",
     response_model=InboxItem,
-    responses=error_responses(ReadItem, auth="user"),
+    responses=error_responses("INBOX_NOT_FOUND"),
 )
 @observe_service("inbox.read")
 @inject
@@ -93,7 +93,7 @@ async def read(notification_id: int, response: Response, user: CurrentUser, *, o
     return (await operation.execute(ReadItemInput(user.id, notification_id))).item
 
 
-@router.post("/read-selected", response_model=InboxSummary, responses=error_responses(auth="user"))
+@router.post("/read-selected", response_model=InboxSummary)
 @observe_service("inbox.update_selected")
 @inject
 async def read_selected(
@@ -107,7 +107,7 @@ async def read_selected(
     ).summary
 
 
-@router.delete("/selected", response_model=InboxSummary, responses=error_responses(auth="user"))
+@router.delete("/selected", response_model=InboxSummary)
 @observe_service("inbox.update_selected")
 @inject
 async def delete_selected(

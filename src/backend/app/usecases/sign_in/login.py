@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 
 from app.common.domain.email import Email
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
@@ -32,7 +32,6 @@ class Output(BaseOutput):
     refresh_token: str = field(repr=False)
 
 
-@errors("LOGIN_DISABLED", "INVALID_CREDENTIALS", "EMAIL_NOT_VERIFIED", "ACCOUNT_LOCKED")
 class Login(BaseUseCase[Input, Output]):
     def __init__(
         self,

@@ -214,10 +214,13 @@ def exception_log_level(status_code: int, *, error_code: str) -> int:
     return logging.ERROR
 
 
+INTERNAL_ERROR = {"error": "INTERNAL_ERROR", "message": "An unexpected error occurred."}
+
+
 def _internal_error() -> JSONResponse:
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={"error": "INTERNAL_ERROR", "message": "An unexpected error occurred."},
+        content=INTERNAL_ERROR,
     )
 
 

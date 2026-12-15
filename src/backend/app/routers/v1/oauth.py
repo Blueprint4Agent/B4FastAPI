@@ -34,6 +34,8 @@ class OAuthProvidersResponse(BaseModel):
     providers: list[OAuthProviderPublicConfig]
 
 
+OAUTH_ERRORS = ("LOGIN_DISABLED", "OAUTH_PROVIDER_CONFIG_INVALID", "OAUTH_PROVIDER_NOT_ENABLED")
+
 router = APIRouter()
 logger = get_logger("app.router.oauth")
 REDIRECT_HEADERS = {
@@ -44,7 +46,9 @@ REDIRECT_HEADERS = {
 @router.get(
     "/oauth/providers",
     response_model=OAuthProvidersResponse,
-    responses=error_responses(ListProviders, include=(StartOAuthLogin,)),
+    responses=error_responses(
+        "LOGIN_DISABLED", "OAUTH_PROVIDER_CONFIG_INVALID", client_codes=OAUTH_ERRORS
+    ),
 )
 @inject
 async def oauth_providers(*, operation: ListProviders) -> OAuthProvidersResponse:
@@ -63,7 +67,7 @@ async def oauth_providers(*, operation: ListProviders) -> OAuthProvidersResponse
     response_class=RedirectResponse,
     status_code=status.HTTP_307_TEMPORARY_REDIRECT,
     responses={
-        **error_responses(StartOAuthLogin),
+        **error_responses(*OAUTH_ERRORS),
         status.HTTP_307_TEMPORARY_REDIRECT: {"headers": REDIRECT_HEADERS},
     },
 )

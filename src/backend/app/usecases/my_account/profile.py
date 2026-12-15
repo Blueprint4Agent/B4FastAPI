@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TypedDict
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
@@ -66,7 +66,6 @@ class GetProfile(ProfileReader, BaseUseCase[GetProfileInput, Output]):
         return await self._output(data.user_id, profile)
 
 
-@errors("PROFILE_UPDATE_FAILED")
 class UpdateProfile(ProfileReader, BaseUseCase[Input, Output]):
     @transactional
     async def execute(self, data: Input) -> Output:

@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 
 from app.common.exceptions import operation_failure
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
@@ -25,13 +25,6 @@ class Output(BaseOutput):
     user_id: int
 
 
-@errors(
-    "LOGIN_DISABLED",
-    "EMAIL_DISABLED",
-    "INVALID_CREDENTIALS",
-    "PASSWORD_CHANGE_CODE_INVALID",
-    "PASSWORD_CHANGE_FAILED",
-)
 class ChangePassword(BaseUseCase[Input, Output]):
     def __init__(
         self,

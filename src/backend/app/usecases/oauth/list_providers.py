@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.authorization.interface import AccessSettings
 from app.modules.oauth.interface import OAuthSettings
 
@@ -15,7 +15,6 @@ class Output(BaseOutput):
     providers: tuple[str, ...]
 
 
-@errors("LOGIN_DISABLED", "OAUTH_PROVIDER_CONFIG_INVALID")
 class ListProviders(BaseUseCase[Input, Output]):
     def __init__(self, access: AccessSettings, settings: OAuthSettings):
         self._access = access

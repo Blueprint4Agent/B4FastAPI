@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.common.domain.email import Email
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
@@ -35,7 +35,6 @@ class Output(BaseOutput):
     is_verified: bool
 
 
-@errors("LOGIN_DISABLED", "EMAIL_ALREADY_EXISTS", "SIGNUP_FAILED")
 class RegisterUser(BaseUseCase[Input, Output]):
     def __init__(
         self,

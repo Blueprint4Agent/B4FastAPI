@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.exceptions import operation_failure
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.admin.exceptions import StatusFailed
 from app.modules.admin.interface import AdminModule
 from app.modules.billing.interface import BillingModule
@@ -18,7 +18,6 @@ class Output(BaseOutput):
     result: dict
 
 
-@errors("INSUFFICIENT_ROLE", "ADMIN_STATUS_FAILED")
 class GetStatus(BaseUseCase[Input, Output]):
     def __init__(self, admin: AdminModule, billing: BillingModule):
         self._admin = admin

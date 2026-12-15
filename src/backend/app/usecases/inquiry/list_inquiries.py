@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.inquiry.interface import InquiryModule
 from app.modules.user.interface import UserModule
@@ -24,7 +24,6 @@ class Output(BaseOutput):
     page_size: int
 
 
-@errors("INSUFFICIENT_ROLE")
 class ListInquiries(BaseUseCase[Input, Output]):
     def __init__(self, inquiries: InquiryModule, users: UserModule):
         self._inquiries = inquiries

@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 
 from app.common.domain.email import Email
 from app.common.exceptions import operation_failure
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.billing.interface import BillingModule
@@ -34,15 +34,6 @@ class Output(BaseOutput):
     photo: dict | None = field(repr=False)
 
 
-@errors(
-    "LOGIN_DISABLED",
-    "EMAIL_DISABLED",
-    "ACCOUNT_DELETE_FAILED",
-    "ACCOUNT_BILLING_REVIEW_REQUIRED",
-    "ACCOUNT_DELETE_CODE_INVALID",
-    "ACCOUNT_DELETE_CONFIRMATION_REQUIRED",
-    "LAST_ADMIN_REQUIRED",
-)
 class DeleteAccount(BaseUseCase[Input, Output]):
     def __init__(
         self,

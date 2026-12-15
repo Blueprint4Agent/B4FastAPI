@@ -59,13 +59,20 @@ class BillingChangeForm(BillingSetupForm):
     expected_version: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+BILLING_ERRORS = ("BILLING_DISABLED", "BILLING_UNAVAILABLE")
+
 router = APIRouter(dependencies=[Depends(no_store)])
 
 
 @router.get(
     "/subscription",
     response_model=BillingSubscriptionResponse,
-    responses=error_responses(GetSubscription, auth="user", client_group="Billing"),
+    responses=error_responses(
+        *BILLING_ERRORS,
+        "BILLING_RECONCILIATION_REQUIRED",
+        "BILLING_NOT_FOUND",
+        client_group="Billing",
+    ),
 )
 @observe_service("billing.subscription")
 @inject
@@ -77,7 +84,13 @@ async def subscription(current_user: CurrentUser, *, operation: GetSubscription)
     "/checkout-sessions",
     response_model=BillingSetupResponse,
     status_code=status.HTTP_201_CREATED,
-    responses=error_responses(CreateCheckout, auth="user", client_group="Billing"),
+    responses=error_responses(
+        *BILLING_ERRORS,
+        "BILLING_RECONCILIATION_REQUIRED",
+        "BILLING_PLAN_UNAVAILABLE",
+        "BILLING_CHECKOUT_CONFLICT",
+        client_group="Billing",
+    ),
 )
 @observe_service("billing.create_checkout")
 @inject
@@ -92,7 +105,12 @@ async def create_checkout(
 @router.get(
     "/checkout-sessions/{session_id}",
     response_model=BillingCheckoutStatusResponse,
-    responses=error_responses(GetCheckoutStatus, auth="user", client_group="Billing"),
+    responses=error_responses(
+        *BILLING_ERRORS,
+        "BILLING_RECONCILIATION_REQUIRED",
+        "BILLING_NOT_FOUND",
+        client_group="Billing",
+    ),
 )
 @observe_service("billing.checkout_status")
 @inject
@@ -108,7 +126,14 @@ async def checkout_status(
 @router.post(
     "/subscription/change",
     response_model=BillingSubscriptionResponse,
-    responses=error_responses(ChangeSubscription, auth="user", client_group="Billing"),
+    responses=error_responses(
+        *BILLING_ERRORS,
+        "BILLING_RECONCILIATION_REQUIRED",
+        "BILLING_PLAN_UNAVAILABLE",
+        "BILLING_CHANGE_CONFLICT",
+        "BILLING_NOT_FOUND",
+        client_group="Billing",
+    ),
 )
 @observe_service("billing.change_subscription")
 @inject

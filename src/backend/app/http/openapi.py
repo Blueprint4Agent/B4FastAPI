@@ -2,18 +2,17 @@
 
 from copy import deepcopy
 from http import HTTPStatus
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 
 from fastapi import FastAPI, status
-from fastapi.responses import StreamingResponse
+from fastapi.dependencies.utils import get_flat_dependant
 from fastapi.routing import APIRoute
+from fastapi.utils import create_model_field
 from pydantic import BaseModel, Field, create_model
 
 from app.common.events import RealtimeEvent
-from app.http.exception_handlers import HTTP_ERRORS
-from app.usecases.request_access.authenticate_api_key import api_key
-from app.usecases.request_access.authenticate_user import bearer as bearer_action
-from app.usecases.request_access.verify_credential_owners import verify_owners
+from app.http.dependencies.authentication import get_current_session_user, get_current_user
+from app.http.exception_handlers import HTTP_ERRORS, INTERNAL_ERROR
 
 
 class ErrorDetail(BaseModel):
@@ -61,30 +60,26 @@ def _example(code: str) -> dict[str, Any]:
     return {"detail": detail}
 
 
-class DeclaredErrors(Protocol):
-    error_codes: tuple[str, ...]
+_BEARER_ERRORS = ("INVALID_TOKEN", "USER_NOT_FOUND", "INSUFFICIENT_ROLE")
+_API_KEY_ERRORS = ("API_KEY_INVALID", "API_KEY_USER_MISMATCH")
 
 
 def error_responses(
-    operation: DeclaredErrors | None = None,
-    *,
-    auth: Literal["user", "session"] | None = None,
-    include: tuple[DeclaredErrors, ...] = (),
+    *declared: str,
+    client_codes: tuple[str, ...] = (),
     client_group: str | None = None,
     client_api_key: bool = False,
 ) -> dict[int, dict[str, Any]]:
-    """Build FastAPI responses from declared failures, keeping client-only variants separate."""
-    declared = operation.error_codes if operation else ()
-    bearer = bearer_action.error_codes if auth else ()
-    keys = (*api_key.error_codes, *verify_owners.error_codes)
-    keys = (
-        tuple(key for key in keys if key not in bearer) if auth == "user" or client_api_key else ()
-    )
-    examples = (*declared, *bearer, *(keys if auth == "user" else ()))
-    additional = tuple(code for use_case in include for code in use_case.error_codes)
-    shared = _group_codes(client_group) if client_group else additional
+    """Describe public errors and any additional models required by the pinned client."""
+    shared = _group_codes(client_group) if client_group else client_codes
     variants = (*shared, *declared)
-    groups = [bearer, keys, variants] if keys else [(*bearer, *variants)]
+    groups = [_API_KEY_ERRORS, variants] if client_api_key else [variants]
+    return _responses(groups, declared)
+
+
+def _responses(
+    groups: list[tuple[str, ...]], examples: tuple[str, ...]
+) -> dict[int, dict[str, Any]]:
     result: dict[int, dict[str, Any]] = {}
     for group in groups:
         seen = set()
@@ -117,11 +112,45 @@ def error_responses(
     return result
 
 
+def _add_auth_responses(route: APIRoute) -> None:
+    """Follow nested dependencies, including admin and directory permission checks."""
+    dependencies = get_flat_dependant(route.dependant, skip_repeats=True).dependencies
+    calls = [dep.call for dep in dependencies]
+    accepts_api_key = get_current_user in calls
+    if accepts_api_key:
+        groups = [_BEARER_ERRORS, _API_KEY_ERRORS]
+    elif get_current_session_user in calls:
+        groups = [_BEARER_ERRORS]
+    else:
+        return
+
+    auth = _responses(groups, tuple(code for group in groups for code in group))
+    for number, response in auth.items():
+        existing = route.responses.get(number)
+        if existing:
+            media = response["content"]["application/json"]
+            # The pinned client omits a single example for overlapping credential groups.
+            if accepts_api_key or existing.get("model") != response["model"]:
+                media.pop("example", None)
+            if existing.get("model"):
+                response["model"] |= existing["model"]
+            public = existing.get("content", {}).get("application/json", {}).get("examples", {})
+            media["examples"] = {**public, **media["examples"]}
+
+        # FastAPI has already built the route. Keep its serialization fields in sync.
+        route.responses[number] = response
+        route.response_fields[number] = create_model_field(
+            name=f"Response_{number}_{route.unique_id}",
+            type_=response["model"],
+            mode="serialization",
+        )
+
+
 def swagger_schema(app: FastAPI) -> dict[str, Any]:
     """Use FastAPI response examples without the generated client's compatibility groups."""
     docs = deepcopy(app.openapi())
     for route in app.routes:
-        if not isinstance(route, APIRoute) or route.response_class is StreamingResponse:
+        if not isinstance(route, APIRoute):
             continue
         for method in route.methods:
             operation = docs["paths"].get(route.path_format, {}).get(method.lower())
@@ -141,6 +170,14 @@ def swagger_schema(app: FastAPI) -> dict[str, Any]:
                     media["schema"] = {"$ref": "#/components/schemas/InternalErrorResponse"}
                 elif "example" in media:
                     del visible[str(number)]
+            failure = visible.get("500")
+            if failure:
+                media = failure["content"]["application/json"]
+                media.pop("example", None)
+                media.setdefault("examples", {})["INTERNAL_ERROR"] = {
+                    "summary": "INTERNAL_ERROR",
+                    "value": INTERNAL_ERROR.copy(),
+                }
     return docs
 
 
@@ -150,6 +187,10 @@ class InternalErrorResponse(BaseModel):
 
 
 def register_openapi_contracts(app: FastAPI, stream_event: type[BaseModel]) -> None:
+
+    for route in app.routes:
+        if isinstance(route, APIRoute) and route.include_in_schema:
+            _add_auth_responses(route)
 
     original_openapi = app.openapi
 

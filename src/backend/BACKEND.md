@@ -79,8 +79,8 @@ Domain values enforce input rules for direct module calls and HTTP requests. Use
 1. HTTP transport layer only (request parsing, response mapping, status/response declarations)
 2. Decorate the handler with `@inject` below the route decorator. Declare a keyword-only
    use case, create its Input from the request and call `await operation.execute(data)`.
-   Keep request and response schemas local. Declare `@errors` on the operation class
-   and pass that class to `error_responses`. Do not add a forwarding action.
+   Keep request and response schemas local. Pass public error codes to
+   `error_responses` on the route. Do not add a forwarding action.
    HTTP dependencies and redirect destinations can use dedicated helpers.
 3. Must not contain domain business orchestration logic
 
@@ -415,12 +415,14 @@ See [request boundaries](../../notes/architecture.md) for list contracts and pag
 
 - Define exceptions in each module’s `exceptions.py` using `DomainError` from `app/common/exceptions.py`.
 - Define each code's HTTP status, default message and OpenAPI group in `HTTP_ERRORS` in `http/exception_handlers.py`.
-- Use cases declare failures with `@errors`. Swagger combines them with authentication dependency errors.
+- Keep use cases independent of HTTP error codes. Routes declare client-visible failures.
+  The HTTP layer derives authentication errors from FastAPI dependencies and documents unexpected
+  failures as INTERNAL_ERROR. Preserve mapped failures used for client translations.
 - The global handler renders the response directly by code. Use a safe `public_message` only for variants sharing a code. Unmapped codes return a sanitized 500 response.
 
 - Router propagation rules:
 
-1. Route decorator `responses=` must include all domain errors that can be propagated by that handler
+1. Route decorator `responses=` must describe known public failures. Do not enumerate implementation exceptions
 2. Do not hard-code raw status numbers such as `400/401/500` in route decorators
 3. Do not wrap use case calls in `try/except` just to convert domain exceptions
 4. For redirect-driven endpoints (for example OAuth callback), do not document JSON domain error models in `responses=` when runtime behavior returns redirects for failure paths
@@ -515,7 +517,10 @@ are defined in `src/backend/TEST.md`. Record selected checks and justified omiss
 
 - After route/model changes, run root `make contract-export` to update the provider baseline. A frontend adopts new endpoints by updating its own snapshot/provenance and generated types in a child PR. Unused additive provider endpoints do not require a child type rewrite.
 - `make contract-check` verifies export freshness and strict additive compatibility with the pinned consumer. Behavioral requirements are recorded in `contracts/README.md`.
-- Routes using `get_current_user` must merge dependency errors with domain errors through `error_responses(..., auth="user")`; do not overwrite models sharing a status code.
+- Declare authentication once with `CurrentUser`, `SessionUser`, `AdminUser` or `DirectoryUser`.
+  OpenAPI registration walks nested dependencies and merges their errors with explicit
+  business failures. Omit `responses` for authentication-only cases. The existing
+  `client_api_key` flag preserves legacy response models for the pinned client only.
 - `app/http/openapi.py` publishes SSE data models and the existing INTERNAL_ERROR envelope. SSE bodies remain string streams; `x-sse-event-schema` references their JSON data model.
 - Changing error envelopes, cookies, or refresh semantics requires an explicit behavior compatibility review and documentation update.
 

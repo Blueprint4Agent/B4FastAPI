@@ -13,12 +13,15 @@ A module must never use another module's repository. Call its public interface f
 
 ## HTTP entry points
 
-Place `@errors` on the use case class. The router owns its Pydantic form and response
-schema. It imports the operation and its Input from the same use case file.
+The router owns its Pydantic form, response schema and public error examples.
+Use cases do not declare HTTP errors. OpenAPI derives authentication errors from the
+FastAPI dependency tree, including nested admin and directory checks.
+The HTTP layer adds INTERNAL_ERROR to every operation and preserves client-specific
+failure codes that have their own messages. It imports the operation and its Input from the same use case file.
 
 ```python
 @router.patch("/me", response_model=UserResponse,
-              responses=error_responses(UpdateProfile, auth="user"))
+              responses=error_responses("PROFILE_UPDATE_FAILED"))
 @inject
 async def update_me(form: UpdateProfileForm, current_user: CurrentUser, *,
                     operation: UpdateProfile):

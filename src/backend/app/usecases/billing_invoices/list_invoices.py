@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.billing.interface import BillingModule, InvoicePage
 
 
@@ -16,7 +16,6 @@ class Output(BaseOutput):
     result: InvoicePage
 
 
-@errors("BILLING_DISABLED", "BILLING_UNAVAILABLE", "BILLING_NOT_FOUND")
 class ListInvoices(BaseUseCase[Input, Output]):
     def __init__(self, billing: BillingModule):
         self._billing = billing

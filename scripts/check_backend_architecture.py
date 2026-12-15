@@ -76,7 +76,6 @@ ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
 }
 
 WORKFLOW_IMPORTS = {
-    "app.common.usecase.errors",
     "app.common.exceptions.operation_failure",
     "app.modules.user.exceptions.OAuthSignupFailed", "app.modules.user.exceptions.InvalidRegistration",
     "app.modules.api_key.exceptions.KeyCreationFailed",

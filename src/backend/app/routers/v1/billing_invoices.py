@@ -47,13 +47,18 @@ class BillingInvoicesResponse(BaseModel):
     next_cursor: str | None = None
 
 
+INVOICE_ERRORS = ("BILLING_DISABLED", "BILLING_UNAVAILABLE", "BILLING_NOT_FOUND")
+
 router = APIRouter(dependencies=[Depends(no_store)])
 
 
 @router.get(
     "/invoices",
     response_model=BillingInvoicesResponse,
-    responses=error_responses(ListInvoices, auth="user", client_group="Billing"),
+    responses=error_responses(
+        *INVOICE_ERRORS,
+        client_group="Billing",
+    ),
 )
 @observe_service("billing.invoices")
 @inject
@@ -74,7 +79,10 @@ async def billing_invoices(
 @router.get(
     "/invoices/{invoice_id}",
     response_model=BillingInvoiceDetail,
-    responses=error_responses(GetInvoiceDetail, auth="user", client_group="Billing"),
+    responses=error_responses(
+        *INVOICE_ERRORS,
+        client_group="Billing",
+    ),
 )
 @observe_service("billing.invoice_detail")
 @inject

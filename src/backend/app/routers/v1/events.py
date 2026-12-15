@@ -6,7 +6,6 @@ from pydantic import BaseModel, Field, RootModel
 
 from app.common.events import RealtimeEvent
 from app.http.dependencies.authentication import CurrentUser
-from app.http.openapi import error_responses
 from app.http.responses.sse import sse_frames
 from app.injection import inject
 from app.routers.common.responses import APIKeyResponse
@@ -62,7 +61,6 @@ router = APIRouter()
     "/stream",
     response_class=StreamingResponse,
     responses={
-        **error_responses(auth="user"),
         status.HTTP_200_OK: {
             "description": "SSE frames; each data field contains a RealtimeStreamEvent JSON value. "
             "No replay is provided; re-fetch affected resources after reconnecting.",

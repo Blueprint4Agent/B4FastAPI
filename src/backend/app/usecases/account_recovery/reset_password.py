@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
@@ -20,7 +20,6 @@ class Output(BaseOutput):
     user_id: int
 
 
-@errors("LOGIN_DISABLED", "EMAIL_DISABLED", "INVALID_TOKEN", "USER_NOT_FOUND")
 class ResetPassword(BaseUseCase[Input, Output]):
     def __init__(
         self,

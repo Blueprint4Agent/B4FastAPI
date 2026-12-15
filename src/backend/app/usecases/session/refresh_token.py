@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.session.interface import SessionModule
@@ -25,7 +25,6 @@ class Output(BaseOutput):
     session_id: str = field(repr=False)
 
 
-@errors("LOGIN_DISABLED", "CSRF_INVALID", "INVALID_TOKEN", "USER_NOT_FOUND")
 class RefreshToken(BaseUseCase[Input, Output]):
     def __init__(self, user: UserModule, session: SessionModule, access: AccessSettings):
         self._user = user

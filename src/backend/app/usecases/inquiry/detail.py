@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, BaseUseCase, errors
+from app.common.usecase import BaseInput, BaseUseCase
 from app.injection import transactional
 from app.modules.inquiry.interface import InquiryModule
 from app.modules.user.interface import UserModule
@@ -15,7 +15,6 @@ class Input(BaseInput):
     role: str
 
 
-@errors("INQUIRY_NOT_FOUND")
 class GetInquiry(BaseUseCase[Input, Output]):
     def __init__(self, inquiries: InquiryModule, users: UserModule):
         self._inquiries = inquiries

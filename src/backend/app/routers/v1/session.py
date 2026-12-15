@@ -35,7 +35,6 @@ router = APIRouter()
     description="Invalidates all refresh sessions for the authenticated user and expires both "
     "refresh cookies. Already-issued access tokens remain valid until their expiry.",
     responses={
-        **error_responses(auth="user"),
         status.HTTP_200_OK: {
             "headers": {
                 "Set-Cookie": {
@@ -61,7 +60,7 @@ async def logout(
     response_model=CsrfTokenResponse,
     description="Returns the current refresh session's CSRF token. Requires valid refresh "
     "cookies and X-CSRF-Bootstrap: 1. Does not renew the session. Never cache this response.",
-    responses=error_responses(BootstrapCsrf),
+    responses=error_responses("LOGIN_DISABLED", "INVALID_TOKEN", "CSRF_INVALID"),
 )
 @inject
 async def csrf_token(
@@ -108,7 +107,7 @@ async def csrf_token(
         ]
     },
     responses={
-        **error_responses(RefreshToken),
+        **error_responses("LOGIN_DISABLED", "CSRF_INVALID", "INVALID_TOKEN", "USER_NOT_FOUND"),
         status.HTTP_200_OK: {"headers": REFRESH_COOKIE_HEADERS},
     },
 )
