@@ -62,7 +62,9 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         allowed = checker.modular_import_allowed
         for target in ("app.core.error", "app.bootstrap.lifespan", "app.utils.cookies", "app.common.providers.mail"):
             self.assertFalse(allowed("app.main", target))
-        self.assertFalse(allowed("app.modules.profile_photo.infrastructure.image", "app.routers.errors.AuthException"))
+        self.assertFalse(allowed("app.modules.profile_photo.infrastructure.image", "app.routers.error_contracts.HTTP_ERRORS"))
+        self.assertFalse(allowed("app.routers.exception_handlers", "app.modules.api_key.exceptions.APIKeyError"))
+        self.assertTrue(allowed("app.routers.exception_handlers", "app.common.exceptions.DomainError"))
         self.assertFalse(allowed("app.modules.inbox.infrastructure.events", "app.infrastructure.realtime.publisher.publish_user_notification"))
         self.assertFalse(allowed("app.usecases.health", "app.infrastructure.observability.provider.check_dependencies"))
 

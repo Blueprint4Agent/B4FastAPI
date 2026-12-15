@@ -3,18 +3,22 @@ from app.common.exceptions import DomainError
 
 class InvalidState(DomainError):
     code = "INVALID_TOKEN"
+    public_message = "Invalid OAuth state."
 
 
 class TokenExchangeFailed(DomainError):
     code = "INVALID_TOKEN"
+    public_message = "OAuth token exchange failed."
 
 
 class IncompleteProfile(DomainError):
     code = "INVALID_TOKEN"
+    public_message = "OAuth profile payload is incomplete."
 
 
 class UnverifiedEmail(DomainError):
     code = "INVALID_TOKEN"
+    public_message = "OAuth email is not verified."
 
 
 class ProviderRequestFailed(DomainError):
@@ -31,3 +35,7 @@ class ProviderDisabled(DomainError):
 
 class MissingCallbackParameters(DomainError):
     code = "INVALID_TOKEN"
+
+    def __init__(self, *, provider: str):
+        super().__init__(provider=provider)
+        self.public_message = f"OAuth callback requires code and state (provider={provider})."

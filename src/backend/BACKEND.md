@@ -127,7 +127,7 @@ src/backend/
       notifications.py
       billing.py
     routers/
-      errors/
+      error_contracts.py
       openapi.py
       observation.py
       sse.py
@@ -179,7 +179,7 @@ src/backend/
 4. `app/infrastructure/mail/provider.py` and `app/infrastructure/celery/provider.py` bind shared transports to infrastructure settings.
    Notification adapters declare `MailTransport` and `TaskPublisher` contracts.
    The module receives only the enabled flag, base URL, brand and lifetimes. SMTP and broker settings stay private.
-5. `app/routers/errors/` defines HTTP error responses and OpenAPI models.
+5. `app/routers/error_contracts.py` defines HTTP error responses and OpenAPI models.
 6. Transport lives in `app/infrastructure/realtime/`. The router encodes frames in `app/routers/sse.py`.
 7. `app/workers/` runs workers. `app/modules/notification/infrastructure/` builds jobs and renders mail.
 8. Do not scatter direct `os.getenv(...)` usage across routers/use cases/modules
@@ -491,9 +491,7 @@ call or framework type alone is not evidence that another service is needed.
 
 ### Consistency conventions
 
-- Application error definitions use domain Exception/ErrorCode enums. Compare
-  ServiceException.code with the enum member's `.code`, not a duplicated error
-  string. Raw provider event/status strings remain provider data.
+- Modules raise `DomainError` with stable codes. Keep provider events and statuses separate.
 - Use FastAPI status constants in route response declarations and HTTP responses.
 - Share named lifetime/cooldown constants when challenge issuance and response
   metadata describe the same policy. Do not introduce new services/result DTOs just
@@ -618,15 +616,9 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 ## 4) Exception Modeling Rules (Required)
 
 - Define exceptions in each module’s `exceptions.py` using `DomainError` from `app/common/exceptions.py`.
-- HTTP error response definitions
-
-1. Create `app/routers/errors/<domain>_exception.py`
-2. Define `<Domain>ErrorCode(Enum)` values as `ServiceErrorCode(...)`
-3. Define `<Domain>Exception(ServiceException)`
-4. Build OpenAPI error models via `build_error_models(...)`
-5. Build response mappings via `build_error_responses_from_codes(...)`
-
-- Use cases propagate domain errors. Global handlers map them to HTTP responses.
+- Define each code's HTTP status, default message and OpenAPI group in `HTTP_ERRORS` in `routers/error_contracts.py`.
+- Use cases declare failures with `@errors`. Swagger combines them with authentication dependency errors.
+- The global handler renders the response directly by code. Use a safe `public_message` only for variants sharing a code. Unmapped codes return a sanitized 500 response.
 
 - Router propagation rules:
 
@@ -641,7 +633,7 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 1. Repositories catch SQLAlchemy/driver failures and translate database details into existing domain exceptions or an explicit repository error contract
 2. Services may handle repository errors for workflow/compensation and translate other provider failures into domain exceptions; never catch SQLAlchemy errors or inspect constraint names/error.orig here
-3. `app/routers/exception_handlers.py` converts `ServiceException` instances to HTTP JSON responses through the global exception handler
+3. `app/routers/exception_handlers.py` converts `DomainError` instances to HTTP JSON responses through the global exception handler
 
 ## 5) Exception Handling and Logging Pattern
 
@@ -653,7 +645,7 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 - Current project logging behavior:
 
-1. The global `ServiceException` handler uses `exception_log_level` and `logger.log(... code=...)`
+1. The global `DomainError` handler uses `exception_log_level` and `logger.log(... code=...)`
 2. Unexpected errors use `logger.exception(...)` to keep stack traces
 3. Sensitive data (for example email) must use masking helpers
 4. HTTP request correlation uses `X-Request-ID` and `X-Trace-ID`; logs include both values through request context logging
@@ -777,7 +769,7 @@ and failure semantics. The legacy RedisTaskQueueWorker has been removed.
 
 ## Global Exception Log Levels
 
-`app/routers/errors/error_logging.py` owns severity for the global exception handlers:
+`app/routers/exception_handlers.py` owns severity for the global exception handlers:
 
 - HTTP 5xx domain failures: ERROR, regardless of domain code.
 - INVALID_CREDENTIALS, INVALID_TOKEN, ACCOUNT_LOCKED, INSUFFICIENT_ROLE,
@@ -785,12 +777,10 @@ and failure semantics. The legacy RedisTaskQueueWorker has been removed.
 - HTTP 429: WARNING.
 - Other domain 4xx responses: INFO, including duplicate names/emails, missing resources,
   LOGIN_DISABLED, EMAIL_DISABLED, and EMAIL_NOT_VERIFIED.
-- The existing generic HTTPException fallback uses WARNING for 401/403/429,
-  INFO for other 4xx, and ERROR for 5xx or unexpected status categories.
+- FastAPI handles HTTP exceptions and request validation failures.
 - Unexpected non-domain exceptions retain ERROR with a stack trace.
 
-This policy changes only severity. Response status/body, error codes, and handler
-registration are unchanged. Framework validation/HTTP handlers and OAuth redirect
+This policy changes only severity. Response shapes and error codes are unchanged. Framework validation/HTTP handlers and OAuth redirect
 logs retain their existing behavior. Mail/worker retry logging is outside this policy.
 HTTP INFO/WARNING context visibility still follows the existing formatter policy.
 

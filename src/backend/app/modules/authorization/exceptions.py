@@ -22,4 +22,4 @@ class SessionRequired(DomainError):
 
 
 class CredentialsRequired(SessionRequired):
-    pass
+    public_message = "Bearer token or API key is required."

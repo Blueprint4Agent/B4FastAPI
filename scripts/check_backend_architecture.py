@@ -86,6 +86,8 @@ WORKFLOW_IMPORTS = {
 def modular_import_allowed(module: str, target: str) -> bool:
     if within(target,"app.injection") and target != "app.injection.inject":
         return False
+    if within(module, "app.routers") and within(target, "app.modules"):
+        return False
     if within(target, "stripe"):
         return within(module, "app.modules.billing.infrastructure")
     parts = module.split(".")
@@ -159,7 +161,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return target in {
             "app.routers.account_http.client_ip", "app.common.logging.get_logger",
             "app.routers.observation.observe_service", "app.routers.error_contracts.AccountRoute",
-            "app.routers.error_contracts.errors_from", "app.routers.account_http.preferred_language",
+            "app.routers.error_contracts.authenticated_group", "app.routers.error_contracts.errors_from", "app.routers.account_http.preferred_language",
             "app.routers.account_http.REFRESH_COOKIE_HEADERS", "app.routers.account_http.email_language", "app.routers.cookies.get_refresh_cookie_value",
             "app.routers.cookies.set_refresh_cookies", "app.routers.cookies.clear_refresh_cookies",
             "app.deps.get_current_user", "app.deps.get_current_directory_user",

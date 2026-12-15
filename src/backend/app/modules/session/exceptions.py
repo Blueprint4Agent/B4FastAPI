@@ -10,8 +10,8 @@ class InvalidCsrf(DomainError):
 
 
 class MissingRefreshCredentials(InvalidSession):
-    pass
+    public_message = "Refresh token, session_id, and user_id are required."
 
 
 class InvalidAccessToken(InvalidSession):
-    pass
+    public_message = "Invalid bearer token."

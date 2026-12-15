@@ -127,7 +127,7 @@ src/backend/
       notifications.py
       billing.py
     routers/
-      errors/
+      error_contracts.py
       openapi.py
       observation.py
       sse.py
@@ -176,7 +176,7 @@ src/backend/
 4. `app/infrastructure/mail/provider.py`와 `app/infrastructure/celery/provider.py`가 인프라 설정으로 공용 전송 객체를 구성한다.
    알림 어댑터는 `MailTransport`와 `TaskPublisher` 인터페이스를 선언한다.
    모듈은 활성화 여부, 기본 URL, 브랜드명과 만료 시간만 받으며 SMTP나 브로커 설정을 읽지 않는다.
-5. `app/routers/errors/`에서 HTTP 오류 응답과 OpenAPI 모델을 정의한다.
+5. `app/routers/error_contracts.py`에서 HTTP 오류 응답과 OpenAPI 모델을 정의한다.
 6. 구독과 발행은 `app/infrastructure/realtime/`에서 처리하고 `app/routers/sse.py`에서 SSE 응답을 만든다.
 7. `app/workers/`는 워커 실행을, `app/modules/notification/infrastructure/`는 작업 구성과 메일 렌더링을 담당한다.
 8. router/usecase/module 전역에 `os.getenv(...)` 직접 사용 분산 금지
@@ -473,8 +473,7 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
 
 ### 일관성 관례
 
-- 앱 오류 정의는 도메인 Exception/ErrorCode enum을 사용합니다. ServiceException.code는
-  중복 오류 문자열 대신 enum 멤버의 `.code`와 비교합니다. 외부 provider 이벤트/상태 문자열은 구분합니다.
+- 모듈은 안정적인 오류 코드를 가진 `DomainError`를 사용한다. 외부 공급자의 상태 및 이벤트 문자열과 구분한다.
 - 라우트 응답 선언과 HTTP 응답에는 FastAPI status 상수를 사용합니다.
 - 코드 발급과 응답 메타데이터가 같은 정책을 표현하면 만료/재요청 시간에 이름 있는
   공유 상수를 사용합니다. 리터럴 중복을 없애기 위해 새 서비스/결과 DTO를 만들거나
@@ -596,15 +595,9 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 ## 4) 예외 모델링 규칙 (필수)
 
 - 각 모듈의 `exceptions.py`에서 `app/common/exceptions.py`의 `DomainError`를 상속한다.
-- HTTP 오류 응답 정의
-
-1. `app/routers/errors/<domain>_exception.py` 생성
-2. `<Domain>ErrorCode(Enum)` 값을 `ServiceErrorCode(...)`로 정의
-3. `<Domain>Exception(ServiceException)` 정의
-4. `build_error_models(...)`로 OpenAPI 에러 모델 구성
-5. `build_error_responses_from_codes(...)`로 응답 매핑 구성
-
-- 유즈케이스는 모듈의 도메인 오류를 전파한다. 전역 핸들러에서 HTTP 응답으로 변환한다.
+- `routers/error_contracts.py`의 `HTTP_ERRORS`에서 각 코드의 HTTP 상태, 기본 메시지와 OpenAPI 그룹을 정의한다.
+- 유즈케이스는 `@errors`로 공개 오류를 선언한다. Swagger는 이 선언과 인증 의존성의 오류를 함께 표시한다.
+- 전역 핸들러는 오류 코드로 응답을 직접 생성한다. 같은 코드로 메시지가 다른 경우에만 모듈에서 안전한 `public_message`를 지정한다. 미등록 코드는 내부 정보를 숨긴 500 응답으로 처리한다.
 
 - Router 전파 규칙:
 
@@ -619,7 +612,7 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 
 1. 리포지토리가 SQLAlchemy/드라이버 오류를 잡아 기존 도메인 예외 또는 명시적인 리포지토리 오류 계약으로 변환
 2. 서비스는 업무 흐름·보상 처리를 위해 리포지토리 오류를 처리하고 다른 외부 연동 실패를 도메인 예외로 변환할 수 있지만 SQLAlchemy 예외나 제약조건 이름/error.orig는 해석 금지
-3. `app/routers/exception_handlers.py`의 전역 예외 핸들러가 `ServiceException`을 HTTP JSON 응답으로 변환
+3. `app/routers/exception_handlers.py`의 전역 예외 핸들러가 `DomainError`을 HTTP JSON 응답으로 변환
 
 ## 5) 예외 처리 및 로깅 패턴
 
@@ -631,7 +624,7 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 
 - 현재 프로젝트 로깅 동작:
 
-1. 전역 `ServiceException` 핸들러가 `exception_log_level`로 레벨을 결정하고 `logger.log(... code=...)`로 로깅
+1. 전역 `DomainError` 핸들러가 `exception_log_level`로 레벨을 결정하고 `logger.log(... code=...)`로 로깅
 2. 예기치 않은 에러는 `logger.exception(...)`으로 스택트레이스 유지
 3. 이메일 등 민감 데이터는 마스킹 헬퍼 사용 필수
 4. HTTP 요청 상관관계는 `X-Request-ID`와 `X-Trace-ID`를 사용하며, 로그는 request context logging을 통해 두 값을 포함
@@ -749,7 +742,7 @@ Celery ContextTask는 task_log_context로 task ID와 trace ID를 설정하고 �
 
 ## 전역 예외 로그 레벨
 
-`app/routers/errors/error_logging.py`에서 전역 핸들러의 레벨을 결정합니다.
+`app/routers/exception_handlers.py`에서 전역 핸들러의 레벨을 결정합니다.
 
 - 도메인 HTTP 5xx: 에러 코드와 관계없이 ERROR.
 - INVALID_CREDENTIALS, INVALID_TOKEN, ACCOUNT_LOCKED, INSUFFICIENT_ROLE,
@@ -757,11 +750,10 @@ Celery ContextTask는 task_log_context로 task ID와 trace ID를 설정하고 �
 - HTTP 429: WARNING.
 - 그 외 도메인 4xx: INFO. 이름·이메일 중복, 리소스 없음,
   LOGIN_DISABLED, EMAIL_DISABLED, EMAIL_NOT_VERIFIED 등을 포함합니다.
-- 기존 일반 HTTPException fallback은 401/403/429에 WARNING,
-  그 외 4xx에 INFO, 5xx 또는 예상 밖 상태 범주에 ERROR를 사용합니다.
+- FastAPI가 HTTP 예외와 요청 검증 오류를 처리한다.
 - 예상하지 못한 일반 예외는 스택을 포함한 ERROR를 유지합니다.
 
-로그 레벨만 변경하며 응답 상태·본문·에러 코드·핸들러 등록은 유지합니다.
+응답 상태·본문·에러 코드는 유지합니다.
 프레임워크의 검증·HTTP 핸들러와 OAuth 리다이렉트 로그는 기존 동작을 유지합니다.
 메일·Worker 재시도 로그는 이번 정책 범위에 포함하지 않습니다.
 HTTP INFO·WARNING의 컨텍스트 표시는 기존 formatter 정책을 따릅니다.

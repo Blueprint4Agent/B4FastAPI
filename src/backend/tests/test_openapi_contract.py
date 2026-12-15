@@ -5,12 +5,14 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.deps import get_current_user
 from app.infrastructure.realtime.events import build_realtime_event
 from app.main import create_app
-from app.routers.errors import AuthErrorCode, AuthException
+from app.modules.profile_photo.exceptions import PhotoUpdateFailed
+from app.routers.exception_handlers import register_exception_handlers
 from app.routers.sse import encode_sse_event
 from app.usecases import my_account
 from app.usecases.contracts.events import RealtimeStreamEvent
@@ -124,7 +126,7 @@ def test_domain_and_unexpected_errors_preserve_both_envelopes(
 
     failure = AsyncMock(
         side_effect=[
-            AuthException(AuthErrorCode.PROFILE_UPDATE_FAILED),
+            PhotoUpdateFailed(),
             RuntimeError("test failure"),
         ]
     )
@@ -278,3 +280,62 @@ def test_admin_swagger_separates_protected_and_demo_errors(contract_app):
             assert (
                 "ADMIN_DEMO_DISABLED" in responses["404"]["content"]["application/json"]["examples"]
             )
+
+
+@pytest.fixture
+def error_app():
+    app = FastAPI()
+    register_exception_handlers(app)
+    return app
+
+
+def test_same_error_code_preserves_specific_messages(error_app):
+    """Scenario: two credential failures share a status and code but explain different causes."""
+    from app.modules.authorization.exceptions import CredentialsRequired
+    from app.modules.session.exceptions import InvalidAccessToken
+
+    # Given: either failure can reach the same HTTP boundary.
+    @error_app.get("/test/credentials")
+    async def credentials(missing: bool):
+        if missing:
+            raise CredentialsRequired()
+        raise InvalidAccessToken()
+
+    # When: credentials are missing or malformed.
+    client = TestClient(error_app)
+    missing = client.get("/test/credentials?missing=true")
+    invalid = client.get("/test/credentials?missing=false")
+
+    # Then: the handler keeps the public messages and shared response shape.
+    assert missing.status_code == invalid.status_code == 401
+    assert missing.json()["detail"] == {
+        "error": "INVALID_TOKEN",
+        "message": "Bearer token or API key is required.",
+    }
+    assert invalid.json()["detail"] == {
+        "error": "INVALID_TOKEN",
+        "message": "Invalid bearer token.",
+    }
+
+
+def test_unknown_domain_error_is_sanitized(error_app):
+    """Scenario: an unregistered domain failure cannot expose internal data."""
+    from app.common.exceptions import DomainError
+
+    # Given: a code without an HTTP contract.
+    class UnmappedError(DomainError):
+        code = "UNMAPPED"
+
+    @error_app.get("/test/unmapped")
+    async def unmapped():
+        raise UnmappedError(reason="private")
+
+    # When: the error reaches the shared domain handler.
+    response = TestClient(error_app).get("/test/unmapped")
+
+    # Then: only the standard server failure is exposed.
+    assert response.status_code == 500
+    assert response.json() == {
+        "error": "INTERNAL_ERROR",
+        "message": "An unexpected error occurred.",
+    }

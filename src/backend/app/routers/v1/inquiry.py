@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Response
 
 from app.deps import get_current_admin_user, get_current_user
-from app.routers.error_contracts import AccountRoute, errors_from
+from app.routers.error_contracts import AccountRoute, authenticated_group, errors_from
 from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
 from app.routers.observation import observe_service
 from app.usecases import inquiry
@@ -45,7 +45,7 @@ async def list_all(
     return await inquiry.list_all(page, page_size, status)
 
 
-@router.post("", response_model=InquiryDetail)
+@router.post("", response_model=InquiryDetail, responses=authenticated_group("Inquiry"))
 @errors_from(inquiry.create)
 @observe_service("inquiries.create")
 async def create(

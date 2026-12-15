@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Header, Request, status
 from fastapi.responses import StreamingResponse
 
 from app.deps import get_current_user
-from app.routers.errors.response_contracts import current_user_error_responses
+from app.routers.error_contracts import current_user_error_responses
 from app.routers.sse import sse_frames
 from app.usecases import events
 from app.usecases.contracts.account import UserResponse

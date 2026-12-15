@@ -10,11 +10,11 @@ class InvalidLink(DomainError):
 
 
 class InvalidEmailLink(InvalidLink):
-    pass
+    public_message = "Invalid or expired email verification token."
 
 
 class InvalidResetLink(InvalidLink):
-    pass
+    public_message = "Invalid or expired password reset token."
 
 
 class InvalidDeletionCode(DomainError):
