@@ -30,7 +30,7 @@ Primary deployment env file:
 The initializer generates random local credentials. For an existing deployment, retain its keys or explicitly configure a unique random `SECRET_KEY` in `docker/.env`.
 Generate one with `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 Review DB/Redis passwords, public APP_BASE_URL/CORS_ORIGINS and enabled integrations.
-Do not automatically replace existing keys; see [production key policy](notes/runtime-modes-rbac.md).
+Do not automatically replace existing keys; see [production key policy](notes/authentication.md).
 
 ## 3) Deployment Modes
 
@@ -278,7 +278,7 @@ VITE_PUBLIC_SITE_URL=https://app.example.com
 Then run `make docker-check` and `make docker-deploy`. On a **new** installation,
 `make docker-init PUBLIC_DOMAIN=app.example.com` creates this configuration and random
 local credentials with file mode 0600. It refuses existing files. See the
-[single-server AWS/Cloudflare runbook](notes/monolithic-deployment.md) for prerequisites,
+[single-server AWS/Cloudflare runbook](notes/deployment.md) for prerequisites,
 updates, image selection, status, backup and recovery boundaries.
 
 Caddy manages TLS certificates and blocks public metrics, Swagger/Redoc and
@@ -309,12 +309,12 @@ banner. Direct Docker builds can pass `--build-arg VITE_PUBLIC_SITE_URL=...` and
 See [child sharing behavior](src/frontend/notes/sharing.md). Verify the resulting
 HTML at the deployed origin and refresh provider preview caches as needed.
 
-Monolithic server deployment: [English](notes/monolithic-deployment.md) · [한국어](notes/ko/monolithic-deployment.md).
+Monolithic server deployment: [English](notes/deployment.md).
 
 ## Public search pages
 
-Enable `VITE_PUBLIC_DISCOVERY=true` with `VITE_PUBLIC_SITE_URL` to build the default-template English/Korean introductions at /about/ and /about/ko/. Rebuild the image; restarting alone is insufficient. Optional `VITE_INDEXNOW_KEY` emits public ownership proof; `INDEXNOW_ENABLED=true` submits changed public URLs after successful deployment smoke checks. See [deployment, registration and retry instructions](notes/search-discovery.md).
+Enable `VITE_PUBLIC_DISCOVERY=true` with `VITE_PUBLIC_SITE_URL` to build the default-template English/Korean introductions at /about/ and /about/ko/. Rebuild the image; restarting alone is insufficient. Optional `VITE_INDEXNOW_KEY` emits public ownership proof; `INDEXNOW_ENABLED=true` submits changed public URLs after successful deployment smoke checks. See [deployment, registration and retry instructions](notes/deployment.md).
 
 ## Public basePath
 
-For one FastAPI + bundled React image beneath a configurable Nginx prefix, follow [basePath deployment](notes/base-path-deployment.md).
+For one FastAPI + bundled React image beneath a configurable Nginx prefix, follow [basePath deployment](notes/deployment.md).

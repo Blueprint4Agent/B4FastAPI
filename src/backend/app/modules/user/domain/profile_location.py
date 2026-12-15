@@ -1,4 +1,4 @@
-"""Pinned location IDs adopted from country-region-data; see notes/account-profile.md."""
+"""Pinned location IDs adopted from country-region-data; see notes/authentication.md."""
 
 import json
 from pathlib import Path

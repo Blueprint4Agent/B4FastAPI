@@ -17,156 +17,9 @@ This guide exists because the project is optimized for agentic coding patterns, 
 2. This document
 3. Local file comments and existing code style
 
-## 0.1) Backend Project Structure
+See the [current request flow and module layout](../../notes/architecture.md).
 
-```text
-src/backend/
-  alembic/
-    env.py
-    versions/
-      0001_*.py
-      0002_*.py
-      ...
-  app/
-    injection.py
-    cli/
-      export_openapi.py
-      manage_notifications.py
-      manage_user_role.py
-    config/
-      application.py
-      runtime.py
-      base_path.py
-    common/
-      domain/
-        email.py
-      exceptions.py
-      transaction.py
-      usecase.py
-      events.py
-      logging.py
-      observability.py
-    modules/
-      <domain>/
-        __init__.py
-        exceptions.py
-        interface.py
-        module.py
-        repository.py
-        domain/
-        infrastructure/
-          schema.py
-          repository.py
-    usecases/
-      admin/
-      inbox/
-      inquiry/
-      billing_webhook/
-      billing_invoices/
-      billing_portal/
-      billing_subscription/
-      billing_account/
-      billing_catalog/
-      notifications/
-      events/
-        stream_events.py
-      registration/
-      sign_in/
-      oauth/
-      session/
-      account_recovery/
-      my_account/
-      user_directory/
-      developer_access/
-      request_access/
-        principal.py
-      startup/
-      health/
-        get_readiness.py
-        check_billing_connection.py
-    infrastructure/
-      application/
-        interface.py
-        provider.py
-      object_storage/
-        provider.py
-      observability/
-        provider.py
-        logging.py
-        health.py
-        tracing.py
-      realtime/
-        provider.py
-        publisher.py
-        stream.py
-      database/
-        provider.py
-        base.py
-        config.py
-        session.py
-        migrations.py
-      redis/
-        provider.py
-        config.py
-        client.py
-        interface.py
-        hash_writer.py
-      mail/
-        provider.py
-        config.py
-        interface.py
-        smtp.py
-      celery/
-        provider.py
-        context.py
-        config.py
-        interface.py
-        client.py
-      transaction.py
-    workers/
-      app.py
-      tasks.py
-      mail.py
-      notifications.py
-      billing.py
-    http/
-      dependencies/
-        authentication.py
-        cache.py
-        client.py
-        cookies.py
-        forms.py
-        language.py
-        query.py
-      responses/
-        cookies.py
-        sse.py
-      middleware.py
-      frontend.py
-      exception_handlers.py
-      openapi.py
-      observation.py
-    routers/
-      common/
-        requests.py
-        responses.py
-        types.py
-      v1/
-        registration.py
-        sign_in.py
-        oauth.py
-        session.py
-        account_recovery.py
-        my_account.py
-        user_directory.py
-        developer_access.py
-        events.py
-    main.py
-  alembic.ini
-  pyproject.toml
-```
-
-## 0.1.1) Directory Responsibilities
+## Directory responsibilities
 
 - `app/common/` holds shared contracts. Each shared resource lives beside its implementation in `app/infrastructure/<resource>/provider.py`.
   Shared and module-specific `infrastructure/` directories own external library calls.
@@ -184,7 +37,7 @@ src/backend/
   `app/infrastructure/<area>/config.py`. Session, login attempts, OAuth, verification
   and billing own their respective module infrastructure configuration.
 - Shared providers inject narrow configuration into adapters and values into policies
-  and entities. Services, routers, models, use cases and domain code do not read
+  and entities. Routers, use cases and domain code do not read
   environment variables or configuration objects directly. Application and worker
   entry points wire resources. EMAIL and ROLE remain CLI inputs for role management.
   `app/main.py` registers prefix middleware from `app/http/middleware.py` and mounts the frontend from `app/http/frontend.py`.
@@ -208,7 +61,7 @@ src/backend/
 2. `app/infrastructure/redis/` opens one verified client lazily and releases failed connections.
 3. `app/infrastructure/database/provider.py` and `app/infrastructure/redis/provider.py` bind shared resources. Reuse them in adapters,
    workers and commands. Sessions are separate per operation. Shared infrastructure cannot
-   import modules, services, models or app.main.
+   import modules, use cases or app.main.
 4. `app/main.py` orchestrates startup and cleanup. Close Redis even when database
    disposal fails. Keep the bootstrap account on the individual FastAPI application's state.
 
@@ -289,71 +142,6 @@ Domain values enforce input rules for direct module calls and HTTP requests. Use
 2. `app/main.py` can mount `app/static/dist` and serve SPA assets directly
 3. Non-API HTML requests can be routed to `index.html` via SPA fallback behavior
 
-## 0.2) Database Application Structure (Including Alembic)
-
-- Runtime application path:
-
-1. `app/infrastructure/database/session.py` initializes DB engine/session factory
-2. `app/modules/<domain>/infrastructure/schema.py` defines SQLAlchemy models and schema metadata
-3. Modules access persistence through their own repository interfaces.
-
-- Migration/versioning path:
-
-1. `alembic/env.py` loads metadata and migration context
-2. `alembic/versions/*.py` stores versioned migration scripts
-3. `alembic.ini` configures Alembic runtime behavior
-
-- Role split:
-
-1. Alembic: schema history and controlled migration workflow
-2. App runtime DB layer: request-time read/write operations
-
-```mermaid
-flowchart TD
-    A[Module schema] --> B[Alembic Revision alembic/versions/*.py]
-    B --> C[Alembic Upgrade]
-    C --> D[Database Schema]
-    E[App Runtime app/infrastructure/database/session.py] --> D
-    F[Modules] --> G[Repositories]
-    G --> E
-```
-
-## 0.2.1) Monolithic Static Serving Structure
-
-- This project supports a monolithic serving mode where backend and built frontend are served together.
-- Expected static artifact path:
-1. `src/backend/app/static/dist/`
-- Runtime behavior in monolithic mode:
-1. Backend mounts `app/static/dist` as static root
-2. Asset files are served directly from the mounted directory
-3. For SPA routes (non-API paths with HTML accept header), backend can return `index.html` fallback
-- Operational note:
-1. If frontend build output is not present under `app/static/dist`, static mount/fallback is skipped
-
-### Account request boundaries
-
-Each migrated `routers/v1/<workflow>.py` imports public functions directly from the matching use case file and passes plain arguments. Registration, password sign-in, OAuth, session management,
-recovery, personal accounts, directory access and developer keys are separate workflows.
-Keep every use case `__init__.py` empty. Import actions directly, for example `from app.usecases.sign_in.login import login`. Each action constructs its input and executes its operation in the feature file.
-The runtime resolves each operation by type. Session issues the session ID and
-requires CSRF proof if either refresh credential comes from a cookie.
-Guards call `request_access` and development provisioning uses `startup`.
-Workflow routers
-cannot access models, services, modules, repositories or application state.
-FastAPI filters results through the local `response_model`. Declare errors with
-`responses=error_responses(action)`. Select `auth="user"` for bearer or API key access and
-`auth="session"` for bearer access alone. Swagger shows the action and dependency failures
-as per-status examples in `/docs/openapi.json`. The client schema stays at `/openapi.json`.
-
-## 0.3) Request flow
-
-```mermaid
-flowchart LR
-    R[Router] --> U[Use case] --> M[Module]
-    M --> P[Repository] --> D[(DB)]
-    M --> A[Adapter] --> X[Provider]
-```
-
 ## Relational persistence boundary (required)
 
 - Use cases, module logic, routers and authentication dependencies must not acquire/accept DB sessions or execute relational
@@ -363,17 +151,17 @@ flowchart LR
   prohibited for those operations, including through helpers or aliases.
 - Put SQL predicates, joins, ordering, paging, locks and ORM persistence assignments
   in module repositories. Modules consume
-  results; do not move query code into a service-private helper to evade the rule.
-- Keep transactions inside the repository. A repository-owned locking context may
+  results; do not move query code into a module helper to evade the rule.
+- Use the Transactions contract for atomic workflows and keep direct DB operations inside persistence adapters. A repository-owned locking context may
   span a provider call when required for consistency, but must never expose its DB
   session; snapshot assignments also belong to repository methods. Preserve atomic
   deletion/outbox writes, compare-and-swap and ambiguous-commit compensation.
 - Repository error translation must preserve existing domain codes and causal
-  chains. A service may use a storage-independent repository error when it must
+  chains. A module may use a storage-independent repository error when it must
   decide compensation; a failed commit is not proof of rollback.
 - Use cases orchestrate module operations. Modules own business policy. Repositories may enforce
   transactional invariants, ownership predicates and atomic multi-table operations;
-  they must not call services, send mail, publish realtime events or call providers.
+  they must not call use cases, send mail, publish realtime events or call providers.
 - Redis operations are outside this relational boundary. Infrastructure health
   probes live in infrastructure/observability; admin engine metadata inspection is not relational CRUD.
 - Review these rules manually before implementation and completion. Existing
@@ -386,7 +174,7 @@ For API keys, OAuth login, signup, email verification and resend, password login
 password change and recovery, account code requests and checks, account deletion, session refresh, logout and account token cleanup, use this
 specialization of the repository boundary. Other paths still follow the existing rules.
 
-- Module interfaces expose standard-library contracts only. User returns UserInfo.
+- Module interfaces expose typed contracts and shared domain values. User returns UserInfo.
   Credential binds a conditional update to the original digest inside the operation;
   its adapter offloads hashing and verification. Only invoke the bound change after
   proof consumption and renewal revocation, within the same transaction.
@@ -481,19 +269,19 @@ specialization of the repository boundary. Other paths still follow the existing
   restricts imports and prohibits error handling in use cases. Review actual SQL and
   side-effect ordering manually.
 
-## Router/service interface review (required)
+## Router/use case interface review (required)
 
 Review responsibility violations separately from consistency conventions. A utility
-call or framework type alone is not evidence that another service is needed.
+call or framework type alone is not evidence that a new module is needed.
 
 ### Required responsibility boundaries
 
 - Review all route entry points, including handlers in `app/main.py`. Business
   workflows that combine user lookup, authentication/session issuance or provider
-  decisions belong in use cases or existing services. Handlers parse and render HTTP.
+  decisions belong in use cases. Handlers parse and render HTTP.
 - Routers may directly use pure technical/transport utilities: random session ID
   generation, cookie helpers, language/header parsing, URL construction, logging
-  and error-response builders. Do not add forwarding services just to wrap these.
+  and error-response builders. Do not add forwarding layers just to wrap these.
   Core imports are reviewed by their responsibility, not prohibited by directory.
 - Route guards in `app/http/dependencies/authentication.py` pass the authenticated role and requested permission
   to `AuthorizeUser` through request_access. The Authorization module
@@ -504,8 +292,8 @@ call or framework type alone is not evidence that another service is needed.
   the feature module or a shared authorization dependency. Pass the authenticated
   actor rather than deciding privileged access in the router. Fixed own/admin list
   scopes identify separate route use cases and may remain explicit use case inputs.
-- Cross-service reuse goes through public use-case methods or shared technical
-  utilities/adapters. Do not call another service's private methods/provider client.
+- Cross-module workflows use public module interfaces or shared technical
+  utilities/adapters. Do not call another module's private methods/provider client.
   Keep provider timeout/error mapping and current-state/ownership checks with the
   operation, rather than exposing raw SDK clients as a substitute public interface.
 - Account and API key routers parse cookies and headers. Modules raise domain errors.
@@ -519,9 +307,9 @@ call or framework type alone is not evidence that another service is needed.
 - Modules raise `DomainError` with stable codes. Keep provider events and statuses separate.
 - Use FastAPI status constants in route response declarations and HTTP responses.
 - Share named lifetime/cooldown constants when challenge issuance and response
-  metadata describe the same policy. Do not introduce new services/result DTOs just
+  metadata describe the same policy. Do not introduce new modules or result DTOs just
   to remove duplicate literals, or conflate independent policy values.
-- In reviews/worklogs, distinguish confirmed responsibility violations, consistency
+- In reviews, distinguish confirmed responsibility violations, consistency
   cleanup and allowed existing design. Record a concrete reason for structural
   changes; preference alone is not a defect. These are manual harness rules, with
   no new automatic checker or test requirement introduced by this policy.
@@ -553,18 +341,18 @@ New API behavior should follow this path:
 1. Request enters `app/routers/v1/*`.
 2. Auth/session/request context is resolved through `app/http/dependencies/authentication.py`.
 3. The router calls the matching public use case.
-4. Modules request relational reads/writes through repositories; repositories own DB sessions and transactions.
+4. Modules request relational reads/writes through repositories; transaction infrastructure manages the shared session.
 5. The module returns a domain result or raises a domain exception.
 6. Router/global handlers map the result or error to the HTTP response.
 
-Routers should not shortcut this loop by embedding service orchestration, direct DB policy, or ad hoc error response construction.
+Routers should not shortcut this loop by embedding use case orchestration, direct DB policy, or ad hoc error response construction.
 
 ### 0.5.2) Domain Event Loop
 
 When a backend change should be reflected outside the immediate HTTP response, use the domain event loop:
 
-1. A service completes a state-changing domain action.
-2. The service publishes a typed domain event through the realtime broker path.
+1. A module completes a state-changing domain action.
+2. After commit the workflow publishes a typed domain event through the realtime broker path.
 3. Realtime transport serializes and streams the event.
 4. Frontend realtime hooks consume the event and refresh or update affected state.
 
@@ -574,9 +362,9 @@ Do not publish transport-specific events directly from routers. Keep event names
 
 Use the background task loop for work that is slow, retryable, or not required to complete before the HTTP response:
 
-1. Request handling or domain service enqueues a task with the minimum required payload.
-2. Worker-owned services execute the side effect.
-3. Failures are logged and normalized at the worker/service boundary.
+1. The notification workflow enqueues a task with the minimum required payload.
+2. Workers invoke the delivery use case to execute the side effect.
+3. Failures are logged and normalized at the worker/use case boundary.
 4. Completion or failure emits a status update, domain event, or observable log when callers need follow-up visibility.
 
 Avoid hiding long-running external calls inside request handlers when a queued task would provide clearer retry and failure behavior.
@@ -591,7 +379,7 @@ Avoid hiding long-running external calls inside request handlers when a queued t
   its diff and preserve unrelated edits. A formatting mutation is not a mandatory
   step when code already passes.
 - Before commit, root `make verify-plan` / `make verify` select the required lint,
-  format-check, architecture, tests and contracts. Follow `notes/verification.md`;
+  format-check, architecture, tests and contracts. Follow `notes/development.md`;
   explicit standalone commands do not replace or narrow the selected plan.
 
 - Line length and formatting behavior must follow `src/backend/pyproject.toml` Ruff settings.
@@ -607,36 +395,14 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 - Do not use `typing.List`, `typing.Dict`, `typing.Optional`, `typing.Union`.
 - Use `Any`, `Literal`, `Annotated`, `TypeAlias` only when truly needed.
-- Public functions (router handlers, public service methods, public util functions) must declare return types.
-- Private service methods should also declare types whenever practical.
+- Public functions (router handlers, public module methods, use case actions) must declare return types.
+- Private module methods should also declare types whenever practical.
 
-## 3) Mandatory Layering Pattern (Router -> Service -> Repository -> DB)
+## Dependency direction
 
-- Business request flows follow this order. Pure technical/transport endpoints and
-  allowed adapters follow the Router/service interface review above without wrapper services:
-
-1. Router: HTTP transport layer only
-2. Service: business logic and orchestration
-3. Repository: relational queries, mutations, transactions and database failure translation
-4. Utilities/Redis/external APIs: separate execution dependencies composed by services
-
-- Router rules:
-
-1. Handle request/response schema mapping, cookies/headers, and response declarations only
-2. No business logic, no complex domain branching, no direct DB access
-3. Call service methods and let domain exceptions propagate to the registered exception handlers
-
-- Service rules:
-
-1. Single owner of domain business rules
-2. Compose repository/Redis/external API operations into final business outcomes
-3. Break complexity into private methods (`_...`)
-
-- Util rules:
-
-1. Place reusable helpers used by multiple services
-2. Keep password hashing, challenge digests and token handling inside their owning modules
-3. Service-specific domain decisions stay in service private methods, not util modules
+Routers call public actions in their use case boundary. Use cases coordinate public module
+interfaces. A module owns its repository and never imports another module's repository.
+See [request boundaries](../../notes/architecture.md) for list contracts and pagination.
 
 ## 4) Exception Modeling Rules (Required)
 
@@ -649,22 +415,22 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 1. Route decorator `responses=` must include all domain errors that can be propagated by that handler
 2. Do not hard-code raw status numbers such as `400/401/500` in route decorators
-3. Do not wrap normal service calls in `try/except` just to convert domain exceptions
+3. Do not wrap use case calls in `try/except` just to convert domain exceptions
 4. For redirect-driven endpoints (for example OAuth callback), do not document JSON domain error models in `responses=` when runtime behavior returns redirects for failure paths
 5. Keep route decorator response contracts aligned with actual transport behavior (JSON vs redirect) before OpenAPI generation
 6. Routers may catch domain exceptions only for transport-specific side effects, such as redirect failure contracts or clearing cookies before re-raising
 
-- Service raise rules:
+- Domain error rules:
 
 1. Repositories catch SQLAlchemy/driver failures and translate database details into existing domain exceptions or an explicit repository error contract
-2. Services may handle repository errors for workflow/compensation and translate other provider failures into domain exceptions; never catch SQLAlchemy errors or inspect constraint names/error.orig here
+2. Modules may handle repository errors for workflow/compensation and translate other provider failures into domain exceptions; never catch SQLAlchemy errors or inspect constraint names/error.orig here
 3. `app/http/exception_handlers.py` converts `DomainError` instances to HTTP JSON responses through the global exception handler
 
 ## 5) Exception Handling and Logging Pattern
 
 - Responsibility split:
 
-1. Repositories normalize database failure causes; services own business recovery and other provider failure mapping
+1. Repositories normalize database failure causes; modules own business recovery and other provider failure mapping
 2. `app/http/exception_handlers.py` performs shared domain-exception HTTP conversion and error logging
 3. Routers handle only endpoint-specific transport behavior
 
@@ -686,7 +452,7 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 ## 6) Mandatory Pre-Commit Checks
 
-Follow root AGENTS.md and `notes/verification.md` for scoped Make validation and
+Follow root AGENTS.md and `notes/development.md` for scoped Make validation and
 commit governance. Do not substitute manually chosen minimum tests for the plan.
 Review OpenAPI compatibility when contracts change and keep pyproject.toml/uv.lock
 synchronized when dependencies change. Test architecture and new-domain onboarding
@@ -695,7 +461,7 @@ are defined in `src/backend/TEST.md`. Record selected checks and justified omiss
 ## 7) Database Migration Rules (Alembic)
 
 - Alembic is used for database schema and migration management only.
-- Alembic rules do not change or constrain the Router -> Service -> Repository -> DB application layering pattern.
+- Alembic rules do not change or constrain the Router -> Use case -> Module -> Repository -> DB application layering pattern.
 - The current runtime bootstrap pattern (`create_all`) can be kept for local/dev initialization when needed.
 - When schema history/versioned migration management is required, use Alembic revisions as the authoritative DB change log.
 - If SQLAlchemy models/schema definitions are added/changed/removed, Alembic migration updates are mandatory.
@@ -726,13 +492,13 @@ are defined in `src/backend/TEST.md`. Record selected checks and justified omiss
 4. Revision id must follow `NNNN_snake_case`
 5. Revision id length must be 32 characters or less
 6. In shared/prod environments, treat migration failure as rollforward-first (default no downgrade)
-7. Follow `src/backend/MIGRATION_ROLLFORWARD.md` for migration incident handling
+7. Follow `src/backend/DB_BACKUP_RESTORE.md` for migration incident handling
 8. Follow `src/backend/DB_BACKUP_RESTORE.md` for backup/restore operations
 
 ## 8) Completion Checklist
 
 1. No business logic in routers
-2. Service raises domain exceptions consistently
+2. Module raises domain exceptions consistently
 3. `responses=` declarations match actual propagated errors
 4. Type hints follow built-in syntax conventions
 5. Ruff checks and formatting pass
@@ -746,10 +512,10 @@ are defined in `src/backend/TEST.md`. Record selected checks and justified omiss
 - `app/http/openapi.py` publishes SSE data models and the existing INTERNAL_ERROR envelope. SSE bodies remain string streams; `x-sse-event-schema` references their JSON data model.
 - Changing error envelopes, cookies, or refresh semantics requires an explicit behavior compatibility review and documentation update.
 
-## Service Observation Decorator
+## HTTP operation observation
 
 Use `@observe_service("api_key.create")` from `app.http.observation` on
-async service methods. API Key create/list/delete/status operations use it.
+async HTTP handlers. API Key create/list/delete/status operations use it.
 It emits one DEBUG completion log with a static operation name, outcome
 (`success`, `error`, `cancelled`, or `aborted`), duration in milliseconds, and a
 domain error code or `INTERNAL_ERROR`. Existing request context logging applies.
@@ -767,8 +533,7 @@ return values, exception messages, or stack traces; this restriction applies to 
 decorator, not other instrumentation. It preserves results, exceptions, cancellation,
 and function metadata. Span lifecycle uses `start_as_current_span`; telemetry errors
 are not silently suppressed by this decorator.
-Sync functions and async generators are rejected. Apply it at the service boundary,
-not on FastAPI routes or SSE iterators. Success means the entire method returned,
+Sync functions and async generators are rejected. Use it on ordinary HTTP handlers. Keep SSE iterators separate. Success means the entire method returned,
 including awaited event publication; it does not add transaction or delivery guarantees.
 
 ## Trace ID Correlation
@@ -789,7 +554,7 @@ when emitted, falling back to the request ContextVar. Queue log correlation is d
 Celery ContextTask binds task ID and trace ID through task_log_context and restores
 context after execution. Tasks never borrow HTTP request IDs or a preceding task's
 context. Mail retries retain the Celery task ID and propagated trace header. This
-is log correlation, not OTel span propagation. See [Celery](CELERY.md) for execution
+is log correlation, not OTel span propagation. See [Celery](../../notes/infrastructure.md) for execution
 and failure semantics. The legacy RedisTaskQueueWorker has been removed.
 
 ## Global Exception Log Levels
@@ -811,7 +576,7 @@ HTTP INFO/WARNING context visibility still follows the existing formatter policy
 
 ## Mail and Worker Log Ownership
 
-MailService records delivery attempts at DEBUG and SMTP completion at INFO with a
+NotificationDelivery records delivery attempts at DEBUG and SMTP completion at INFO with a
 masked recipient. With raise_on_failure=True the worker owns failure handling.
 Celery mail tasks log retry scheduling at WARNING and archival at ERROR, without
 raw exception text or payloads. Task/trace IDs remain available. Task completion
@@ -839,9 +604,9 @@ loggers. Existing error ownership, masking and LOG_LEVEL policies still apply.
 runtime settings or connecting to services. Root `make check` and change-scoped
 backend verification run it; GitHub Actions are manual-only, not required status gates.
 
-- Routers cannot import app.infrastructure.database, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
+- Routers cannot import modules, infrastructure, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
 - Keep HTTP validation in router models and domain checks in modules. Use cases must not import routers or Pydantic.
-- Core, modules, use cases and utilities cannot import app.routers or app.main.
+- Workers, modules and use cases cannot import app.routers or app.main.
 - Absolute and relative imports, aliases and nested imports are inspected.
   __import__/importlib.import_module calls are rejected in these layers.
 
@@ -910,155 +675,9 @@ Active means account enabled, not currently online. IPs, user agents, passwords,
 tokens and provider identifiers are excluded. This read-only snapshot is not a full
 login audit/history or live-presence feed. No role changes are exposed through this API.
 
-## Shared list rules
+## Operational guides
 
-Use the shared query annotations and `PageResponse` for new offset list endpoints. Follow [search and pagination](../../notes/collections.md) for validation, literal search, ordering, totals and frontend usage. Existing API-key full-list pagination remains an explicit compatibility exception pending a separate contract migration.
-
-## Standalone Celery
-
-Follow [Celery setup and mail queue migration](CELERY.md). Mail execution now runs
-outside the API and a worker is required when email is enabled. Beat is required for lifecycle notification recovery. Migration 0011 adds the encrypted mail outbox.
-
-## Account activation and deletion
-
-Verified email activation and first OAuth account creation publish a localized welcome
-message through the existing Celery mail task (24-hour delivery lifetime). Repeat login,
-OAuth linking and verification-token replay do not enqueue greetings. Email-disabled
-instances send no mail. A greeting publication failure is logged without undoing account
-activation; there is no transactional outbox/automatic publication recovery. SMTP retry
-and ambiguous-delivery duplicate limitations remain those documented in CELERY.md.
-
-`DELETE /auth/me` requires a bearer session and matching email confirmation, then deletes
-the user, credentials, OAuth identities and API keys in one DB transaction. It serializes
-with operator role changes and refuses deletion of the last active administrator. Refresh
-and one-time token indexes are removed and cookies cleared; a Redis cleanup failure is
-logged, while the missing DB principal still rejects all authentication and token use.
-Migration 0007 enables SQLite AUTOINCREMENT to prevent deleted JWT subjects being reused;
-PostgreSQL already uses a sequence. Apply migrations before serving account deletion.
-No schema downgrade is needed for normal rollback; old app versions tolerate this option.
-
-Deletion proof: `POST /auth/me/deletion-code` queues a six-digit code only to the current
-account's registered address through the existing Celery mail task. `DELETE /auth/me`
-requires `{email, code}`. A code is user-bound, stored as an HMAC, valid for ten minutes
-and consumed once using Redis WATCH/MULTI. Resending replaces the previous code; requests
-are limited to one per minute and five per hour. Five incorrect attempts block proof
-and issuance for the remainder of the ten-minute attempt window; resending does not
-reset that budget. Redis/mail outages fail closed. EMAIL_ENABLED=false offers no bypass.
-The confirmation is a deletion-specific proof, separate from signup/reset tokens;
-receiving/opening the email itself cannot delete the account.
-
-Deletion code emails reuse the shared branded HTML shell and warning panel. The code replaces the CTA; code mail never includes an action or fallback link. Plaintext remains available.
-
-Email brand defaults to B4A; EMAIL_BRAND_NAME overrides it for generated services. Recreate workers after changing mail branding or templates.
-
-Signup verification token lookup and deletion are one Redis WATCH/MULTI transaction, so concurrent consumers cannot both activate the account. Resend still invalidates older tokens; Celery only delivers messages and does not verify tokens.
-
-## Billing foundation
-
-Bearer or application API-key authenticated Stripe-hosted card/Link setup uses the billing account workflow and Billing module.
-Stripe owns registration state; signed webhooks and Beat reconcile stored subscription snapshots.
-See [configuration, ownership, retries and limitations](../../notes/billing.md).
-
-When Stripe is enabled, lifespan must await `startup.initialize_billing()` before migrations
-and serving requests. Invalid configuration or a failed bounded read-only Checkout
-probe aborts startup; disabled Stripe performs no external I/O. See the billing guide
-for permission coverage and sanitized failure behavior.
-
-Subscription Checkout uses configured recurring Price IDs and durable per-customer reservations (migration 0009). Subscription reads use DB snapshots; mutations verify current Stripe state. No tier-specific application entitlement enforcement exists. Follow the billing guide for request ownership, duplicate prevention, bounded retries and account-deletion reconciliation.
-
-Runtime modes and the manager directory permission follow [runtime modes and roles](../../notes/runtime-modes-rbac.md). This supersedes the two-role/bootstrap promotion descriptions above: dedicated bootstrap identities only, no normal-account promotion, production authentication required, and CLI changes include transactional audit records.
-
-
-Subscription-start, plan-change and account-deleted mail use migration 0011 encrypted outbox. Deletion notice commits with deletion. One Celery Beat scans every minute; existing auth/welcome mail policy remains unchanged. See [billing setup](../../notes/billing.md) for webhook activation, retention, key rotation and duplicate-delivery limitations.
-
-Uvicorn access logging excludes the exact `/metrics` path (including query strings). Metric collection and application/error diagnostics remain enabled.
-
-Development login-free `/config` responses mint fresh short-lived bootstrap tokens and use `Cache-Control: no-store`; startup tokens are never reused after expiry.
-
-Subscription persistence and webhook/Beat reconciliation: see the billing guide, migrations 0012–0013.
-
-Run `make db-current` from the repository root to inspect the configured database revision, and `make db-migrate` to upgrade it to head. Both run in src/backend and use its current environment; they do not start the API or initialize external integrations.
-
-
-Keyboard shortcuts are stored in the account profile via GET/PATCH /auth/me, using the existing auth snapshot and mutation path. Guests use defaults with editing disabled. Only successful writes replace active keys; failures keep the last confirmed bindings. Null resets both actions, omission preserves them. Legacy browser preferences are ignored and never automatically imported into an account. Reload/login and desktop auth recovery refresh settings; changes are not pushed to already-open clients. No new store, poller or background task is introduced.
-
-Migration 0014 adds nullable users.keyboard_shortcuts JSON. Validation bounds key lengths/action names and rejects conflicts across Mac/Windows modifier mappings. /config reads the current bootstrap profile so login-free reloads do not restore stale startup preferences. Run make db-migrate before rollout.
-
-## Object storage
-
-Use the provider-neutral `infrastructure/object_storage/` interface through the request-scoped
-`request_storage` binding in infrastructure adapters. `OBJECT_STORAGE_PROVIDER=local|s3|r2|supabase` selects
-local I/O or shared S3 transport; the app lifespan owns its client. Follow the
-[storage guide](../../notes/object-storage.md) for settings, private access, bounded
-I/O, persistence and provider limitations. This foundation does not change profile
-photo storage or introduce a file API. Keep image policy and DB/cleanup orchestration
-in domain services, not storage providers.
-
-Profile photo integration uses migration 0015 and authenticated binary PUT/GET/DELETE
-`/auth/me/photo`. The domain validates/normalizes pixels, stores unique keys, uses DB
-compare-and-swap and compensating cleanup; no automatic local fallback exists. Legacy
-PATCH photo writes are rejected while existing photo display stays compatible. Follow
-[photo lifecycle and failure policy](../../notes/object-storage.md#profile-photo-integration).
-
-## Startup and shutdown console
-
-`STARTUP_DISPLAY=auto` renders an English B4A banner and live service table in
-interactive terminals. The header shows APP_MODE and LOGIN_ENABLED (Bootstrap
-session when login is disabled). Stack names come from the active settings; enablement and
-check evidence remain separate. OAuth is Configured, SMTP without a connection
-probe is Configured (Connection check skipped), disabled integrations are Not
-checked, and unreached services after a failure are Not run. Database Ready means
-migration and initialization completed, not an ongoing health guarantee.
-
-Shutdown uses a matching cleanup table for Database, Cache and Storage. Closed is
-reported only after the corresponding await succeeds; a lazy Redis client that
-was never opened is Not opened. Cleanup attempts Redis and storage even if database
-disposal fails. `B4A · Bye!!` appears only after successful normal lifespan exit.
-No farewell is printed after startup/cleanup failure or forced process termination.
-
-Redirected/container output retains a static banner and final lifecycle panels.
-Narrow/dumb terminals and recognized multi-worker CLI/env configurations use
-plain lifecycle records. Use `STARTUP_DISPLAY=plain` explicitly
-for programmatically configured multiple workers sharing a terminal. `off` restores
-original lifecycle logging; WARNING and higher log levels do not print the display.
-`NO_COLOR` disables color while retaining terminal updates. Uvicorn reload supervisor
-messages stay visible, and each new application process runs its own checks.
-
-The presentation filters only console handlers: original application and Uvicorn
-records remain available to OTLP/file handlers. Warnings/errors remain visible;
-HTTP access logging is unchanged. Do not put connection URLs, credentials or raw
-provider exceptions in the table. See [lifecycle display](../../notes/startup-display.md).
-
-Cache now performs a bounded five-second Redis PING during startup, including fresh
-evidence for an existing client. Redis · In-memory denotes FakeRedis. Failure aborts
-startup and releases acquired clients; no DB engine is created merely for cleanup.
-Celery worker availability is not probed by this display.
-
-Uvicorn console access lines use local HH:MM:SS, method, full path/query and status,
-without the INFO prefix, client ephemeral port or HTTP version. Only successful 2xx
-OPTIONS are suppressed on console handlers; failed preflights and actual requests
-remain. File/OTLP handlers receive original records. Exact /metrics filtering is
-unchanged. Do not change CORS behavior or drop original records to reduce console noise.
-
-Console application/server messages use matching HH:MM:SS and aligned level columns,
-with source tags for DEBUG/errors (all levels in DEBUG mode). Keep the existing
-request/trace/task correlation policy and exception tracebacks. Color follows the
-handler stream and NO_COLOR; preserve caller-owned file formatters and raw records.
-
-Console HTTP methods have distinct terminal colors, timestamps are gray and API
-paths bright blue. Pad visible fields before applying ANSI styles so terminal and
-plain outputs align identically. NO_COLOR and redirected streams remain uncolored.
-
-Severity labels and message bodies use separate 256-color palettes from HTTP
-methods and status/structural fields. INFO is violet with a lavender message;
-WARNING orange, ERROR rose, DEBUG sand and CRITICAL white on burgundy. Each label
-is bold; other bodies use softer related tints. Keep named foreground RGB values
-unique and preserve original records, plain output and tracebacks when styling copies.
-
-Billing ownership, replay/recovery and mail boundaries are recorded in the [issue #93 audit](../../notes/billing-audit-93.md).
-
-Lifecycle mail uses the existing `NotificationQueue` wake-up and encrypted outbox. See [delivery and operator recovery](../../notes/lifecycle-mail.md); no cross-account mail HTTP role is granted.
-
-Personal profile fields and email-code password changes follow [account/profile](../../notes/account-profile.md). Apply migration 0016 before rollout; code verification reuses deletion challenge mechanics with separate purpose keys.
-
-Cookie refresh uses session-bound CSRF proofs; see [CSRF protection](../../notes/csrf.md).
+- [Accounts and permissions](../../notes/authentication.md)
+- [Billing and subscription state](../../notes/billing.md)
+- [Mail, workers and object storage](../../notes/infrastructure.md)
+- [Deployment and startup](../../notes/deployment.md)

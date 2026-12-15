@@ -15,8 +15,6 @@ class ReceiptTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         (self.root / "app.ts").write_text("code\n")
-        (self.root / "worklog").mkdir()
-        (self.root / "worklog/0001-check.md").write_text("Plan\n")
         self.env = patch.dict(os.environ, {}, clear=True)
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -34,11 +32,6 @@ class ReceiptTests(unittest.TestCase):
             self.receipt().save()
             (self.root / file).write_text("different\n")
             self.assertFalse(self.receipt().reusable(), file)
-
-    def test_worklog_outcomes_do_not_repeat_runtime_checks(self):
-        self.receipt().save()
-        (self.root / "worklog/0001-check.md").write_text("Actual test outcomes\n")
-        self.assertTrue(self.receipt().reusable())
 
     def test_command_tool_context_force_and_ci_are_not_reused(self):
         self.receipt().save()

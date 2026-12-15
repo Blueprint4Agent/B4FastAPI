@@ -1,0 +1,109 @@
+# Application boundaries
+
+Follow [backend rules](../src/backend/BACKEND.md) and the [HTTP contract](../contracts/README.md).
+
+| Layer | Responsibility |
+| --- | --- |
+| HTTP and routers | Read cookies and headers, validate request shape, call a public use case and serialize its result. |
+| Use cases | Coordinate operations, transactions and outputs across modules. |
+| Modules | Own domain rules, value objects and interfaces for their repositories and adapters. |
+| Infrastructure | Supply shared clients and implement integration interfaces. Keep SQL and ORM writes in the owning repository. |
+
+A module must never use another module's repository. Call its public interface from the use case.
+
+## Registration example
+
+```mermaid
+flowchart LR
+    HTTP --> Router --> Signup
+    Signup --> User --> UserRepo
+    Signup --> Identity --> IdentityRepo
+    Signup --> Credential
+    Signup --> Inbox
+```
+
+1. [Registration](../src/backend/app/routers/v1/registration.py) defines the HTTP request.
+   Pydantic checks field constraints. `EmailInput` creates the shared immutable `Email`.
+   Validation failures return 422 without the submitted input or exception context.
+2. [Signup](../src/backend/app/usecases/registration/register_user.py) accepts typed input,
+   coordinates modules and returns an output independent of the HTTP response model.
+   User owns nickname rules and Credential owns password rules. The user and identity
+   repositories unwrap the same Email for SQL.
+3. For atomic writes, the action uses [Transactions](../src/backend/app/common/transaction.py).
+   The [executor](../src/backend/app/infrastructure/transaction.py) opens the session
+   for the transactional operation. Repositories access that session through adapters.
+   The signup workflow runs verification and mail follow-up after commit.
+
+## Transaction scope
+
+`@transactional` marks an operation. The public action must call `transactions.execute(operation, data)`
+to open the transaction. A direct call to `operation.execute(data)` does not activate it.
+
+- `CurrentSession` retrieves the active session from a context variable. Repositories using
+  it participate in a single commit. An exception escaping the operation rolls back
+  the transaction. The executor resets the context before calling `after_commit`.
+- `OpenSession` creates an independent session. Billing checkout reservations, profile
+  photo writes and notification delivery updates can commit separately. Do not assume
+  those commits will roll back with an enclosing workflow.
+- Mail, Redis and payment providers do not participate in the SQL transaction.
+  A failed post-commit action cannot undo committed data. Design retries accordingly.
+  Calling the executor again opens a fresh transaction, not a nested savepoint.
+
+## Finding an implementation
+
+| Path under `src/backend/app/` | What to inspect |
+| --- | --- |
+| `modules/user/interface.py` | Public user operations and return types |
+| `modules/user/module.py` | Module implementation and its declared dependencies |
+| `modules/user/domain/` | Entities, value objects and policy |
+| `modules/user/repository.py` | Persistence protocols |
+| `modules/user/infrastructure/` | SQL queries, ORM schemas and adapters |
+| `infrastructure/<resource>/provider.py` | Shared database, Redis, Celery and mail resources |
+| `injection.py` | Discovery of protocol implementations and providers for `@inject` |
+
+Keep package initializers empty. A new adapter implements its contract directly.
+The module constructor declares that contract. Avoid manual registration or factories.
+For mail, Notification declares queue and delivery contracts. Its adapters use shared
+`TaskPublisher` and `MailTransport` interfaces.
+
+## Other entry points
+
+- `main.py` owns lifespan and health routes. `health/get_readiness.py` probes database
+  and Redis. Admin status separately invokes `health/check_billing_connection.py`.
+- HTTP authentication dependencies use `request_access/`. Login and authenticated
+  requests share the [Principal output](../src/backend/app/usecases/request_access/principal.py).
+- The SSE route calls `events/stream_events.py` through the authenticated account.
+  The use case depends on `EventStream`. HTTP formats frames, and realtime infrastructure
+  handles Redis. Module event definitions stay with the owning domain.
+- Workers and CLI commands enter through application operations. They must validate
+  untrusted values even when there is no HTTP request.
+
+## Search and pagination contract
+
+## Backend usage
+
+Reuse `PageQuery`, `PageSizeQuery`, `SearchQuery` from `app.http.dependencies.query` in list routers and its `DEFAULT_PAGE_SIZE`:
+
+```python
+page: PageQuery = 1,
+page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
+search: SearchQuery = "",
+```
+
+These are scalar query parameters, not a request body. FastAPI rejects invalid values with 422: page >= 1, page_size 1–100 (default 20), search <= 200 characters. Length validation happens before trimming, preserving the existing contract. Use cases or modules trim leading/trailing whitespace; an empty search adds no search predicate. Do not silently truncate.
+
+Extend `PageResponse[DomainItemResponse]` for a named domain response; add summary metadata where needed. It supplies `items`, `total`, `page`, `page_size` while preserving the existing admin schema name and flat JSON. Reuse generated frontend types; do not introduce handwritten copies.
+
+Repositories own searchable fields and sorting. For literal substring matching, use `icontains(search, autoescape=True)` as in `Users.list_admin_users` so `%` and `_` are literal, not caller-provided wildcards. Case matching follows the database/collation; do not promise universal Unicode equivalence. Count and rows must use the same authorization/filter predicates. Use deterministic ordering with a unique tie-breaker (admin: descending ID), then offset `(page - 1) * page_size` and limit. Do not load all rows to count or paginate. The count and page are a read-time view, not a transactionally frozen snapshot across requests.
+
+An out-of-range page returns empty `items`, the actual filtered `total` and the requested `page`. The UI may clamp/refetch after success. Empty results are 200, not 404. Keep authorization before list access. Domain summaries may be global; label them separately from filtered total.
+
+Growing collections require server pagination. Cursor pagination needs its own explicit contract and is not provided by these offset helpers. Existing API keys return the complete collection with no count cap; this compatibility exception remains until a separate API migration coordinates provider, pinned consumer contract and generated types.
+
+## Frontend usage
+
+See the pinned [collection guide](../src/frontend/notes/collections.md) and [Korean guide](../src/frontend/notes/ko/collections.md) for `useCollectionQuery`, `useClientPagination`, `getPagination` and wiring examples. Remote queries default to submitted search; local catalogues may search immediately. Applied search/filter/page-size changes return to page 1. Unknown totals must not clamp an in-flight request. Request cancellation, stale-account protection and desktop/realtime recovery remain in domain hooks.
+
+## Verification
+
+Run root `make check` and `make test`. `make contract-check` confirms this extraction does not change the published or pinned OpenAPI schema. Admin integration tests cover defaults, limits, literal search, trimming, authorization and empty/out-of-range results. Frontend tests cover query transitions, local shrinking/reset and existing request/render isolation.

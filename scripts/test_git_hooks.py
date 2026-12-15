@@ -44,24 +44,17 @@ class GitHookTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
-    def prepare(self, stage_log=True):
+    def prepare(self):
         (self.root / "README.md").write_text("Updated guide\n")
-        log = self.root / "worklog/0001-fixture-guide.md"
-        log.parent.mkdir(exist_ok=True)
-        sections = ["Commit Title", "Changed File Scope", "Reason", "Design", "Verification Plan", "Impact", "Loop Alignment", "Verification"]
-        log.write_text("\n".join(f"# {s}\n\n{TITLE if s == 'Commit Title' else 'Fixture evidence.'}\n" for s in sections))
         self.command("git", "add", "README.md")
-        if stage_log:
-            self.command("git", "add", "worklog")
 
     def commit(self):
         self.prepare()
         self.command("git", "commit", "-qm", TITLE + BODY)
 
-    def test_commit_message_and_staged_worklog_are_required(self):
-        self.prepare(stage_log=False)
-        self.assertIn("worklog", self.command("git", "commit", "-qm", TITLE + BODY, ok=False))
-        self.command("git", "add", "worklog")
+    def test_commit_requires_valid_metadata_with_only_the_changed_file(self):
+        self.prepare()
+        self.assertIn("missing/empty Changes", self.command("git", "commit", "-qm", TITLE, ok=False))
         self.assertIn("invalid Conventional", self.command("git", "commit", "-qm", "invalid" + BODY, ok=False))
         self.command("git", "commit", "-qm", TITLE + BODY)
 

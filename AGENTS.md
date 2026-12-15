@@ -1,7 +1,5 @@
 # Agent Guide
 
-[한국어](notes/ko/AGENTS.md)
-
 ## Read order and task routing
 
 Read this guide first, then `src/backend/BACKEND.md` for backend work or the
@@ -13,9 +11,9 @@ this client does not discover skills automatically:
 
 | Task | Procedure |
 | --- | --- |
-| Prepare or create a commit | [b4-commit](.agents/skills/b4-commit/SKILL.md) |
-| Publish/update a PR or perform a requested merge | [b4-pr](.agents/skills/b4-pr/SKILL.md) |
-| Create/update a GitHub issue | [b4-issue](.agents/skills/b4-issue/SKILL.md) |
+| Prepare or create a commit | [commit](.agents/skills/commit/SKILL.md) |
+| Publish/update a PR or perform a requested merge | [pr](.agents/skills/pr/SKILL.md) |
+| Create/update a GitHub issue | [issue](.agents/skills/issue/SKILL.md) |
 
 Use only the requested scope; a commit-only request does not authorize an issue or
 merge. For implementation tasks, finish with a commit, push and ready PR unless the
@@ -23,20 +21,15 @@ user limits publication. Review-only requests do not require publishing changes.
 
 ## Required workflow invariants
 
-- Before implementation, create a named `<type>/<kebab-description>` task branch and
-  copy [.github/WORKLOG_TEMPLATE.md](.github/WORKLOG_TEMPLATE.md) to the next
-  `worklog/NNNN-description.md`. Fill the plan, design and loop impact first.
-- Every authored commit must add/update a complete worklog whose Commit Title
-  exactly matches it. Integration merge commits are exempt. Git validates recorded
-  evidence, not when the plan was written or whether the design is correct.
+- Create a named `<type>/<kebab-description>` task branch before implementation.
+- Keep decisions, verification evidence and omissions in the commit and PR.
 - Run root `make verify-plan` then `make verify`; use `VERIFY_BASE=<base-sha>` for
-  the whole branch. The [verification policy](notes/verification.md) owns scope,
+  the whole branch. The [verification policy](notes/development.md) owns scope,
   escalation and receipt rules. Do not downgrade uncertain changes or repeat valid
-  unchanged checks. Record actual results and task-specific omissions in the worklog
-  and final response; previous skip requests are not permanent exemptions.
+  unchanged checks. Record actual results and task-specific omissions in the final response; previous skip requests are not permanent exemptions.
 - Install versioned hooks with `make hooks-install` once per clone (also in `make init`).
   Do not bypass hooks. Existing custom hooksPath requires explicit reconciliation.
-  See [local hooks](notes/local-hooks.md) for hook behavior and manual Actions.
+  See [local hooks](notes/development.md) for hook behavior and manual Actions.
 - Use Conventional Commit titles and nonempty Changes, Affected Files and Verification
   body sections for every authored commit. Validate staged metadata through Make.
 - Use the existing GitHub templates. PRs are ready by default; draft requires an
@@ -44,14 +37,13 @@ user limits publication. Review-only requests do not require publishing changes.
 - Default to merge commits. Squash/rebase requires an explicit user request. Check
   actual PR metadata after creation/edits and immediately before a requested merge.
   Do not disable PR/history protection or bypass repository admin permissions.
-- Synchronize changed behavior/structure/rules with related docs, including
-  `notes/ko/`; keep localized entry links in README synchronized.
+- Synchronize changed behavior/structure/rules with related docs, keeping the English and Korean README entrypoints aligned. Maintain technical guides in English.
 
 ## Project Initialization Trigger
 
 When the developer requests initialization of this project (for example,
 `프로젝트 초기화하기`, `새 프로젝트 시작`, or `initialize this project`), read
-[the project onboarding flow](PROJECT_ONBOARDING.md) and start its staged intake.
+[the project onboarding flow](PROJECT_SETUP.md#agent-led-project-initialization) and start its staged intake.
 This repository instruction is the trigger; no installed skill, slash command,
 GitHub event or application startup hook is required. Reuse answers already given,
 ask only the next missing stage, and apply the collected setup when intake is complete.
@@ -59,7 +51,7 @@ Requests to explain initialization or edit this workflow do not initialize the p
 For a resumed session, read `PROJECT_BRIEF.md` if present before asking questions.
 Distinguish actual setup from a rehearsal; use an independent disposable clone for
 trigger checks. Before applying or declaring completion, follow the mandatory
-[surface and rollback audit](PROJECT_ONBOARDING_AUDIT.md), including UI/console/document
+[surface and rollback audit](PROJECT_SETUP.md#initialization-coverage-and-completion-audit), including UI/console/document
 brand remnants, language behavior and evidence for every applicable surface.
 
 ## B4React integration
@@ -67,9 +59,9 @@ brand remnants, language behavior and evidence for every applicable surface.
 `src/frontend` pins a separate repository. Initialize missing submodules with
 `git submodule update --init --recursive` after preserving local edits. Frontend
 changes need a named child branch and PR; merge there before updating the parent
-pin. Parent worklogs own integration, contracts and packaging; child worklogs own
+pin. The parent PR covers integration, contracts and packaging. The child PR covers
 frontend changes. Never follow `--remote` in CI or automatically overwrite child
-contracts from the provider. Follow [integration and contract order](notes/frontend-submodule.md).
+contracts from the provider. Follow [integration and contract order](notes/development.md).
 
 ## Domain review obligations
 
@@ -78,10 +70,10 @@ domain event and background task; frontend API state, realtime refresh, desktop
 recovery and UI composition. Record non-applicable/skipped loops and reasons.
 Explicit loop-engineering requests require reading the domain guide first.
 
-Backend services orchestrate; repositories own relational sessions, queries,
-transactions, ORM writes and driver errors. Manually review the persistence and
-router/service interface sections of `src/backend/BACKEND.md`, including main.py
-handlers, domain errors and cross-service private access. Passing import checks
+Backend use cases orchestrate; repositories own queries, ORM writes and driver errors.
+Shared transaction infrastructure manages sessions for atomic workflows. Manually review the persistence and
+router/use case interface sections of `src/backend/BACKEND.md`, including main.py
+handlers, domain errors and cross-module private access. Passing import checks
 alone does not establish compliance; distinguish violations, consistency and allowed
 technical/transport adapters. Redis is outside the relational boundary.
 

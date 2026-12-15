@@ -3,7 +3,6 @@
 This directory records the existing HTTP contract for a shared React frontend and
 alternative backend implementations. `openapi.json` is the versioned baseline;
 this document covers behavior that TypeScript generation cannot express.
-Korean: [notes/ko/contracts/README.md](../notes/ko/contracts/README.md).
 
 ## Ownership and regeneration
 
@@ -17,7 +16,7 @@ From the repository root, `make contract-export` updates the provider snapshot.
 When a frontend consumer adopts new endpoints, update its snapshot in a B4React PR
 with provenance/generated types/callers, then pin the merged child. A provider may
 add paths, methods and new components without changing the pinned consumer snapshot
-when every existing operation, component and global setting remains identical. See [update order](../notes/frontend-submodule.md).
+when every existing operation, component and global setting remains identical. See [update order](../notes/development.md).
 `make frontend-api-generate` uses only the child's own snapshot.
 
 Run `make verify-plan` / `make verify` before committing. `contract-check` validates
@@ -71,7 +70,7 @@ pass the same behavioral scenarios; publishing this file alone is insufficient.
   credentials and `X-CSRF-Bootstrap: 1`, then send `{}` with `X-CSRF-Token`.
   Cookie fallback requires a session-bound proof; fully explicit token/SID input
   remains supported. Bootstrap and successful refresh responses are `no-store`.
-  See [CSRF protection](../notes/csrf.md) for lifecycle and rollout requirements.
+  See [CSRF protection](../notes/authentication.md) for lifecycle and rollout requirements.
 - Successful refresh issues an access token, retains the existing refresh token
   and SID, extends server TTL, and reissues cookies according to the stored
   remember-me setting. This is **not refresh-token rotation**.

@@ -58,7 +58,7 @@ def owned_areas(path, parent):
         return (
             set()
         )  # Documentation anywhere; executable/config files are never matched.
-    if path.startswith((".githooks/", ".github/WORKLOG_TEMPLATE")):
+    if path.startswith(".githooks/"):
         return {"governance"}
     if path.startswith("scripts/") and name in HARNESS:
         return {"harness"}
