@@ -1,9 +1,8 @@
 """Expose transport contracts that do not use ordinary JSON response models."""
 
-from collections.abc import Callable
 from copy import deepcopy
 from http import HTTPStatus
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from fastapi import FastAPI, status
 from fastapi.responses import StreamingResponse
@@ -62,11 +61,15 @@ def _example(code: str) -> dict[str, Any]:
     return {"detail": detail}
 
 
+class DeclaredErrors(Protocol):
+    error_codes: tuple[str, ...]
+
+
 def error_responses(
-    operation: Callable | None = None,
+    operation: DeclaredErrors | None = None,
     *,
     auth: Literal["user", "session"] | None = None,
-    include: tuple[Callable, ...] = (),
+    include: tuple[DeclaredErrors, ...] = (),
     client_group: str | None = None,
     client_api_key: bool = False,
 ) -> dict[int, dict[str, Any]]:
@@ -78,7 +81,7 @@ def error_responses(
         tuple(key for key in keys if key not in bearer) if auth == "user" or client_api_key else ()
     )
     examples = (*declared, *bearer, *(keys if auth == "user" else ()))
-    additional = tuple(code for action in include for code in action.error_codes)
+    additional = tuple(code for use_case in include for code in use_case.error_codes)
     shared = _group_codes(client_group) if client_group else additional
     variants = (*shared, *declared)
     groups = [bearer, keys, variants] if keys else [(*bearer, *variants)]

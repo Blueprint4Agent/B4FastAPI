@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from app.common.domain.email import Email
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.identity.interface import IdentityModule
 from app.modules.notification.interface import NotificationModule
@@ -15,6 +15,9 @@ class Input(BaseInput):
     email: Email
     language: str
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "email", Email.parse(self.email))
+
 
 @dataclass(frozen=True, slots=True)
 class Output(BaseOutput):
@@ -23,6 +26,7 @@ class Output(BaseOutput):
     name: str = ""
 
 
+@errors("LOGIN_DISABLED")
 class ResendVerificationEmail(BaseUseCase[Input, Output]):
     def __init__(
         self,
@@ -30,11 +34,19 @@ class ResendVerificationEmail(BaseUseCase[Input, Output]):
         user: UserModule,
         verification: VerificationModule,
         notification: NotificationModule,
+        access: AccessSettings,
     ):
         self._identity = identity
         self._user = user
         self._verification = verification
         self._notification = notification
+        self._access = access
+
+    def before_execute(self, data: Input) -> Output | None:
+        self._access.require_login()
+        if not self._access.email:
+            return Output()
+        return None
 
     @transactional
     async def execute(self, data: Input) -> Output:
@@ -50,18 +62,3 @@ class ResendVerificationEmail(BaseUseCase[Input, Output]):
             await self._notification.request_verification(
                 result.email, result.name, token, data.language
             )
-
-
-@errors("LOGIN_DISABLED")
-@inject
-async def resend(
-    *,
-    email: Email | str,
-    language: str,
-    operation: ResendVerificationEmail,
-    access: AccessSettings,
-) -> None:
-    data = Input(Email.parse(email), language)
-    access.require_login()
-    if access.email:
-        await operation.execute(data)

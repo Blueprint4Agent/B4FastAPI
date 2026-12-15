@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.inbox.interface import InboxModule
 from app.modules.inquiry.interface import InquiryModule
 from app.modules.user.interface import UserChangeModule
@@ -17,6 +17,7 @@ class Input(BaseInput):
     body: str
 
 
+@errors("USER_NOT_FOUND")
 class CreateInquiry(InquiryWrite[Input]):
     def __init__(self, inquiries: InquiryModule, users: UserChangeModule, inbox: InboxModule):
         super().__init__(inquiries, users, inbox)
@@ -28,18 +29,3 @@ class CreateInquiry(InquiryWrite[Input]):
             data.user_id, data.request_id, data.subject, data.body
         )
         return await self._result(change, requester=(owner.name, owner.email))
-
-
-@errors("USER_NOT_FOUND")
-@inject
-async def create(
-    user_id: int,
-    request_id: str,
-    subject: str,
-    body: str,
-    *,
-    operation: CreateInquiry,
-) -> dict:
-    data = Input(user_id, request_id, subject, body)
-    result = await operation.execute(data)
-    return result.detail

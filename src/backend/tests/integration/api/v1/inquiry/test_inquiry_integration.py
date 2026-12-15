@@ -6,11 +6,12 @@ import pytest
 from sqlalchemy import select
 
 from app.infrastructure.database.provider import get_db
+from app.injection import container
 from app.modules.inbox.module import InboxModuleImpl
 from app.modules.inquiry.infrastructure.schema import InquiryMessageRow, InquiryRow
 from app.modules.user.infrastructure.schema import User
 from app.routers.v1.inquiry import InquiryCreate
-from app.usecases.inquiry.create import create
+from app.usecases.inquiry.create import CreateInquiry, Input as CreateInquiryInput
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -161,7 +162,11 @@ def test_inbox_failure_rolls_back_inquiry(integration_client, monkeypatch):
             uid = await db.scalar(select(User.id).where(User.email == email))
         form = InquiryCreate(request_id=uuid4(), subject="Atomic", body="Private")
         with pytest.raises(RuntimeError, match="inbox failed"):
-            await create(uid, str(form.request_id), form.subject, form.body)
+            (
+                await container()
+                .resolve(CreateInquiry)
+                .execute(CreateInquiryInput(uid, str(form.request_id), form.subject, form.body))
+            )
         async with get_db() as db:
             assert await db.scalar(select(InquiryRow.id).where(InquiryRow.user_id == uid)) is None
             assert (

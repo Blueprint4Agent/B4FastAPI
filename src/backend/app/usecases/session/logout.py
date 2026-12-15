@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.injection import inject
 from app.modules.session.interface import SessionModule
 
 
@@ -22,8 +21,3 @@ class Logout(BaseUseCase[Input, Output]):
     async def execute(self, data: Input) -> Output:
         await self._session.revoke_all(data.user_id)
         return Output()
-
-
-@inject
-async def logout(user_id: int, *, operation: Logout) -> None:
-    await operation.execute(Input(user_id))

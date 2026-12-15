@@ -3,7 +3,7 @@ from datetime import datetime
 
 from app.common.domain.email import Email
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
@@ -21,6 +21,9 @@ class Input(BaseInput):
     password: str = field(repr=False)
     language: str
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "email", Email.parse(self.email))
+
 
 @dataclass(frozen=True, slots=True)
 class Output(BaseOutput):
@@ -32,6 +35,7 @@ class Output(BaseOutput):
     is_verified: bool
 
 
+@errors("LOGIN_DISABLED", "EMAIL_ALREADY_EXISTS", "SIGNUP_FAILED")
 class RegisterUser(BaseUseCase[Input, Output]):
     def __init__(
         self,
@@ -51,6 +55,10 @@ class RegisterUser(BaseUseCase[Input, Output]):
         self._inbox = inbox
         self._verification = verification
         self._notification = notification
+        self._access = access
+
+    def before_execute(self, data: Input) -> None:
+        self._access.require_login()
 
     @transactional(integrity_error=InvalidRegistration)
     async def execute(self, data: Input) -> Output:
@@ -69,19 +77,3 @@ class RegisterUser(BaseUseCase[Input, Output]):
             await self._notification.request_verification(
                 result.email, result.name, token, data.language
             )
-
-
-@errors("LOGIN_DISABLED", "EMAIL_ALREADY_EXISTS", "SIGNUP_FAILED")
-@inject
-async def signup(
-    *,
-    email: Email | str,
-    name: str,
-    password: str,
-    language: str,
-    operation: RegisterUser,
-    access: AccessSettings,
-) -> Output:
-    data = Input(Email.parse(email), name, password, language)
-    access.require_login()
-    return await operation.execute(data)

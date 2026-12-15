@@ -8,12 +8,13 @@ from app.http.dependencies.authentication import AdminUser
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
+from app.injection import inject
 from app.routers.common.responses import AdminUserListResponse
 from app.routers.common.types import UserRole
 from app.usecases.admin.demo_access import require_demo_enabled
-from app.usecases.admin.demo_status import demo_status as demo_status_action
-from app.usecases.admin.demo_users import demo_users as demo_users_action
-from app.usecases.admin.status import status as status_action
+from app.usecases.admin.demo_status import GetDemoStatus, Input as GetDemoStatusInput
+from app.usecases.admin.demo_users import Input as ListDemoUsersInput, ListDemoUsers
+from app.usecases.admin.status import GetStatus, Input as GetStatusInput
 
 
 class StartupCheck(BaseModel):
@@ -91,24 +92,23 @@ router = APIRouter()
 @router.get(
     "/status",
     response_model=AdminStatusResponse,
-    responses=error_responses(status_action, auth="user"),
+    responses=error_responses(GetStatus, auth="user"),
 )
 @observe_service("admin.status")
-async def status(
-    response: Response,
-    current_user: AdminUser,
-):
+@inject
+async def status(response: Response, current_user: AdminUser, *, operation: GetStatus):
     response.headers["Cache-Control"] = "no-store"
-    return await status_action()
+    return (await operation.execute(GetStatusInput())).result
 
 
 @router.get(
     "/demo/users",
     response_model=AdminUserListResponse,
     dependencies=[Depends(require_demo_enabled)],
-    responses=error_responses(demo_users_action),
+    responses=error_responses(ListDemoUsers),
 )
 @observe_service("admin.demo_users")
+@inject
 async def demo_users(
     response: Response,
     page: PageQuery = 1,
@@ -116,26 +116,31 @@ async def demo_users(
     search: SearchQuery = "",
     role: UserRole | None = None,
     is_active: bool | None = None,
+    *,
+    operation: ListDemoUsers,
 ):
     response.headers["Cache-Control"] = "no-store"
-    return await demo_users_action(
-        page=page,
-        page_size=page_size,
-        search=search,
-        role=role.value if role else None,
-        is_active=is_active,
-    )
+    return (
+        await operation.execute(
+            ListDemoUsersInput(
+                page=page,
+                page_size=page_size,
+                search=search,
+                role=role.value if role else None,
+                is_active=is_active,
+            )
+        )
+    ).result
 
 
 @router.get(
     "/demo/status",
     response_model=AdminStatusResponse,
     dependencies=[Depends(require_demo_enabled)],
-    responses=error_responses(demo_status_action),
+    responses=error_responses(GetDemoStatus),
 )
 @observe_service("admin.demo_status")
-async def demo_status(
-    response: Response,
-):
+@inject
+async def demo_status(response: Response, *, operation: GetDemoStatus):
     response.headers["Cache-Control"] = "no-store"
-    return await demo_status_action()
+    return (await operation.execute(GetDemoStatusInput())).result

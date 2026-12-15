@@ -13,7 +13,7 @@ from app.http.exception_handlers import register_exception_handlers
 from app.http.responses.sse import encode_sse_event
 from app.infrastructure.realtime.events import build_realtime_event
 from app.main import ReadinessResponse, create_app
-from app.modules.profile_photo.exceptions import PhotoUpdateFailed
+from app.modules.user.exceptions import ProfileUpdateFailed
 from app.routers.v1 import my_account
 from app.routers.v1.events import RealtimeStreamEvent
 
@@ -125,11 +125,11 @@ def test_domain_and_unexpected_errors_preserve_both_envelopes(
 
     failure = AsyncMock(
         side_effect=[
-            PhotoUpdateFailed(),
+            ProfileUpdateFailed(),
             RuntimeError("test failure"),
         ]
     )
-    monkeypatch.setattr(my_account, "update_profile", failure)
+    monkeypatch.setattr(my_account.UpdateProfile, "execute", failure)
     contract_app.dependency_overrides[get_current_user] = lambda: sample_user
     client = TestClient(contract_app, raise_server_exceptions=False)
     # When: domain and unexpected failures occur on the same endpoint.

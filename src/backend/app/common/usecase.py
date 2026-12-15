@@ -18,6 +18,12 @@ OutputT = TypeVar("OutputT", bound=BaseOutput)
 
 
 class BaseUseCase(ABC, Generic[InputT, OutputT]):
+    error_codes: tuple[str, ...] = ()
+
+    def before_execute(self, data: InputT) -> OutputT | None:
+        """Check access before opening a transaction. Return an output to skip it."""
+        return None
+
     @abstractmethod
     async def execute(self, data: InputT) -> OutputT: ...
 
@@ -26,7 +32,7 @@ class BaseUseCase(ABC, Generic[InputT, OutputT]):
 
 
 def errors(*codes: str):
-    """Declare public failure keys without coupling a workflow to HTTP."""
+    """Declare failures on a use case class or an authentication dependency."""
 
     def declare(operation):
         operation.error_codes = codes

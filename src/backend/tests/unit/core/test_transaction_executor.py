@@ -142,3 +142,33 @@ def test_hook_failure_propagates_without_reverting_committed_data(monkeypatch):
             assert await item_count(db) == 1
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("skip", [False, True])
+def test_preflight_runs_once_before_session_and_can_skip_transaction(monkeypatch, skip):
+    events = []
+    current = provider.provide_current_session()
+    output = BaseOutput()
+
+    class Operation(BaseUseCase[BaseInput, BaseOutput]):
+        def before_execute(self, data):
+            with pytest.raises(LookupError):
+                current()
+            events.append("guard")
+            return output if skip else None
+
+        @transactional
+        async def execute(self, data):
+            assert current().in_transaction()
+            events.append("execute")
+            return output
+
+        async def after_commit(self, data, result):
+            events.append("after_commit")
+
+    async def scenario():
+        async with isolated_database(monkeypatch):
+            assert await Operation().execute(BaseInput()) is output
+            assert events == (["guard"] if skip else ["guard", "execute", "after_commit"])
+
+    asyncio.run(scenario())

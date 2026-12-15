@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 
 from app.common.domain.email import Email
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
@@ -20,6 +20,9 @@ class Input(BaseInput):
     ip: str
     user_agent: str | None
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "email", Email.parse(self.email))
+
 
 @dataclass(frozen=True, slots=True)
 class Output(BaseOutput):
@@ -29,6 +32,7 @@ class Output(BaseOutput):
     refresh_token: str = field(repr=False)
 
 
+@errors("LOGIN_DISABLED", "INVALID_CREDENTIALS", "EMAIL_NOT_VERIFIED", "ACCOUNT_LOCKED")
 class Login(BaseUseCase[Input, Output]):
     def __init__(
         self,
@@ -46,6 +50,10 @@ class Login(BaseUseCase[Input, Output]):
         self._identity = identity
         self._attempts = attempts
         self._session = session
+        self._access = access
+
+    def before_execute(self, data: Input) -> None:
+        self._access.require_login()
 
     @transactional
     async def execute(self, data: Input) -> Output:
@@ -71,20 +79,3 @@ class Login(BaseUseCase[Input, Output]):
         await self._session.store(
             result.user.id, result.session_id, result.refresh_token, data.remember_me
         )
-
-
-@errors("LOGIN_DISABLED", "INVALID_CREDENTIALS", "EMAIL_NOT_VERIFIED", "ACCOUNT_LOCKED")
-@inject
-async def login(
-    *,
-    email: Email | str,
-    password: str,
-    remember_me: bool,
-    ip: str,
-    user_agent: str | None,
-    operation: Login,
-    access: AccessSettings,
-) -> Output:
-    data = Input(Email.parse(email), password, remember_me, ip, user_agent)
-    access.require_login()
-    return await operation.execute(data)

@@ -8,8 +8,9 @@ from app.common.events import RealtimeEvent
 from app.http.dependencies.authentication import CurrentUser
 from app.http.openapi import error_responses
 from app.http.responses.sse import sse_frames
+from app.injection import inject
 from app.routers.common.responses import APIKeyResponse
-from app.usecases.events.stream_events import stream_events as stream_events_action
+from app.usecases.events.stream_events import Input as StreamEventsInput, StreamEvents
 
 
 class ConnectedPayload(BaseModel):
@@ -74,18 +75,25 @@ router = APIRouter()
         },
     },
 )
+@inject
 async def stream_events(
     request: Request,
     current_user: CurrentUser,
     last_event_id: str | None = Header(
         default=None, description="Accepted for diagnostics only; events are not replayed."
     ),
+    *,
+    operation: StreamEvents,
 ) -> StreamingResponse:
-    stream = stream_events_action(
-        is_disconnected=request.is_disconnected,
-        user_id=current_user.id,
-        last_event_id=last_event_id,
-    )
+    stream = (
+        await operation.execute(
+            StreamEventsInput(
+                is_disconnected=request.is_disconnected,
+                user_id=current_user.id,
+                last_event_id=last_event_id,
+            )
+        )
+    ).stream
     return StreamingResponse(
         sse_frames(stream),
         media_type="text/event-stream",

@@ -12,9 +12,12 @@ from app.injection import container
 from app.modules.billing.exceptions import BillingError
 from app.modules.billing.interface import BillingModule
 from app.modules.billing.repository import BillingRepository
-from app.usecases.billing_account.create_setup import create_setup
-from app.usecases.billing_account.list_payment_methods import list_payment_methods
-from app.usecases.billing_account.setup_status import setup_status
+from app.usecases.billing_account.create_setup import CreateSetup, Input as CreateSetupInput
+from app.usecases.billing_account.list_payment_methods import (
+    Input as ListPaymentMethodsInput,
+    ListPaymentMethods,
+)
+from app.usecases.billing_account.setup_status import Input as SetupStatusInput, SetupStatus
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
 
 billing = container().resolve(BillingModule)
@@ -49,8 +52,8 @@ def test_setup_has_no_charge_and_reuses_request_key(provider):
     # Given: the same logical request twice.
     request_id = SETUP_REQUEST["request_id"]
     # When: setup is retried.
-    asyncio.run(create_setup(1, request_id))
-    asyncio.run(create_setup(1, request_id))
+    asyncio.run(container().resolve(CreateSetup).execute(CreateSetupInput(1, request_id)))
+    asyncio.run(container().resolve(CreateSetup).execute(CreateSetupInput(1, request_id)))
     # Then: no payment amount is supplied and the remote key remains identical.
     calls = provider.v1.checkout.sessions.create_async.call_args_list
     assert calls[0] == calls[1]
@@ -76,7 +79,9 @@ def test_session_ownership_checked(provider, field, value):
     provider.v1.checkout.sessions.retrieve_async.return_value[field] = value
     # When/Then: retrieval fails with a nondisclosing not-found error.
     with pytest.raises(BillingError) as exc:
-        asyncio.run(setup_status(1, "cs_test_fixture"))
+        asyncio.run(
+            container().resolve(SetupStatus).execute(SetupStatusInput(1, "cs_test_fixture"))
+        )
     assert exc.value.code == "BILLING_NOT_FOUND"
 
 
@@ -96,7 +101,9 @@ def test_registration_requires_successful_setup_intent(provider, status, intent_
     session.status = status
     session.setup_intent.status = intent_status
     # When/Then: both completion conditions must hold.
-    result = asyncio.run(setup_status(1, session.id))
+    result = asyncio.run(
+        container().resolve(SetupStatus).execute(SetupStatusInput(1, session.id))
+    ).result
     assert result.registered is registered
 
 
@@ -105,7 +112,9 @@ def test_customer_retry_uses_persisted_identity(provider):
     # Given: an unbound durable reservation.
     billing_repository.reserve.return_value.customer_id = None
     # When: setup creates and binds the customer.
-    asyncio.run(create_setup(1, SETUP_REQUEST["request_id"]))
+    asyncio.run(
+        container().resolve(CreateSetup).execute(CreateSetupInput(1, SETUP_REQUEST["request_id"]))
+    )
     # Then: mutable email/name are absent from idempotent parameters.
     call = provider.v1.customers.create_async.call_args
     assert call.kwargs["options"]["idempotency_key"] == "billing-customer:stable"
@@ -121,7 +130,11 @@ def test_expired_customer_retry_fails_closed(provider):
     row.created_at = datetime.now(UTC) - timedelta(days=2)
     # When/Then: reconciliation is required and Stripe receives no create request.
     with pytest.raises(BillingError) as exc:
-        asyncio.run(create_setup(1, SETUP_REQUEST["request_id"]))
+        asyncio.run(
+            container()
+            .resolve(CreateSetup)
+            .execute(CreateSetupInput(1, SETUP_REQUEST["request_id"]))
+        )
     assert exc.value.code == "BILLING_RECONCILIATION_REQUIRED"
     provider.v1.customers.create_async.assert_not_called()
 
@@ -135,7 +148,11 @@ def test_provider_failure_is_sanitized(provider, error):
     provider.v1.checkout.sessions.create_async.side_effect = error
     # When/Then: a typed, sanitized failure propagates.
     with pytest.raises(BillingError) as exc:
-        asyncio.run(create_setup(1, SETUP_REQUEST["request_id"]))
+        asyncio.run(
+            container()
+            .resolve(CreateSetup)
+            .execute(CreateSetupInput(1, SETUP_REQUEST["request_id"]))
+        )
     assert exc.value.code == "BILLING_UNAVAILABLE"
     assert "sensitive" not in str(exc.value)
 
@@ -161,7 +178,11 @@ def test_list_is_customer_scoped_and_returns_safe_fields(provider):
         ],
     )
     # When: a customer-scoped page is requested.
-    result = asyncio.run(list_payment_methods(1, "card", 20, "pm_previous"))
+    result = asyncio.run(
+        container()
+        .resolve(ListPaymentMethods)
+        .execute(ListPaymentMethodsInput(1, "card", 20, "pm_previous"))
+    ).result
     # Then: pagination is explicit and only allowlisted fields survive.
     assert result.next_cursor == "pm_fixture"
     assert "fingerprint" not in str(asdict(result))
@@ -179,7 +200,11 @@ def test_link_summary_does_not_assume_card_shape(provider):
         data=[{"id": "pm_link", "type": "link", "link": {"email": "private@example.com"}}],
     )
     # When/Then: the summary tolerates absent card details and redacts email.
-    result = asyncio.run(list_payment_methods(1, "link", 20, None))
+    result = asyncio.run(
+        container()
+        .resolve(ListPaymentMethods)
+        .execute(ListPaymentMethodsInput(1, "link", 20, None))
+    ).result
     assert result.items[0].last4 is None
     assert "private@" not in str(asdict(result))
 
@@ -201,7 +226,11 @@ def test_invalid_configuration_disables_billing(provider, monkeypatch, setting, 
     # When/Then: all mutation traffic fails closed.
     assert billing.config().enabled is False
     with pytest.raises(BillingError) as exc:
-        asyncio.run(create_setup(1, SETUP_REQUEST["request_id"]))
+        asyncio.run(
+            container()
+            .resolve(CreateSetup)
+            .execute(CreateSetupInput(1, SETUP_REQUEST["request_id"]))
+        )
     assert exc.value.code == "BILLING_DISABLED"
     provider.v1.checkout.sessions.create_async.assert_not_called()
 
@@ -212,7 +241,9 @@ def test_setup_requires_expanded_intent_mode(provider, mode):
     # Given: a complete owner-matched session with an inconsistent intent mode.
     provider.v1.checkout.sessions.retrieve_async.return_value.setup_intent.livemode = mode
     # When: the server confirms registration.
-    result = asyncio.run(setup_status(1, "cs_test_fixture"))
+    result = asyncio.run(
+        container().resolve(SetupStatus).execute(SetupStatusInput(1, "cs_test_fixture"))
+    ).result
     # Then: the enclosing session alone cannot establish registration.
     assert result.registered is False
 

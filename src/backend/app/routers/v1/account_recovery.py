@@ -3,10 +3,14 @@ from pydantic import BaseModel, Field
 
 from app.http.dependencies.language import PreferredLanguage
 from app.http.openapi import error_responses
+from app.injection import inject
 from app.routers.common.requests import EmailInput, PasswordInput
 from app.routers.common.responses import ResetPasswordResponse
-from app.usecases.account_recovery.request_password_reset import request_reset
-from app.usecases.account_recovery.reset_password import reset
+from app.usecases.account_recovery.request_password_reset import (
+    Input as RequestPasswordResetInput,
+    RequestPasswordReset,
+)
+from app.usecases.account_recovery.reset_password import Input as ResetPasswordInput, ResetPassword
 
 
 class ForgotPasswordForm(BaseModel):
@@ -28,13 +32,13 @@ router = APIRouter()
 @router.post(
     "/forgot-password",
     response_model=ForgotPasswordResponse,
-    responses=error_responses(request_reset),
+    responses=error_responses(RequestPasswordReset),
 )
+@inject
 async def forgot_password(
-    language: PreferredLanguage,
-    form: ForgotPasswordForm,
+    language: PreferredLanguage, form: ForgotPasswordForm, *, operation: RequestPasswordReset
 ) -> ForgotPasswordResponse:
-    await request_reset(email=form.email, language=language)
+    await operation.execute(RequestPasswordResetInput(email=form.email, language=language))
     return ForgotPasswordResponse(
         message="If the account exists, a password reset email has been sent.",
     )
@@ -43,10 +47,11 @@ async def forgot_password(
 @router.post(
     "/reset-password",
     response_model=ResetPasswordResponse,
-    responses=error_responses(reset),
+    responses=error_responses(ResetPassword),
 )
+@inject
 async def reset_password(
-    form: ResetPasswordForm,
+    form: ResetPasswordForm, *, operation: ResetPassword
 ) -> ResetPasswordResponse:
-    await reset(token=form.token, password=form.password)
+    await operation.execute(ResetPasswordInput(token=form.token, password=form.password))
     return ResetPasswordResponse(message="Password reset completed successfully.")

@@ -39,7 +39,9 @@ def test_unavailable_account_stops_password_change_before_external_work(row):
     repository = AsyncMock(spec=UserRepository)
     repository.find_by_id.return_value = row
     credential, verification, session = AsyncMock(), AsyncMock(), AsyncMock()
-    operation = ChangePassword(UserModuleImpl(repository), credential, verification, session)
+    operation = ChangePassword(
+        UserModuleImpl(repository), credential, verification, session, Mock()
+    )
 
     with pytest.raises(InvalidCredentials):
         asyncio.run(operation.execute(Input(user_id=7, code="123456", password="NewPassword1!")))

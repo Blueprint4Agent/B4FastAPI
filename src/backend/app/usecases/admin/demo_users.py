@@ -1,9 +1,7 @@
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject
 from app.modules.admin.exceptions import DemoFailed
 from app.modules.admin.interface import AdminModule
 
@@ -17,7 +15,6 @@ class Input(BaseInput):
     search: str
     role: str | None
     is_active: bool | None
-    load: Callable[[], Awaitable[list[dict]]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,14 +22,21 @@ class Output(BaseOutput):
     result: dict
 
 
+@errors("ADMIN_DEMO_DISABLED", "ADMIN_DEMO_FAILED")
 class ListDemoUsers(BaseUseCase[Input, Output]):
-    def __init__(self, admin: AdminModule):
+    def __init__(self, admin: AdminModule, users: LoadDemoUsers):
         self._admin = admin
+        self._users = users
 
+    async def _load(self) -> list[dict]:
+        output = await self._users.execute(LoadInput())
+        return output.result
+
+    @operation_failure(DemoFailed)
     async def execute(self, data: Input) -> Output:
         return Output(
             await self._admin.demo_users(
-                data.load,
+                self._load,
                 page=data.page,
                 page_size=data.page_size,
                 search=data.search,
@@ -40,26 +44,3 @@ class ListDemoUsers(BaseUseCase[Input, Output]):
                 is_active=data.is_active,
             )
         )
-
-
-@errors("ADMIN_DEMO_DISABLED", "ADMIN_DEMO_FAILED")
-@operation_failure(DemoFailed)
-@inject
-async def demo_users(
-    *,
-    page: int,
-    page_size: int,
-    search: str,
-    role: str | None,
-    is_active: bool | None,
-    operation: LoadDemoUsers,
-    listing: ListDemoUsers,
-) -> dict:
-
-    async def load() -> list[dict]:
-        result = await operation.execute(LoadInput())
-        return result.result
-
-    data = Input(page, page_size, search, role, is_active, load)
-    output = await listing.execute(data)
-    return output.result

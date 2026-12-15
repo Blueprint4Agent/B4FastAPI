@@ -161,6 +161,9 @@ def transactional(method=None, *, integrity_error: type[DomainError] | None = No
 
     @wraps(method)
     async def run(self, data):
+        early = self.before_execute(data)
+        if early is not None:
+            return early
         transactions = container().resolve(Transactions)
         async with transactions.scope(integrity_error=integrity_error):
             result = await method(self, data)

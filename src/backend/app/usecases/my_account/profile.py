@@ -1,24 +1,49 @@
 from dataclasses import dataclass
+from datetime import datetime
+from typing import TypedDict
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
 from app.modules.user.interface import AccountModule
 
 
+class ProfileChanges(TypedDict, total=False):
+    name: str
+    bio: str | None
+    location: str | None
+    keyboard_shortcuts: dict[str, list[str]] | None
+
+
 @dataclass(frozen=True, slots=True)
 class Input(BaseInput):
     user_id: int
-    changes: dict | None = None
+    changes: ProfileChanges
+
+
+@dataclass(frozen=True, slots=True)
+class GetProfileInput(BaseInput):
+    user_id: int
 
 
 @dataclass(frozen=True, slots=True)
 class Output(BaseOutput):
-    result: dict
+    id: int
+    email: str
+    name: str
+    role: str
+    created_at: datetime
+    is_verified: bool
+    profile_image_url: str | None
+    keyboard_shortcuts: dict[str, list[str]] | None
+    bio: str | None
+    location: str | None
+    has_password: bool
+    oauth_providers: tuple[str, ...]
 
 
-class Profile(BaseUseCase[Input, Output]):
+class ProfileReader:
     def __init__(
         self, accounts: AccountModule, identities: IdentityModule, credentials: CredentialModule
     ):
@@ -26,32 +51,24 @@ class Profile(BaseUseCase[Input, Output]):
         self._identities = identities
         self._credentials = credentials
 
-    @transactional
-    async def execute(self, data: Input) -> Output:
-        if data.changes is not None:
-            profile = await self._accounts.update_profile(data.user_id, data.changes)
-        else:
-            profile = await self._accounts.profile(data.user_id)
+    async def _output(self, user_id: int, profile: dict) -> Output:
         return Output(
-            dict(
-                profile,
-                has_password=await self._credentials.has_password(data.user_id),
-                oauth_providers=await self._identities.connected_providers(data.user_id),
-            )
+            **profile,
+            has_password=await self._credentials.has_password(user_id),
+            oauth_providers=await self._identities.connected_providers(user_id),
         )
 
 
-@inject
-async def _profile(
-    user_id: int,
-    changes: dict | None = None,
-    *,
-    operation: Profile,
-) -> dict:
-    result = await operation.execute(Input(user_id, changes))
-    return result.result
+class GetProfile(ProfileReader, BaseUseCase[GetProfileInput, Output]):
+    @transactional
+    async def execute(self, data: GetProfileInput) -> Output:
+        profile = await self._accounts.profile(data.user_id)
+        return await self._output(data.user_id, profile)
 
 
 @errors("PROFILE_UPDATE_FAILED")
-async def update_profile(user_id: int, changes: dict) -> dict:
-    return await _profile(user_id, changes)
+class UpdateProfile(ProfileReader, BaseUseCase[Input, Output]):
+    @transactional
+    async def execute(self, data: Input) -> Output:
+        profile = await self._accounts.update_profile(data.user_id, dict(data.changes))
+        return await self._output(data.user_id, profile)

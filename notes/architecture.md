@@ -11,6 +11,24 @@ Follow [backend rules](../src/backend/BACKEND.md) and the [HTTP contract](../con
 
 A module must never use another module's repository. Call its public interface from the use case.
 
+## HTTP entry points
+
+Place `@errors` on the use case class. The router owns its Pydantic form and response
+schema. It imports the operation and its Input from the same use case file.
+
+```python
+@router.patch("/me", response_model=UserResponse,
+              responses=error_responses(UpdateProfile, auth="user"))
+@inject
+async def update_me(form: UpdateProfileForm, current_user: CurrentUser, *,
+                    operation: UpdateProfile):
+    changes = form.model_dump(exclude_unset=True)
+    return await operation.execute(UpdateProfileInput(current_user.id, changes))
+```
+
+`@inject` hides the operation parameter from FastAPI. A photo upload or deletion
+uses GetProfile for the follow-up read. Neither path performs a profile update.
+
 ## Registration example
 
 ```mermaid
@@ -37,8 +55,10 @@ flowchart LR
 ## Transaction scope
 
 [The decorator](../src/backend/app/injection.py) wraps the asynchronous `execute` method.
-The caller simply awaits `operation.execute(data)`. Direct calls and public actions
-use the same transaction boundary. Undecorated operations do not start a transaction.
+Callers use `await operation.execute(data)`. The decorator calls `before_execute`
+once before opening a session. Access checks can fail here without database work.
+A returned output skips the transaction and `after_commit`, as in a disabled resend.
+Undecorated operations handle their access checks directly.
 
 ```python
 @transactional

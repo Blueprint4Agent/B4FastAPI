@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.inbox.interface import InboxItemInfo, InboxModule
 
 
@@ -16,6 +16,7 @@ class Output(BaseOutput):
     item: InboxItemInfo
 
 
+@errors("INBOX_NOT_FOUND")
 class ReadItem(BaseUseCase[Input, Output]):
     def __init__(self, inbox: InboxModule):
         self._inbox = inbox
@@ -26,15 +27,3 @@ class ReadItem(BaseUseCase[Input, Output]):
 
     async def after_commit(self, data: Input, result: Output) -> None:
         await self._inbox.changed(data.user_id)
-
-
-@errors("INBOX_NOT_FOUND")
-@inject
-async def read(
-    user_id: int,
-    notification_id: int,
-    *,
-    operation: ReadItem,
-) -> InboxItemInfo:
-    result = await operation.execute(Input(user_id, notification_id))
-    return result.item

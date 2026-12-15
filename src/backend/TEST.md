@@ -34,7 +34,7 @@ Current baseline implemented:
 
 1. Keep `Router -> Use case` boundary explicit in tests.
 2. Prefer fast, deterministic tests first (smoke + API contract).
-3. Override authentication with `dependency_overrides` and patch public actions where the router imports them.
+3. Override authentication with `dependency_overrides` and patch the injected use case class’s `execute` method and assert the Input values.
 4. Avoid real external I/O in smoke/API contract tests.
 5. Add integration tests when behavior depends on DB/Redis transaction semantics.
 
@@ -59,7 +59,7 @@ Mandatory coverage per domain (minimum):
 3. Request validation failure (422) when the endpoint accepts constrained input; do not invent inputs for an input-free GET.
 
 Notes for this codebase:
-1. Router tests use fake use case actions, not real repositories.
+1. Router tests use fake use case methods, not real repositories.
 2. This keeps tests independent from DB and Redis runtime state.
 3. API contract tests should use minimal contract payload data, not production-like seed datasets.
 

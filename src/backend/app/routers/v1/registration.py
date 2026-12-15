@@ -3,11 +3,15 @@ from pydantic import BaseModel, Field
 
 from app.http.dependencies.language import PreferredLanguage
 from app.http.openapi import error_responses
+from app.injection import inject
 from app.routers.common.requests import EmailInput, NicknameInput, PasswordInput
 from app.routers.common.responses import UserResponse
-from app.usecases.registration.register_user import signup as signup_action
-from app.usecases.registration.resend_verification_email import resend
-from app.usecases.registration.verify_email import verify
+from app.usecases.registration.register_user import Input as RegisterUserInput, RegisterUser
+from app.usecases.registration.resend_verification_email import (
+    Input as ResendVerificationEmailInput,
+    ResendVerificationEmail,
+)
+from app.usecases.registration.verify_email import Input as VerifyEmailInput, VerifyEmail
 
 
 class SignupForm(BaseModel):
@@ -36,42 +40,39 @@ class ResendVerificationResponse(BaseModel):
 router = APIRouter()
 
 
-@router.post("/signup", response_model=UserResponse, responses=error_responses(signup_action))
-async def signup(
-    language: PreferredLanguage,
-    form: SignupForm,
-):
-    return await signup_action(
-        email=form.email,
-        name=form.name,
-        password=form.password,
-        language=language,
+@router.post("/signup", response_model=UserResponse, responses=error_responses(RegisterUser))
+@inject
+async def signup(language: PreferredLanguage, form: SignupForm, *, operation: RegisterUser):
+    return await operation.execute(
+        RegisterUserInput(
+            email=form.email, name=form.name, password=form.password, language=language
+        )
     )
 
 
 @router.post(
     "/verify-email",
     response_model=VerifyEmailResponse,
-    responses=error_responses(verify),
+    responses=error_responses(VerifyEmail),
 )
+@inject
 async def verify_email(
-    language: PreferredLanguage,
-    form: VerifyEmailForm,
+    language: PreferredLanguage, form: VerifyEmailForm, *, operation: VerifyEmail
 ) -> VerifyEmailResponse:
-    user = await verify(token=form.token, language=language)
+    user = await operation.execute(VerifyEmailInput(token=form.token, language=language))
     return VerifyEmailResponse(message="Email verified successfully.", user=user)
 
 
 @router.post(
     "/resend-verification",
     response_model=ResendVerificationResponse,
-    responses=error_responses(resend),
+    responses=error_responses(ResendVerificationEmail),
 )
+@inject
 async def resend_verification_email(
-    language: PreferredLanguage,
-    form: ResendVerificationForm,
+    language: PreferredLanguage, form: ResendVerificationForm, *, operation: ResendVerificationEmail
 ) -> ResendVerificationResponse:
-    await resend(email=form.email, language=language)
+    await operation.execute(ResendVerificationEmailInput(email=form.email, language=language))
     return ResendVerificationResponse(
         message="If an unverified account exists, a verification email has been sent.",
     )

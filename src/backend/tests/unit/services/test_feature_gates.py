@@ -13,15 +13,27 @@ from app.injection import container
 from app.main import create_app
 from app.modules.billing.domain.provider import PaymentProvider
 from app.modules.billing.exceptions import BillingDisabled
-from app.usecases.account_recovery.request_password_reset import request_reset
-from app.usecases.account_recovery.reset_password import reset
-from app.usecases.billing_subscription.checkout_status import checkout_status
-from app.usecases.billing_subscription.subscription import subscription
-from app.usecases.oauth.complete_login import complete
-from app.usecases.registration.register_user import signup
-from app.usecases.registration.resend_verification_email import resend
-from app.usecases.registration.verify_email import verify
-from app.usecases.session.refresh_token import refresh
+from app.usecases.account_recovery.request_password_reset import (
+    Input as RequestPasswordResetInput,
+    RequestPasswordReset,
+)
+from app.usecases.account_recovery.reset_password import Input as ResetPasswordInput, ResetPassword
+from app.usecases.billing_subscription.checkout_status import (
+    GetCheckoutStatus,
+    Input as GetCheckoutStatusInput,
+)
+from app.usecases.billing_subscription.subscription import (
+    GetSubscription,
+    Input as GetSubscriptionInput,
+)
+from app.usecases.oauth.complete_login import CompleteOAuthLogin, Input as CompleteOAuthLoginInput
+from app.usecases.registration.register_user import Input as RegisterUserInput, RegisterUser
+from app.usecases.registration.resend_verification_email import (
+    Input as ResendVerificationEmailInput,
+    ResendVerificationEmail,
+)
+from app.usecases.registration.verify_email import Input as VerifyEmailInput, VerifyEmail
+from app.usecases.session.refresh_token import Input as RefreshTokenInput, RefreshToken
 
 OAUTH_CALLBACK = dict(
     provider="google",
@@ -59,22 +71,52 @@ def test_login_disabled_blocks_entry_operations(monkeypatch, operation):
 
     monkeypatch.setattr(redis_manager, "get_client", forbidden)
     operations = {
-        "signup": lambda: signup(
-            email="user@example.com", name="Test", password="Password123!", language="en"
+        "signup": lambda: (
+            container()
+            .resolve(RegisterUser)
+            .execute(
+                RegisterUserInput(
+                    email="user@example.com", name="Test", password="Password123!", language="en"
+                )
+            )
         ),
-        "refresh": lambda: refresh(
-            session_id=None,
-            refresh_token=None,
-            user_id=None,
-            cookie_session_id=None,
-            cookie_token=None,
-            csrf=None,
+        "refresh": lambda: (
+            container()
+            .resolve(RefreshToken)
+            .execute(
+                RefreshTokenInput(
+                    session_id=None,
+                    refresh_token=None,
+                    user_id=None,
+                    cookie_session_id=None,
+                    cookie_token=None,
+                    csrf=None,
+                )
+            )
         ),
-        "verify": lambda: verify(token="token", language="en"),
-        "reset": lambda: reset(token="token", password="Password123!"),
-        "forgot": lambda: request_reset(email="user@example.com", language="en"),
-        "resend": lambda: resend(email="user@example.com", language="en"),
-        "oauth": lambda: complete(**OAUTH_CALLBACK),
+        "verify": lambda: (
+            container().resolve(VerifyEmail).execute(VerifyEmailInput(token="token", language="en"))
+        ),
+        "reset": lambda: (
+            container()
+            .resolve(ResetPassword)
+            .execute(ResetPasswordInput(token="token", password="Password123!"))
+        ),
+        "forgot": lambda: (
+            container()
+            .resolve(RequestPasswordReset)
+            .execute(RequestPasswordResetInput(email="user@example.com", language="en"))
+        ),
+        "resend": lambda: (
+            container()
+            .resolve(ResendVerificationEmail)
+            .execute(ResendVerificationEmailInput(email="user@example.com", language="en"))
+        ),
+        "oauth": lambda: (
+            container()
+            .resolve(CompleteOAuthLogin)
+            .execute(CompleteOAuthLoginInput(**OAUTH_CALLBACK))
+        ),
     }
     # When/Then: all entry operations reject before side effects.
     with pytest.raises(DomainError) as error:
@@ -92,7 +134,9 @@ def test_email_disabled_preserves_verification_token(monkeypatch):
     monkeypatch.setattr(transactions, "scope", consume)
     # When/Then: direct verification cannot consume a token or change a user.
     with pytest.raises(DomainError) as error:
-        asyncio.run(verify(token="token", language="en"))
+        asyncio.run(
+            container().resolve(VerifyEmail).execute(VerifyEmailInput(token="token", language="en"))
+        )
     assert error.value.code == "EMAIL_DISABLED"
     consume.assert_not_called()
 
@@ -111,7 +155,11 @@ def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
     )
     # When/Then: a previously issued callback cannot start a provider exchange.
     with pytest.raises(DomainError) as error:
-        asyncio.run(complete(**OAUTH_CALLBACK))
+        asyncio.run(
+            container()
+            .resolve(CompleteOAuthLogin)
+            .execute(CompleteOAuthLoginInput(**OAUTH_CALLBACK))
+        )
     assert error.value.code == "OAUTH_PROVIDER_NOT_ENABLED"
     consume.assert_not_awaited()
     exchange.assert_not_awaited()
@@ -126,7 +174,11 @@ def test_billing_disabled_skips_provider(monkeypatch, operation):
     # When/Then: subscription reads and checkout returns reject without provider I/O.
     with pytest.raises(BillingDisabled) as error:
         asyncio.run(
-            subscription(1) if operation == "subscription" else checkout_status(1, "cs_fixture")
+            container().resolve(GetSubscription).execute(GetSubscriptionInput(1))
+            if operation == "subscription"
+            else container()
+            .resolve(GetCheckoutStatus)
+            .execute(GetCheckoutStatusInput(1, "cs_fixture"))
         )
     assert error.value.code == "BILLING_DISABLED"
     provider.assert_not_called()

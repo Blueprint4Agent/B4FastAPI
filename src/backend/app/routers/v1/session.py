@@ -11,9 +11,10 @@ from app.http.responses.cookies import (
     clear_refresh_cookies,
     set_refresh_cookies,
 )
-from app.usecases.session.bootstrap_csrf import bootstrap_csrf
-from app.usecases.session.logout import logout as logout_action
-from app.usecases.session.refresh_token import refresh
+from app.injection import inject
+from app.usecases.session.bootstrap_csrf import BootstrapCsrf, Input as BootstrapCsrfInput
+from app.usecases.session.logout import Input as LogoutInput, Logout
+from app.usecases.session.refresh_token import Input as RefreshTokenInput, RefreshToken
 
 
 class CsrfTokenResponse(BaseModel):
@@ -46,11 +47,11 @@ router = APIRouter()
         },
     },
 )
+@inject
 async def logout(
-    response: Response,
-    current_user: CurrentUser,
+    response: Response, current_user: CurrentUser, *, operation: Logout
 ) -> dict[str, str]:
-    await logout_action(current_user.id)
+    await operation.execute(LogoutInput(current_user.id))
     clear_refresh_cookies(response)
     return {"message": "Successfully logged out."}
 
@@ -60,17 +61,26 @@ async def logout(
     response_model=CsrfTokenResponse,
     description="Returns the current refresh session's CSRF token. Requires valid refresh "
     "cookies and X-CSRF-Bootstrap: 1. Does not renew the session. Never cache this response.",
-    responses=error_responses(bootstrap_csrf),
+    responses=error_responses(BootstrapCsrf),
 )
+@inject
 async def csrf_token(
     cookies: CurrentRefreshCookies,
     response: Response,
     x_csrf_bootstrap: str | None = Header(default=None),
+    *,
+    operation: BootstrapCsrf,
 ) -> CsrfTokenResponse:
     response.headers["Cache-Control"] = "no-store"
-    proof = await bootstrap_csrf(
-        session_id=cookies.session_id, token=cookies.token, requested=x_csrf_bootstrap == "1"
-    )
+    proof = (
+        await operation.execute(
+            BootstrapCsrfInput(
+                session_id=cookies.session_id,
+                token=cookies.token,
+                requested=x_csrf_bootstrap == "1",
+            )
+        )
+    ).token
     return CsrfTokenResponse(csrf_token=proof)
 
 
@@ -98,10 +108,11 @@ async def csrf_token(
         ]
     },
     responses={
-        **error_responses(refresh),
+        **error_responses(RefreshToken),
         status.HTTP_200_OK: {"headers": REFRESH_COOKIE_HEADERS},
     },
 )
+@inject
 async def refresh_token(
     cookies: CurrentRefreshCookies,
     request: Request,
@@ -110,14 +121,18 @@ async def refresh_token(
     user_id: int | None = Body(default=None, embed=True),
     session_id: str | None = Body(default=None, embed=True),
     x_csrf_token: str | None = Header(default=None),
+    *,
+    operation: RefreshToken,
 ):
-    result = await refresh(
-        session_id=session_id,
-        refresh_token=refresh_token,
-        user_id=user_id,
-        cookie_session_id=cookies.session_id,
-        cookie_token=cookies.token,
-        csrf=x_csrf_token,
+    result = await operation.execute(
+        RefreshTokenInput(
+            session_id=session_id,
+            refresh_token=refresh_token,
+            user_id=user_id,
+            cookie_session_id=cookies.session_id,
+            cookie_token=cookies.token,
+            csrf=x_csrf_token,
+        )
     )
     response.headers["Cache-Control"] = "no-store"
     set_refresh_cookies(

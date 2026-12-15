@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 
 from .workflow import InquiryWrite, Output
 
@@ -15,6 +15,7 @@ class Input(BaseInput):
     body: str
 
 
+@errors("INQUIRY_NOT_FOUND", "INQUIRY_CLOSED", "INQUIRY_THREAD_FULL")
 class ReplyToInquiry(InquiryWrite[Input]):
     @transactional
     async def execute(self, data: Input) -> Output:
@@ -22,19 +23,3 @@ class ReplyToInquiry(InquiryWrite[Input]):
             data.inquiry_id, data.user_id, data.role, data.request_id, data.body
         )
         return await self._result(change)
-
-
-@errors("INQUIRY_NOT_FOUND", "INQUIRY_CLOSED", "INQUIRY_THREAD_FULL")
-@inject
-async def reply(
-    inquiry_id: int,
-    user_id: int,
-    role: str,
-    request_id: str,
-    body: str,
-    *,
-    operation: ReplyToInquiry,
-) -> dict:
-    data = Input(inquiry_id, user_id, role, request_id, body)
-    result = await operation.execute(data)
-    return result.detail

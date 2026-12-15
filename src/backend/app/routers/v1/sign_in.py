@@ -5,9 +5,10 @@ from app.http.dependencies.client import CurrentClient
 from app.http.dependencies.forms import PasswordForm, validate_password_form
 from app.http.openapi import error_responses
 from app.http.responses.cookies import REFRESH_COOKIE_HEADERS, set_refresh_cookies
+from app.injection import inject
 from app.routers.common.requests import EmailInput, PasswordInput
 from app.routers.common.responses import UserResponse
-from app.usecases.sign_in.login import login as login_action
+from app.usecases.sign_in.login import Input as LoginInput, Login
 
 
 class LoginForm(BaseModel):
@@ -26,18 +27,18 @@ class LoginResponse(BaseModel):
 router = APIRouter()
 
 
-@router.post("/token", response_model=LoginResponse, responses=error_responses(login_action))
-async def oauth_token_login(
-    client: CurrentClient,
-    form_data: PasswordForm,
-):
+@router.post("/token", response_model=LoginResponse, responses=error_responses(Login))
+@inject
+async def oauth_token_login(client: CurrentClient, form_data: PasswordForm, *, operation: Login):
     form = validate_password_form(LoginForm, form_data)
-    return await login_action(
-        email=form.email,
-        password=form.password,
-        remember_me=form.remember_me,
-        ip=client.ip,
-        user_agent=client.user_agent,
+    return await operation.execute(
+        LoginInput(
+            email=form.email,
+            password=form.password,
+            remember_me=form.remember_me,
+            ip=client.ip,
+            user_agent=client.user_agent,
+        )
     )
 
 
@@ -45,22 +46,27 @@ async def oauth_token_login(
     "/login",
     response_model=LoginResponse,
     responses={
-        **error_responses(login_action),
+        **error_responses(Login),
         status.HTTP_200_OK: {"headers": REFRESH_COOKIE_HEADERS},
     },
 )
+@inject
 async def login(
     request: Request,
     response: Response,
     form: LoginForm,
     client: CurrentClient,
+    *,
+    operation: Login,
 ):
-    result = await login_action(
-        email=form.email,
-        password=form.password,
-        remember_me=form.remember_me,
-        ip=client.ip,
-        user_agent=client.user_agent,
+    result = await operation.execute(
+        LoginInput(
+            email=form.email,
+            password=form.password,
+            remember_me=form.remember_me,
+            ip=client.ip,
+            user_agent=client.user_agent,
+        )
     )
 
     set_refresh_cookies(

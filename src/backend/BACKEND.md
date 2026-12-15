@@ -77,7 +77,11 @@ Domain values enforce input rules for direct module calls and HTTP requests. Use
 
 - `app/routers/`
 1. HTTP transport layer only (request parsing, response mapping, status/response declarations)
-2. Calls public use cases and lets domain exceptions propagate to the global app handler
+2. Decorate the handler with `@inject` below the route decorator. Declare a keyword-only
+   use case, create its Input from the request and call `await operation.execute(data)`.
+   Keep request and response schemas local. Declare `@errors` on the operation class
+   and pass that class to `error_responses`. Do not add a forwarding action.
+   HTTP dependencies and redirect destinations can use dedicated helpers.
 3. Must not contain domain business orchestration logic
 
 - `app/usecases/` and `app/modules/`
@@ -102,17 +106,17 @@ Domain values enforce input rules for direct module calls and HTTP requests. Use
 2. Startup and session creation share portal configuration validation. The server controls the customer, return URL and retry key. Subscription changes and cancellations stay in the subscription workflow.
 
 - `app/usecases/billing_subscription/` and `app/modules/billing/`
-1. The subscription router uses four actions for reading the current plan, starting checkout, checking its status and changing plans. Checkout retries share a durable reservation per customer and mode.
+1. The subscription router uses four use cases for reading the current plan, starting checkout, checking its status and changing plans. Checkout retries share a durable reservation per customer and mode.
 2. Read the stored snapshot first. On a miss, lock the customer and check again. Webhook and scheduled reconciliation callers use `sync_subscription` to refresh from the provider under the same lock.
 3. The subscription entity checks the requested version and effective date. After a change conflict, release the lock before refreshing the snapshot. Failed refreshes preserve the previous state.
 4. Celery calls the `reconcile_subscriptions` use case. Billing selects the batch policy and isolates each refresh. Its repository queries only customers in the configured mode.
 
 - `app/usecases/billing_account/` and `app/modules/billing/`
-1. Hosted setup, native card registration, payment methods and customer profiles use eight actions. The authenticated user determines the customer. The module checks ownership, mode, registration status and the subscription default before removal.
+1. Hosted setup, native card registration, payment methods and customer profiles use eight use cases. The authenticated user determines the customer. The module checks ownership, mode, registration status and the subscription default before removal.
 2. The SQL adapter commits the retry identity before provider calls, then binds the customer once. Changes use the same customer row lock as subscription management. Both billing tables are mapped in module infrastructure.
 
 - `app/usecases/billing_catalog/` and `app/modules/billing/`
-1. The catalog router calls public config and plan actions. Both require authentication and disable caching. Disabled or invalid configuration produces an empty catalog without opening a payment session.
+1. The catalog router invokes GetConfig and ListPlans. Both require authentication and disable caching. Disabled or invalid configuration produces an empty catalog without opening a payment session.
 2. Billing validates prices against the configured currency, mode and recurring terms. Startup, checkout and plan changes share this policy.
 3. Inject `PaymentProvider` and use `PaymentSession` operations. Only Billing infrastructure imports the Stripe SDK, owns client cleanup and translates SDK errors.
 
@@ -121,7 +125,7 @@ Domain values enforce input rules for direct module calls and HTTP requests. Use
 2. Inquiry changes and Inbox items share one transaction. Only committed changes trigger realtime updates.
 
 - `app/usecases/inbox/` and `app/modules/inbox/`
-1. Inbox routes declare their own request and response types and call public inbox actions.
+1. Inbox routes declare their own request and response types and call inbox use cases.
 2. The module maps the existing table in `infrastructure/schema.py`. Queries and updates enforce ownership and visibility. Soft deletion retains the delivery key.
 3. Account and inquiry producers record items in their current transaction. Billing delivery deduplicates before publishing. Read, delete and delivery events follow a successful commit.
 
@@ -248,7 +252,9 @@ specialization of the repository boundary. Other paths still follow the existing
   remaining attempts. Successful login clears the counter.
 - Import `transactional` from `app.injection` and decorate the asynchronous use case
   `execute(self, data)` method. Call `await operation.execute(data)` once. The decorator
-  resolves the shared transaction interface. Keep transaction providers out of actions.
+  checks `before_execute` before opening a session. Use it for access checks that
+  must precede DB work. Returning an output skips both the transaction and its hook.
+  Keep transaction providers out of routers and use cases.
   SQL repositories use the injected current session inside the scope. The infrastructure
   resets that session before the decorator calls `after_commit(data, result)`.
   See [transaction scope](../../notes/architecture.md#transaction-scope).
@@ -396,12 +402,12 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 - Do not use `typing.List`, `typing.Dict`, `typing.Optional`, `typing.Union`.
 - Use `Any`, `Literal`, `Annotated`, `TypeAlias` only when truly needed.
-- Public functions (router handlers, public module methods, use case actions) must declare return types.
+- Public functions (router handlers, public module methods, use case methods) must declare return types.
 - Private module methods should also declare types whenever practical.
 
 ## Dependency direction
 
-Routers call public actions in their use case boundary. Use cases coordinate public module
+Routers call use case classes in their own boundary. Use cases coordinate public module
 interfaces. A module owns its repository and never imports another module's repository.
 See [request boundaries](../../notes/architecture.md) for list contracts and pagination.
 

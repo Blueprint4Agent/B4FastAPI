@@ -14,7 +14,10 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_account_routes_only_see_the_matching_public_workflow(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.sign_in"
-        self.assertTrue(allowed(route, "app.usecases.sign_in.login.login"))
+        self.assertTrue(allowed(route, "app.usecases.sign_in.login.Login"))
+        self.assertTrue(allowed(route, "app.usecases.sign_in.login.Input"))
+        self.assertTrue(allowed(route, "app.injection.inject"))
+        self.assertFalse(allowed(route, "app.usecases.registration.register_user.RegisterUser"))
         self.assertFalse(allowed(route, "app.usecases.sign_in"))
         self.assertTrue(allowed(route, "pydantic.BaseModel"))
         self.assertFalse(allowed("app.usecases.sign_in.login", "pydantic.BaseModel"))
@@ -22,7 +25,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         for target in (
             "app.services.auth.AuthService", "app.modules.user.interface.UserModule",
             "app.modules.user.users", "app.usecases.registration",
-            "app.usecases.sign_in.login.Login", "app.infrastructure.database",
+            "app.usecases.sign_in.login.login", "app.infrastructure.database",
             "app.infrastructure.object_storage.base.ObjectStorage", "app.models.user.UserResponse", "redis.Redis", "app.deps.get_object_storage",
         ):
             self.assertFalse(allowed(route, target), target)
@@ -100,7 +103,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_webhook_boundaries(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing_webhook"
-        self.assertTrue(allowed(route, "app.usecases.billing_webhook.receive.receive"))
+        self.assertTrue(allowed(route, "app.usecases.billing_webhook.receive.ReceiveWebhook"))
         for target in ("app.services.billing_notifications.BillingNotificationService",
                        "app.models.billing.BillingCustomers", "app.modules.billing.payments",
                        "app.usecases.billing_subscription.sync_subscription"):
@@ -115,7 +118,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
             ("billing_portal", "BillingPortalForm", "create_portal_session"),
         ):
             route = f"app.routers.v1.{workflow}"
-            self.assertTrue(allowed(route, f"app.usecases.{workflow}.{action}.{action}"))
+            self.assertTrue(allowed(route, f"app.usecases.{workflow}.{action}.Input"))
             self.assertFalse(allowed(route, f"app.usecases.contracts.{workflow}.{contract}"))
             for target in (
                 "app.services.billing.BillingService", "app.models.billing.BillingCustomers",
@@ -143,7 +146,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         allowed = checker.modular_import_allowed
         stream = "app.usecases.events.stream_events"
         ready = "app.usecases.health.get_readiness"
-        self.assertTrue(allowed("app.routers.v1.events", stream + ".stream_events"))
+        self.assertTrue(allowed("app.routers.v1.events", stream + ".StreamEvents"))
         self.assertFalse(allowed("app.routers.v1.events", ready + ".get_readiness"))
         self.assertTrue(allowed(stream, "app.infrastructure.realtime.interface.EventStream"))
         self.assertTrue(allowed(ready, "app.infrastructure.observability.interface.DependencyProbe"))
@@ -163,7 +166,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_admin_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.admin"
-        self.assertTrue(allowed(route, "app.usecases.admin.status.status"))
+        self.assertTrue(allowed(route, "app.usecases.admin.status.GetStatus"))
         for target in ("app.services.admin.AdminService", "app.models.admin.AdminStatusResponse",
                        "app.deps.StorageDependency", "app.modules.admin.admin_module",
                        "app.modules.admin.interface.AdminModule", "app.usecases.health"):
@@ -186,7 +189,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_billing_subscription_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing_subscription"
-        self.assertTrue(allowed(route, "app.usecases.billing_subscription.subscription.subscription"))
+        self.assertTrue(allowed(route, "app.usecases.billing_subscription.subscription.GetSubscription"))
         self.assertFalse(allowed(route, "app.usecases.contracts.billing_subscription.BillingChangeForm"))
         for target in (
             "app.models.billing.BillingCustomers", "app.services.billing.BillingService",
@@ -203,7 +206,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_billing_account_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing_account"
-        self.assertTrue(allowed(route, "app.usecases.billing_account.profile.profile"))
+        self.assertTrue(allowed(route, "app.usecases.billing_account.profile.GetProfile"))
         self.assertFalse(allowed(route, "app.usecases.contracts.billing_account.BillingProfileForm"))
         for target in (
             "app.services.billing.BillingService", "app.models.billing.BillingCustomers",
@@ -222,7 +225,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_billing_catalog_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing_catalog"
-        self.assertTrue(allowed(route, "app.usecases.billing_catalog.plans.plans"))
+        self.assertTrue(allowed(route, "app.usecases.billing_catalog.plans.ListPlans"))
         self.assertFalse(allowed(route, "app.usecases.contracts.billing_catalog.BillingPlansResponse"))
         for target in (
             "app.models.billing.BillingPlansResponse", "app.services.billing.BillingService",
@@ -239,7 +242,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_inquiry_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.inquiry"
-        self.assertTrue(allowed(route, "app.usecases.inquiry.list_inquiries.list_own"))
+        self.assertTrue(allowed(route, "app.usecases.inquiry.list_inquiries.ListInquiries"))
         self.assertFalse(allowed(route, "app.usecases.contracts.inquiry.InquiryPage"))
         for target in (
             "app.services.inquiry.InquiryService", "app.models.inquiry.InquiryPage",
@@ -254,7 +257,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_inbox_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.inbox"
-        self.assertTrue(allowed(route, "app.usecases.inbox.get_summary.summary"))
+        self.assertTrue(allowed(route, "app.usecases.inbox.get_summary.GetSummary"))
         self.assertFalse(allowed(route, "app.usecases.contracts.inbox.InboxItem"))
         for target in (
             "app.services.inbox.InboxService", "app.models.inbox.InboxPage",
@@ -295,7 +298,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
             self.assertFalse(allowed(adapter, target), target)
 
     def test_session_workflow_imports(self):
-        for name, action in (("oauth", "start_login.start"), ("sign_in", "login.login"), ("session", "logout.logout")):
+        for name, action in (("oauth", "start_login.StartOAuthLogin"), ("sign_in", "login.Login"), ("session", "logout.Logout")):
             package = f"app.usecases.{name}"
             self.assertFalse(checker.modular_import_allowed(package, "app.modules.session.session"))
             for other in ("oauth", "sign_in", "session"):

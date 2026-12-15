@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.inbox.interface import InboxModule, InboxSummaryInfo
 
 
@@ -27,14 +27,3 @@ class ReadAll(BaseUseCase[Input, Output]):
 
     async def after_commit(self, data: Input, result: Output) -> None:
         await self._inbox.changed(data.user_id)
-
-
-@inject
-async def read_all(
-    user_id: int,
-    through_id: int,
-    *,
-    operation: ReadAll,
-) -> InboxSummaryInfo:
-    result = await operation.execute(Input(user_id, through_id))
-    return result.summary

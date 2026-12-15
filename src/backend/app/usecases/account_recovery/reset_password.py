@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.session.interface import SessionModule
@@ -20,6 +20,7 @@ class Output(BaseOutput):
     user_id: int
 
 
+@errors("LOGIN_DISABLED", "EMAIL_DISABLED", "INVALID_TOKEN", "USER_NOT_FOUND")
 class ResetPassword(BaseUseCase[Input, Output]):
     def __init__(
         self,
@@ -27,11 +28,16 @@ class ResetPassword(BaseUseCase[Input, Output]):
         credential: CredentialModule,
         verification: VerificationModule,
         session: SessionModule,
+        access: AccessSettings,
     ):
         self._user = user
         self._credential = credential
         self._verification = verification
         self._session = session
+        self._access = access
+
+    def before_execute(self, data: Input) -> None:
+        self._access.require_email()
 
     @transactional
     async def execute(self, data: Input) -> Output:
@@ -43,17 +49,3 @@ class ResetPassword(BaseUseCase[Input, Output]):
 
     async def after_commit(self, data: Input, result: Output) -> None:
         await self._session.revoke_all(result.user_id)
-
-
-@errors("LOGIN_DISABLED", "EMAIL_DISABLED", "INVALID_TOKEN", "USER_NOT_FOUND")
-@inject
-async def reset(
-    *,
-    token: str,
-    password: str,
-    operation: ResetPassword,
-    access: AccessSettings,
-) -> None:
-    data = Input(token, password)
-    access.require_email()
-    await operation.execute(data)

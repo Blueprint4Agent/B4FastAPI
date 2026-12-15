@@ -7,12 +7,13 @@ from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
+from app.injection import inject
 from app.routers.common.responses import PageResponse
-from app.usecases.inbox.get_summary import summary as summary_action
-from app.usecases.inbox.list_items import list_items
-from app.usecases.inbox.read_all import read_all as read_all_action
-from app.usecases.inbox.read_item import read as read_action
-from app.usecases.inbox.update_selected import update_selected
+from app.usecases.inbox.get_summary import GetSummary, Input as GetSummaryInput
+from app.usecases.inbox.list_items import Input as ListItemsInput, ListItems
+from app.usecases.inbox.read_all import Input as ReadAllInput, ReadAll
+from app.usecases.inbox.read_item import Input as ReadItemInput, ReadItem
+from app.usecases.inbox.update_selected import Input as UpdateSelectedInput, UpdateSelected
 
 
 class InboxItem(BaseModel):
@@ -48,70 +49,73 @@ router = APIRouter()
 
 @router.get("", response_model=InboxPage, responses=error_responses(auth="user"))
 @observe_service("inbox.list")
+@inject
 async def list_notifications(
     user: CurrentUser,
     response: Response,
     page: PageQuery = 1,
     page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
     unread_only: bool = False,
+    *,
+    operation: ListItems,
 ):
     response.headers["Cache-Control"] = "no-store"
-    return await list_items(user.id, page, page_size, unread_only)
+    return await operation.execute(ListItemsInput(user.id, page, page_size, unread_only))
 
 
 @router.get("/summary", response_model=InboxSummary, responses=error_responses(auth="user"))
 @observe_service("inbox.summary")
-async def summary(
-    response: Response,
-    user: CurrentUser,
-):
+@inject
+async def summary(response: Response, user: CurrentUser, *, operation: GetSummary):
     response.headers["Cache-Control"] = "no-store"
-    return await summary_action(user.id)
+    return (await operation.execute(GetSummaryInput(user.id))).summary
 
 
 @router.post("/read-all", response_model=InboxSummary, responses=error_responses(auth="user"))
 @observe_service("inbox.read_all")
+@inject
 async def read_all(
-    form: InboxReadAllForm,
-    response: Response,
-    user: CurrentUser,
+    form: InboxReadAllForm, response: Response, user: CurrentUser, *, operation: ReadAll
 ):
     response.headers["Cache-Control"] = "no-store"
-    return await read_all_action(user.id, form.through_id)
+    return (await operation.execute(ReadAllInput(user.id, form.through_id))).summary
 
 
 @router.post(
     "/{notification_id}/read",
     response_model=InboxItem,
-    responses=error_responses(read_action, auth="user"),
+    responses=error_responses(ReadItem, auth="user"),
 )
 @observe_service("inbox.read")
-async def read(
-    notification_id: int,
-    response: Response,
-    user: CurrentUser,
-):
+@inject
+async def read(notification_id: int, response: Response, user: CurrentUser, *, operation: ReadItem):
     response.headers["Cache-Control"] = "no-store"
-    return await read_action(user.id, notification_id)
+    return (await operation.execute(ReadItemInput(user.id, notification_id))).item
 
 
 @router.post("/read-selected", response_model=InboxSummary, responses=error_responses(auth="user"))
 @observe_service("inbox.update_selected")
+@inject
 async def read_selected(
-    form: InboxSelectionForm,
-    response: Response,
-    user: CurrentUser,
+    form: InboxSelectionForm, response: Response, user: CurrentUser, *, operation: UpdateSelected
 ):
     response.headers["Cache-Control"] = "no-store"
-    return await update_selected(user.id, form.notification_ids, remove=False)
+    return (
+        await operation.execute(
+            UpdateSelectedInput(user.id, tuple(form.notification_ids), remove=False)
+        )
+    ).summary
 
 
 @router.delete("/selected", response_model=InboxSummary, responses=error_responses(auth="user"))
 @observe_service("inbox.update_selected")
+@inject
 async def delete_selected(
-    form: InboxSelectionForm,
-    response: Response,
-    user: CurrentUser,
+    form: InboxSelectionForm, response: Response, user: CurrentUser, *, operation: UpdateSelected
 ):
     response.headers["Cache-Control"] = "no-store"
-    return await update_selected(user.id, form.notification_ids, remove=True)
+    return (
+        await operation.execute(
+            UpdateSelectedInput(user.id, tuple(form.notification_ids), remove=True)
+        )
+    ).summary

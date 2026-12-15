@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.inbox.interface import InboxItemInfo, InboxModule, InboxSummaryInfo
 
 
@@ -33,15 +33,3 @@ class ListItems(BaseUseCase[Input, Output]):
         )
         summary = await self._inbox.summary(data.user_id)
         return Output(items, total, data.page, data.page_size, summary)
-
-
-@inject
-async def list_items(
-    user_id: int,
-    page: int,
-    page_size: int,
-    unread_only: bool,
-    *,
-    operation: ListItems,
-) -> Output:
-    return await operation.execute(Input(user_id, page, page_size, unread_only))

@@ -7,18 +7,25 @@ from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.cache import no_store
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
+from app.injection import inject
 from app.routers.common.requests import BillingSetupForm
 from app.routers.common.responses import BillingSetupResponse
 from app.usecases.billing_subscription.change_subscription import (
-    change_subscription as change_subscription_action,
+    ChangeSubscription,
+    Input as ChangeSubscriptionInput,
 )
 from app.usecases.billing_subscription.checkout_status import (
-    checkout_status as checkout_status_action,
+    GetCheckoutStatus,
+    Input as GetCheckoutStatusInput,
 )
 from app.usecases.billing_subscription.create_checkout import (
-    create_checkout as create_checkout_action,
+    CreateCheckout,
+    Input as CreateCheckoutInput,
 )
-from app.usecases.billing_subscription.subscription import subscription as subscription_action
+from app.usecases.billing_subscription.subscription import (
+    GetSubscription,
+    Input as GetSubscriptionInput,
+)
 
 
 class BillingCheckoutForm(BillingSetupForm):
@@ -58,52 +65,60 @@ router = APIRouter(dependencies=[Depends(no_store)])
 @router.get(
     "/subscription",
     response_model=BillingSubscriptionResponse,
-    responses=error_responses(subscription_action, auth="user", client_group="Billing"),
+    responses=error_responses(GetSubscription, auth="user", client_group="Billing"),
 )
 @observe_service("billing.subscription")
-async def subscription(
-    current_user: CurrentUser,
-):
-    return await subscription_action(current_user.id)
+@inject
+async def subscription(current_user: CurrentUser, *, operation: GetSubscription):
+    return (await operation.execute(GetSubscriptionInput(current_user.id))).result
 
 
 @router.post(
     "/checkout-sessions",
     response_model=BillingSetupResponse,
     status_code=status.HTTP_201_CREATED,
-    responses=error_responses(create_checkout_action, auth="user", client_group="Billing"),
+    responses=error_responses(CreateCheckout, auth="user", client_group="Billing"),
 )
 @observe_service("billing.create_checkout")
+@inject
 async def create_checkout(
-    form: BillingCheckoutForm,
-    current_user: CurrentUser,
+    form: BillingCheckoutForm, current_user: CurrentUser, *, operation: CreateCheckout
 ):
-    return await create_checkout_action(current_user.id, form.plan, form.currency)
+    return (
+        await operation.execute(CreateCheckoutInput(current_user.id, form.plan, form.currency))
+    ).result
 
 
 @router.get(
     "/checkout-sessions/{session_id}",
     response_model=BillingCheckoutStatusResponse,
-    responses=error_responses(checkout_status_action, auth="user", client_group="Billing"),
+    responses=error_responses(GetCheckoutStatus, auth="user", client_group="Billing"),
 )
 @observe_service("billing.checkout_status")
+@inject
 async def checkout_status(
     session_id: Annotated[str, Path(pattern=r"^cs_[A-Za-z0-9_]+$", max_length=255)],
     current_user: CurrentUser,
+    *,
+    operation: GetCheckoutStatus,
 ):
-    return await checkout_status_action(current_user.id, session_id)
+    return (await operation.execute(GetCheckoutStatusInput(current_user.id, session_id))).result
 
 
 @router.post(
     "/subscription/change",
     response_model=BillingSubscriptionResponse,
-    responses=error_responses(change_subscription_action, auth="user", client_group="Billing"),
+    responses=error_responses(ChangeSubscription, auth="user", client_group="Billing"),
 )
 @observe_service("billing.change_subscription")
+@inject
 async def change_subscription(
-    form: BillingChangeForm,
-    current_user: CurrentUser,
+    form: BillingChangeForm, current_user: CurrentUser, *, operation: ChangeSubscription
 ):
-    return await change_subscription_action(
-        current_user.id, form.plan, form.expected_version, str(form.request_id)
-    )
+    return (
+        await operation.execute(
+            ChangeSubscriptionInput(
+                current_user.id, form.plan, form.expected_version, str(form.request_id)
+            )
+        )
+    ).result

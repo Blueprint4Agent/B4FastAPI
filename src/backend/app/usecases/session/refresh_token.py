@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.session.interface import SessionModule
 from app.modules.user.interface import UserModule
@@ -25,10 +25,15 @@ class Output(BaseOutput):
     session_id: str = field(repr=False)
 
 
+@errors("LOGIN_DISABLED", "CSRF_INVALID", "INVALID_TOKEN", "USER_NOT_FOUND")
 class RefreshToken(BaseUseCase[Input, Output]):
-    def __init__(self, user: UserModule, session: SessionModule):
+    def __init__(self, user: UserModule, session: SessionModule, access: AccessSettings):
         self._user = user
         self._session = session
+        self._access = access
+
+    def before_execute(self, data: Input) -> None:
+        self._access.require_login()
 
     @transactional
     async def execute(self, data: Input) -> Output:
@@ -43,21 +48,3 @@ class RefreshToken(BaseUseCase[Input, Output]):
         user = await self._user.active_account(renewal.user_id)
         access = await self._session.refresh(renewal, user.email)
         return Output(access, renewal.refresh_token, renewal.remember_me, renewal.session_id)
-
-
-@errors("LOGIN_DISABLED", "CSRF_INVALID", "INVALID_TOKEN", "USER_NOT_FOUND")
-@inject
-async def refresh(
-    *,
-    session_id: str | None,
-    refresh_token: str | None,
-    user_id: int | None,
-    cookie_session_id: str | None,
-    cookie_token: str | None,
-    csrf: str | None,
-    operation: RefreshToken,
-    access: AccessSettings,
-) -> Output:
-    data = Input(session_id, refresh_token, user_id, cookie_session_id, cookie_token, csrf)
-    access.require_login()
-    return await operation.execute(data)

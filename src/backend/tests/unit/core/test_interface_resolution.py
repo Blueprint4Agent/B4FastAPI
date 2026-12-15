@@ -13,7 +13,8 @@ from app.injection import Container, container
 from app.modules.credential.interface import CredentialModule
 from app.modules.profile_photo.domain.storage import PhotoStorage
 from app.modules.user.interface import UserChangeModule, UserModule
-from app.usecases.sign_in.login import Login, login
+from app.routers.v1.sign_in import login
+from app.usecases.sign_in.login import Input as LoginInput, Login
 
 
 class First(Protocol):
@@ -77,7 +78,10 @@ assert "app.config.runtime" not in sys.modules
 
 
 def test_login_uses_only_declared_interfaces():
-    assert list(inspect.signature(login).parameters) == [
+    assert "operation" not in inspect.signature(login).parameters
+    assert get_type_hints(inspect.unwrap(login))["operation"] is Login
+    assert "INVALID_CREDENTIALS" in Login.error_codes
+    assert list(inspect.signature(LoginInput).parameters) == [
         "email",
         "password",
         "remember_me",

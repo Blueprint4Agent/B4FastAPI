@@ -6,9 +6,13 @@ from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.cache import no_store
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
+from app.injection import inject
 from app.routers.common.requests import BillingSetupForm
 from app.routers.common.responses import BillingSetupResponse
-from app.usecases.billing_portal.create_portal_session import create_portal_session
+from app.usecases.billing_portal.create_portal_session import (
+    CreatePortalSession,
+    Input as CreatePortalSessionInput,
+)
 
 
 class BillingPortalForm(BillingSetupForm):
@@ -22,11 +26,15 @@ router = APIRouter(dependencies=[Depends(no_store)])
     "/portal-sessions",
     response_model=BillingSetupResponse,
     status_code=status.HTTP_201_CREATED,
-    responses=error_responses(create_portal_session, auth="user", client_group="Billing"),
+    responses=error_responses(CreatePortalSession, auth="user", client_group="Billing"),
 )
 @observe_service("billing.portal")
+@inject
 async def billing_portal(
-    form: BillingPortalForm,
-    current_user: CurrentUser,
+    form: BillingPortalForm, current_user: CurrentUser, *, operation: CreatePortalSession
 ):
-    return await create_portal_session(current_user.id, str(form.request_id), form.flow)
+    return (
+        await operation.execute(
+            CreatePortalSessionInput(current_user.id, str(form.request_id), form.flow)
+        )
+    ).result

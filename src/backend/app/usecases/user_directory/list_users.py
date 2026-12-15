@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.identity.interface import IdentityModule
 from app.modules.user.exceptions import DirectoryFailed
 from app.modules.user.interface import AccountModule
@@ -22,11 +22,13 @@ class Output(BaseOutput):
     result: dict
 
 
+@errors("ADMIN_USERS_FAILED")
 class ListUsers(BaseUseCase[Input, Output]):
     def __init__(self, accounts: AccountModule, identities: IdentityModule):
         self._accounts = accounts
         self._identities = identities
 
+    @operation_failure(DirectoryFailed)
     @transactional
     async def execute(self, data: Input) -> Output:
         page = await self._accounts.directory(
@@ -36,20 +38,3 @@ class ListUsers(BaseUseCase[Input, Output]):
         for item in page["items"]:
             item.update(details[item["id"]])
         return Output(page)
-
-
-@errors("ADMIN_USERS_FAILED")
-@operation_failure(DirectoryFailed)
-@inject
-async def list_users(
-    *,
-    page: int,
-    page_size: int,
-    search: str,
-    role: str | None,
-    is_active: bool | None,
-    operation: ListUsers,
-) -> dict:
-    data = Input(page, page_size, search, role, is_active)
-    output = await operation.execute(data)
-    return output.result

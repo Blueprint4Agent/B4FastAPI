@@ -186,6 +186,8 @@ def modular_import_allowed(module: str, target: str) -> bool:
         )
     if module.startswith("app.routers.v1.") and parts[3] in ACCOUNT_ROUTES:
         workflow = parts[3]
+        if target == "app.injection.inject":
+            return True
         if target == "app.http.dependencies.forms.validate_password_form":
             return workflow == "sign_in"
         if within(target, "pydantic") or target in {"app.common.events.RealtimeEvent", "app.http.responses.sse.sse_frames"}:
@@ -195,7 +197,10 @@ def modular_import_allowed(module: str, target: str) -> bool:
         if within(target, "app.usecases"):
             return (
                 len(dependency) == 5 and dependency[2] == workflow
-                and dependency[-1].islower() and not dependency[-1].startswith("_")
+                and (dependency[-1][:1].isupper() or target in {
+                    "app.usecases.admin.demo_access.require_demo_enabled",
+                    "app.usecases.oauth.complete_login.failure_destination",
+                })
             )
         if within(target, AUTH_DEPS):
             return target == f"{AUTH_DEPS}.CurrentUser" or workflow in {
@@ -328,6 +333,19 @@ def main() -> int:
         and not node.name.startswith("_")
     }
 
+    # A matching workflow may expose use cases and their input types, never
+    # arbitrary classes imported by its implementation or internal outputs.
+    route_contracts = {
+        f"{module}.{node.name}"
+        for module, tree, _ in files.values() if within(module, "app.usecases")
+        for node in tree.body if isinstance(node, ast.ClassDef) and not node.name.startswith("_")
+        if any(
+            isinstance(parent, ast.Name) and parent.id in {"BaseInput", "BaseUseCase", "InquiryWrite"}
+            for base in node.bases
+            for parent in [base.value if isinstance(base, ast.Subscript) else base]
+        )
+    }
+
     # Only public response contracts may expose Pydantic schemas to routers.
     schemas = set(SCHEMA_BASES)
     classes = {}
@@ -444,9 +462,9 @@ def main() -> int:
             ):
                 reason = "lower layers must not depend on routers or app.main"
             if (router or within(module, "app.http")) and within(target, "app.usecases") and (
-                target not in actions and not (module == AUTH_DEPS and target == "app.usecases.request_access.principal.Principal")
+                target not in actions and not (router and target in route_contracts) and not (module == AUTH_DEPS and target == "app.usecases.request_access.principal.Principal")
             ):
-                reason = "import public actions directly from their use case files"
+                reason = "import only public use cases, input types and approved HTTP entry points"
             if router and within(target, "app.infrastructure"):
                 reason = "routers must not import infrastructure directly"
             if router and any(within(target, prefix) for prefix in DB_MODULES):

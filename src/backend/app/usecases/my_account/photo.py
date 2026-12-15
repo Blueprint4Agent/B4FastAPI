@@ -1,10 +1,32 @@
 from collections.abc import AsyncIterable
+from dataclasses import dataclass, field
 
-from app.common.usecase import errors
-from app.injection import inject
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
 from app.modules.profile_photo.interface import ProfilePhotoModule
 
-from .profile import _profile
+from .profile import GetProfile, GetProfileInput, Output
+
+
+@dataclass(frozen=True, slots=True)
+class UploadPhotoInput(BaseInput):
+    user_id: int
+    chunks: AsyncIterable[bytes] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class DeletePhotoInput(BaseInput):
+    user_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class ReadPhotoInput(BaseInput):
+    user_id: int
+    version: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PhotoData(BaseOutput):
+    content: bytes = field(repr=False)
 
 
 @errors(
@@ -14,22 +36,31 @@ from .profile import _profile
     "PROFILE_PHOTO_TOO_LARGE",
     "PROFILE_PHOTO_UNAVAILABLE",
 )
-@inject
-async def upload_photo(
-    user_id: int, chunks: AsyncIterable[bytes], *, photos: ProfilePhotoModule
-) -> dict:
-    await photos.upload(user_id, chunks)
-    return await _profile(user_id)
+class UploadPhoto(BaseUseCase[UploadPhotoInput, Output]):
+    def __init__(self, photos: ProfilePhotoModule, profile: GetProfile):
+        self._photos = photos
+        self._profile = profile
+
+    async def execute(self, data: UploadPhotoInput) -> Output:
+        await self._photos.upload(data.user_id, data.chunks)
+        return await self._profile.execute(GetProfileInput(data.user_id))
 
 
 @errors("PROFILE_PHOTO_CONFLICT", "PROFILE_UPDATE_FAILED")
-@inject
-async def delete_photo(user_id: int, *, photos: ProfilePhotoModule) -> dict:
-    await photos.delete(user_id)
-    return await _profile(user_id)
+class DeletePhoto(BaseUseCase[DeletePhotoInput, Output]):
+    def __init__(self, photos: ProfilePhotoModule, profile: GetProfile):
+        self._photos = photos
+        self._profile = profile
+
+    async def execute(self, data: DeletePhotoInput) -> Output:
+        await self._photos.delete(data.user_id)
+        return await self._profile.execute(GetProfileInput(data.user_id))
 
 
 @errors("PROFILE_PHOTO_NOT_FOUND", "PROFILE_PHOTO_UNAVAILABLE")
-@inject
-async def read_photo(user_id: int, version: str | None, *, photos: ProfilePhotoModule) -> bytes:
-    return await photos.read(user_id, version)
+class ReadPhoto(BaseUseCase[ReadPhotoInput, PhotoData]):
+    def __init__(self, photos: ProfilePhotoModule):
+        self._photos = photos
+
+    async def execute(self, data: ReadPhotoInput) -> PhotoData:
+        return PhotoData(await self._photos.read(data.user_id, data.version))

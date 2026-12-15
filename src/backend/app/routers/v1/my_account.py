@@ -7,21 +7,37 @@ from app.http.dependencies.authentication import CurrentUser, SessionUser
 from app.http.dependencies.language import AcceptLanguage, AppLanguage, PreferredLanguage
 from app.http.openapi import error_responses
 from app.http.responses.cookies import clear_refresh_cookies
+from app.injection import inject
 from app.routers.common.requests import EmailInput, NicknameInput, PasswordInput
 from app.routers.common.responses import ResetPasswordResponse, UserResponse
 from app.routers.common.types import KeyboardShortcuts
-from app.usecases.my_account.change_password import change_password as change_password_action
-from app.usecases.my_account.delete_account import delete_account
-from app.usecases.my_account.photo import delete_photo, read_photo, upload_photo
-from app.usecases.my_account.profile import update_profile
+from app.usecases.my_account.change_password import ChangePassword, Input as ChangePasswordInput
+from app.usecases.my_account.delete_account import DeleteAccount, Input as DeleteAccountInput
+from app.usecases.my_account.photo import (
+    DeletePhoto,
+    DeletePhotoInput,
+    ReadPhoto,
+    ReadPhotoInput,
+    UploadPhoto,
+    UploadPhotoInput,
+)
+from app.usecases.my_account.profile import Input as UpdateProfileInput, UpdateProfile
 from app.usecases.my_account.request_account_deletion_code import (
-    request_deletion_code as request_deletion_code_action,
+    Input as RequestAccountDeletionCodeInput,
+    RequestAccountDeletionCode,
 )
-from app.usecases.my_account.request_password_change_code import request_password_code
+from app.usecases.my_account.request_password_change_code import (
+    Input as RequestPasswordChangeCodeInput,
+    RequestPasswordChangeCode,
+)
 from app.usecases.my_account.verify_account_deletion_code import (
-    verify_deletion_code as verify_deletion_code_action,
+    Input as VerifyAccountDeletionCodeInput,
+    VerifyAccountDeletionCode,
 )
-from app.usecases.my_account.verify_password_change_code import verify_password_code
+from app.usecases.my_account.verify_password_change_code import (
+    Input as VerifyPasswordChangeCodeInput,
+    VerifyPasswordChangeCode,
+)
 
 
 class DeleteAccountCodeResponse(BaseModel):
@@ -99,30 +115,34 @@ async def me(current_user: CurrentUser):
 @router.patch(
     "/me",
     response_model=UserResponse,
-    responses=error_responses(update_profile, auth="user"),
+    responses=error_responses(UpdateProfile, auth="user"),
 )
+@inject
 async def update_me(
-    form: UpdateProfileForm,
-    current_user: CurrentUser,
+    form: UpdateProfileForm, current_user: CurrentUser, *, operation: UpdateProfile
 ):
-    return await update_profile(current_user.id, form.model_dump(exclude_unset=True))
+    return await operation.execute(
+        UpdateProfileInput(current_user.id, form.model_dump(exclude_unset=True))
+    )
 
 
 @router.post(
     "/me/password/code",
     response_model=DeleteAccountCodeResponse,
     responses=error_responses(
-        request_password_code,
+        RequestPasswordChangeCode,
         auth="session",
-        include=(request_password_code, verify_password_code),
+        include=(RequestPasswordChangeCode, VerifyPasswordChangeCode),
         client_api_key=True,
     ),
 )
+@inject
 async def request_password_change_code(
-    language: AppLanguage,
-    current_user: SessionUser,
+    language: AppLanguage, current_user: SessionUser, *, operation: RequestPasswordChangeCode
 ) -> DeleteAccountCodeResponse:
-    expires, retry = await request_password_code(current_user.id, language)
+    expires, retry = (
+        await operation.execute(RequestPasswordChangeCodeInput(current_user.id, language))
+    ).window
     return DeleteAccountCodeResponse(expires_in=expires, retry_after=retry)
 
 
@@ -130,30 +150,30 @@ async def request_password_change_code(
     "/me/password/code/verify",
     response_model=ResetPasswordResponse,
     responses=error_responses(
-        verify_password_code,
+        VerifyPasswordChangeCode,
         auth="session",
-        include=(request_password_code, verify_password_code),
+        include=(RequestPasswordChangeCode, VerifyPasswordChangeCode),
         client_api_key=True,
     ),
 )
+@inject
 async def verify_password_change_code(
-    form: VerifyAccountCodeForm,
-    current_user: SessionUser,
+    form: VerifyAccountCodeForm, current_user: SessionUser, *, operation: VerifyPasswordChangeCode
 ) -> ResetPasswordResponse:
-    await verify_password_code(current_user.id, form.code)
+    await operation.execute(VerifyPasswordChangeCodeInput(current_user.id, form.code))
     return ResetPasswordResponse(message="Code verified.")
 
 
 @router.post(
     "/me/deletion-code/verify",
     response_model=ResetPasswordResponse,
-    responses=error_responses(verify_deletion_code_action, auth="session", client_api_key=True),
+    responses=error_responses(VerifyAccountDeletionCode, auth="session", client_api_key=True),
 )
+@inject
 async def verify_deletion_code(
-    form: VerifyAccountCodeForm,
-    current_user: SessionUser,
+    form: VerifyAccountCodeForm, current_user: SessionUser, *, operation: VerifyAccountDeletionCode
 ) -> ResetPasswordResponse:
-    await verify_deletion_code_action(current_user.id, form.code)
+    await operation.execute(VerifyAccountDeletionCodeInput(current_user.id, form.code))
     return ResetPasswordResponse(message="Code verified.")
 
 
@@ -161,17 +181,19 @@ async def verify_deletion_code(
     "/me/password",
     response_model=ResetPasswordResponse,
     responses=error_responses(
-        change_password_action,
+        ChangePassword,
         auth="session",
-        include=(request_password_code, verify_password_code),
+        include=(RequestPasswordChangeCode, VerifyPasswordChangeCode),
         client_api_key=True,
     ),
 )
+@inject
 async def change_password(
-    form: ChangePasswordForm,
-    current_user: SessionUser,
+    form: ChangePasswordForm, current_user: SessionUser, *, operation: ChangePassword
 ) -> ResetPasswordResponse:
-    await change_password_action(user_id=current_user.id, code=form.code, password=form.password)
+    await operation.execute(
+        ChangePasswordInput(user_id=current_user.id, code=form.code, password=form.password)
+    )
     return ResetPasswordResponse(message="Password changed.")
 
 
@@ -187,16 +209,16 @@ async def change_password(
         }
     },
     responses=error_responses(
-        upload_photo,
+        UploadPhoto,
         auth="user",
-        include=(read_photo, upload_photo),
+        include=(ReadPhoto, UploadPhoto),
     ),
 )
+@inject
 async def upload_profile_photo(
-    request: Request,
-    current_user: CurrentUser,
+    request: Request, current_user: CurrentUser, *, operation: UploadPhoto
 ):
-    return await upload_photo(current_user.id, request.stream())
+    return await operation.execute(UploadPhotoInput(current_user.id, request.stream()))
 
 
 @router.get(
@@ -204,20 +226,23 @@ async def upload_profile_photo(
     response_class=Response,
     responses={
         **error_responses(
-            read_photo,
+            ReadPhoto,
             auth="user",
-            include=(read_photo, upload_photo),
+            include=(ReadPhoto, UploadPhoto),
         ),
         status.HTTP_200_OK: {
             "content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}
         },
     },
 )
+@inject
 async def read_profile_photo(
     current_user: CurrentUser,
     version: str | None = Query(default=None, max_length=32),
+    *,
+    operation: ReadPhoto,
 ) -> Response:
-    data = await read_photo(current_user.id, version)
+    data = (await operation.execute(ReadPhotoInput(current_user.id, version))).content
     return Response(
         data,
         media_type="image/webp",
@@ -229,27 +254,28 @@ async def read_profile_photo(
     "/me/photo",
     response_model=UserResponse,
     responses=error_responses(
-        delete_photo,
+        DeletePhoto,
         auth="user",
-        include=(read_photo, upload_photo),
+        include=(ReadPhoto, UploadPhoto),
     ),
 )
-async def delete_profile_photo(
-    current_user: CurrentUser,
-):
-    return await delete_photo(current_user.id)
+@inject
+async def delete_profile_photo(current_user: CurrentUser, *, operation: DeletePhoto):
+    return await operation.execute(DeletePhotoInput(current_user.id))
 
 
 @router.post(
     "/me/deletion-code",
     response_model=DeleteAccountCodeResponse,
-    responses=error_responses(request_deletion_code_action, auth="session"),
+    responses=error_responses(RequestAccountDeletionCode, auth="session"),
 )
+@inject
 async def request_deletion_code(
-    language: PreferredLanguage,
-    current_user: SessionUser,
+    language: PreferredLanguage, current_user: SessionUser, *, operation: RequestAccountDeletionCode
 ) -> DeleteAccountCodeResponse:
-    expires, retry = await request_deletion_code_action(current_user.id, language)
+    expires, retry = (
+        await operation.execute(RequestAccountDeletionCodeInput(current_user.id, language))
+    ).window
     return DeleteAccountCodeResponse(expires_in=expires, retry_after=retry)
 
 
@@ -257,18 +283,20 @@ async def request_deletion_code(
     "/me",
     status_code=status.HTTP_204_NO_CONTENT,
     description="Permanently deletes the current account, credentials, OAuth identities and API keys. Requires bearer authentication, matching email confirmation and a single-use emailed code. Clears refresh cookies; all sessions stop authenticating.",
-    responses=error_responses(delete_account, auth="session"),
+    responses=error_responses(DeleteAccount, auth="session"),
 )
+@inject
 async def delete_me(
     form: DeleteAccountForm,
     language: AcceptLanguage,
     response: Response,
     current_user: SessionUser,
+    *,
+    operation: DeleteAccount,
 ) -> None:
-    await delete_account(
-        user_id=current_user.id,
-        email=form.email,
-        code=form.code,
-        language=language,
+    await operation.execute(
+        DeleteAccountInput(
+            user_id=current_user.id, email=form.email, code=form.code, language=language
+        )
     )
     clear_refresh_cookies(response)

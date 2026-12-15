@@ -7,22 +7,26 @@ from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.cache import no_store
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
+from app.injection import inject
 from app.routers.common.requests import BillingSetupForm, EmailInput
 from app.routers.common.responses import BillingSetupResponse
 from app.usecases.billing_account.card_setup_status import (
-    card_setup_status as card_setup_status_action,
+    CardSetupStatus,
+    Input as CardSetupStatusInput,
 )
 from app.usecases.billing_account.create_card_setup import (
-    create_card_setup as create_card_setup_action,
+    CreateCardSetup,
+    Input as CreateCardSetupInput,
 )
-from app.usecases.billing_account.create_setup import create_setup as create_setup_action
+from app.usecases.billing_account.create_setup import CreateSetup, Input as CreateSetupInput
 from app.usecases.billing_account.list_payment_methods import (
-    list_payment_methods as list_payment_methods_action,
+    Input as ListPaymentMethodsInput,
+    ListPaymentMethods,
 )
-from app.usecases.billing_account.manage_method import manage_method
-from app.usecases.billing_account.profile import profile
-from app.usecases.billing_account.setup_status import setup_status as setup_status_action
-from app.usecases.billing_account.update_profile import update_profile
+from app.usecases.billing_account.manage_method import Input as ManageMethodInput, ManageMethod
+from app.usecases.billing_account.profile import GetProfile, Input as GetProfileInput
+from app.usecases.billing_account.setup_status import Input as SetupStatusInput, SetupStatus
+from app.usecases.billing_account.update_profile import Input as UpdateProfileInput, UpdateProfile
 
 
 class BillingSetupStatusResponse(BaseModel):
@@ -92,35 +96,39 @@ router = APIRouter(dependencies=[Depends(no_store)])
     "/setup-sessions",
     response_model=BillingSetupResponse,
     status_code=status.HTTP_201_CREATED,
-    responses=error_responses(create_setup_action, auth="user", client_group="Billing"),
+    responses=error_responses(CreateSetup, auth="user", client_group="Billing"),
 )
 @observe_service("billing.create_setup")
+@inject
 async def create_setup(
-    form: BillingSetupForm,
-    current_user: CurrentUser,
+    form: BillingSetupForm, current_user: CurrentUser, *, operation: CreateSetup
 ):
-    return await create_setup_action(current_user.id, str(form.request_id))
+    return (await operation.execute(CreateSetupInput(current_user.id, str(form.request_id)))).result
 
 
 @router.get(
     "/setup-sessions/{session_id}",
     response_model=BillingSetupStatusResponse,
-    responses=error_responses(setup_status_action, auth="user", client_group="Billing"),
+    responses=error_responses(SetupStatus, auth="user", client_group="Billing"),
 )
 @observe_service("billing.setup_status")
+@inject
 async def setup_status(
     session_id: Annotated[str, Path(pattern=r"^cs_[A-Za-z0-9_]+$", max_length=255)],
     current_user: CurrentUser,
+    *,
+    operation: SetupStatus,
 ):
-    return await setup_status_action(current_user.id, session_id)
+    return (await operation.execute(SetupStatusInput(current_user.id, session_id))).result
 
 
 @router.get(
     "/payment-methods",
     response_model=BillingPaymentMethodsResponse,
-    responses=error_responses(list_payment_methods_action, auth="user", client_group="Billing"),
+    responses=error_responses(ListPaymentMethods, auth="user", client_group="Billing"),
 )
 @observe_service("billing.list_payment_methods")
+@inject
 async def list_payment_methods(
     current_user: CurrentUser,
     method_type: Literal["card", "link"] = "card",
@@ -128,73 +136,98 @@ async def list_payment_methods(
     starting_after: Annotated[
         str | None, Query(pattern=r"^pm_[A-Za-z0-9]+$", max_length=255)
     ] = None,
+    *,
+    operation: ListPaymentMethods,
 ):
-    return await list_payment_methods_action(current_user.id, method_type, limit, starting_after)
+    return (
+        await operation.execute(
+            ListPaymentMethodsInput(current_user.id, method_type, limit, starting_after)
+        )
+    ).result
 
 
 @router.get(
     "/profile",
     response_model=BillingProfileResponse,
-    responses=error_responses(profile, auth="user", client_group="Billing"),
+    responses=error_responses(GetProfile, auth="user", client_group="Billing"),
 )
 @observe_service("billing.profile")
-async def billing_profile(
-    current_user: CurrentUser,
-):
-    return await profile(current_user.id)
+@inject
+async def billing_profile(current_user: CurrentUser, *, operation: GetProfile):
+    return (await operation.execute(GetProfileInput(current_user.id))).result
 
 
 @router.put(
     "/profile",
     response_model=BillingProfileResponse,
-    responses=error_responses(update_profile, auth="user", client_group="Billing"),
+    responses=error_responses(UpdateProfile, auth="user", client_group="Billing"),
 )
 @observe_service("billing.update_profile")
+@inject
 async def update_billing_profile(
-    form: BillingProfileForm,
-    current_user: CurrentUser,
+    form: BillingProfileForm, current_user: CurrentUser, *, operation: UpdateProfile
 ):
-    return await update_profile(
-        current_user.id, str(form.request_id), form.email, form.name, form.address.model_dump()
-    )
+    return (
+        await operation.execute(
+            UpdateProfileInput(
+                current_user.id,
+                str(form.request_id),
+                form.email,
+                form.name,
+                form.address.model_dump(),
+            )
+        )
+    ).result
 
 
 @router.post(
     "/payment-methods/{method_id}",
     response_model=BillingProfileResponse,
-    responses=error_responses(manage_method, auth="user", client_group="Billing"),
+    responses=error_responses(ManageMethod, auth="user", client_group="Billing"),
 )
 @observe_service("billing.manage_method")
+@inject
 async def manage_billing_method(
     method_id: Annotated[str, Path(pattern=r"^pm_[A-Za-z0-9]+$", max_length=255)],
     form: BillingMethodForm,
     current_user: CurrentUser,
+    *,
+    operation: ManageMethod,
 ):
-    return await manage_method(current_user.id, method_id, str(form.request_id), form.action)
+    return (
+        await operation.execute(
+            ManageMethodInput(current_user.id, method_id, str(form.request_id), form.action)
+        )
+    ).result
 
 
 @router.post(
     "/card-setups",
     response_model=BillingCardSetupResponse,
     status_code=status.HTTP_201_CREATED,
-    responses=error_responses(create_card_setup_action, auth="user", client_group="Billing"),
+    responses=error_responses(CreateCardSetup, auth="user", client_group="Billing"),
 )
 @observe_service("billing.create_card_setup")
+@inject
 async def create_card_setup(
-    form: BillingSetupForm,
-    current_user: CurrentUser,
+    form: BillingSetupForm, current_user: CurrentUser, *, operation: CreateCardSetup
 ):
-    return await create_card_setup_action(current_user.id, str(form.request_id))
+    return (
+        await operation.execute(CreateCardSetupInput(current_user.id, str(form.request_id)))
+    ).result
 
 
 @router.get(
     "/card-setups/{intent_id}",
     response_model=BillingCardSetupStatus,
-    responses=error_responses(card_setup_status_action, auth="user", client_group="Billing"),
+    responses=error_responses(CardSetupStatus, auth="user", client_group="Billing"),
 )
 @observe_service("billing.card_setup_status")
+@inject
 async def card_setup_status(
     intent_id: Annotated[str, Path(pattern=r"^seti_[A-Za-z0-9]+$", max_length=255)],
     current_user: CurrentUser,
+    *,
+    operation: CardSetupStatus,
 ):
-    return await card_setup_status_action(current_user.id, intent_id)
+    return (await operation.execute(CardSetupStatusInput(current_user.id, intent_id))).result

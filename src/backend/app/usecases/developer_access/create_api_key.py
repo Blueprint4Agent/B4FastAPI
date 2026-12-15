@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.api_key.domain.events import APIKeyRealtimeEventType, KeyPublisher
 from app.modules.api_key.exceptions import KeyCreationFailed
 from app.modules.api_key.interface import APIKeyInfo, APIKeyModule
@@ -21,27 +21,16 @@ class Output(BaseOutput):
     key: APIKeyInfo
 
 
+@errors("API_KEY_CREATE_FAILED", "API_KEY_NAME_ALREADY_EXISTS")
 class CreateAPIKey(BaseUseCase[Input, Output]):
-    def __init__(self, keys: APIKeyModule):
+    def __init__(self, keys: APIKeyModule, publish_key: KeyPublisher):
         self._keys = keys
+        self._publish_key = publish_key
 
     @transactional(integrity_error=KeyCreationFailed)
     async def execute(self, data: Input) -> Output:
         raw, key = await self._keys.create(data.user_id, data.name, data.expires_at)
         return Output(raw, key)
 
-
-@errors("API_KEY_CREATE_FAILED", "API_KEY_NAME_ALREADY_EXISTS")
-@inject
-async def create(
-    *,
-    user_id: int,
-    name: str,
-    expires_at: datetime | None,
-    operation: CreateAPIKey,
-    publish_key: KeyPublisher,
-) -> Output:
-    data = Input(user_id, name, expires_at)
-    result = await operation.execute(data)
-    await publish_key(data.user_id, APIKeyRealtimeEventType.CREATED, result.key)
-    return result
+    async def after_commit(self, data: Input, result: Output) -> None:
+        await self._publish_key(data.user_id, APIKeyRealtimeEventType.CREATED, result.key)

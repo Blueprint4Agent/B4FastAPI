@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.api_key.domain.events import APIKeyRealtimeEventType, KeyPublisher
 from app.modules.api_key.interface import APIKeyInfo, APIKeyModule
 
@@ -18,26 +18,15 @@ class Output(BaseOutput):
     key: APIKeyInfo
 
 
+@errors("API_KEY_NOT_FOUND", "API_KEY_UPDATE_FAILED")
 class UpdateAPIKeyStatus(BaseUseCase[Input, Output]):
-    def __init__(self, keys: APIKeyModule):
+    def __init__(self, keys: APIKeyModule, publish_key: KeyPublisher):
         self._keys = keys
+        self._publish_key = publish_key
 
     @transactional
     async def execute(self, data: Input) -> Output:
         return Output(await self._keys.set_enabled(data.user_id, data.key_id, data.enabled))
 
-
-@errors("API_KEY_NOT_FOUND", "API_KEY_UPDATE_FAILED")
-@inject
-async def update_status(
-    *,
-    user_id: int,
-    key_id: int,
-    enabled: bool,
-    operation: UpdateAPIKeyStatus,
-    publish_key: KeyPublisher,
-) -> APIKeyInfo:
-    data = Input(user_id, key_id, enabled)
-    result = await operation.execute(data)
-    await publish_key(data.user_id, APIKeyRealtimeEventType.STATUS_UPDATED, result.key)
-    return result.key
+    async def after_commit(self, data: Input, result: Output) -> None:
+        await self._publish_key(data.user_id, APIKeyRealtimeEventType.STATUS_UPDATED, result.key)

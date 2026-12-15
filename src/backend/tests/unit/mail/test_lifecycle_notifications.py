@@ -22,7 +22,7 @@ from app.modules.notification.infrastructure.repository import notification_id
 from app.modules.notification.infrastructure.schema import NotificationRow as Notification
 from app.modules.notification.repository import NotificationRepository
 from app.modules.user.interface import AccountModule
-from app.usecases.billing_webhook.receive import receive
+from app.usecases.billing_webhook.receive import Input as ReceiveWebhookInput, ReceiveWebhook
 from app.usecases.notifications.deliver_notifications import deliver_notifications
 from app.usecases.notifications.queue_notification import queue_notification
 
@@ -131,9 +131,17 @@ def test_signed_webhook_rejects_tampering_and_ignores_failure_renewal(monkeypatc
                 b"whsec_fixture", stamp.encode() + b"." + payload, hashlib.sha256
             ).hexdigest()
             header = f"t={stamp},v1={signature}"
-            await receive(stream(payload), header)
+            await (
+                container()
+                .resolve(ReceiveWebhook)
+                .execute(ReceiveWebhookInput(stream(payload), header))
+            )
             with pytest.raises(WebhookInvalid):
-                await receive(stream(payload + b" "), header)
+                await (
+                    container()
+                    .resolve(ReceiveWebhook)
+                    .execute(ReceiveWebhookInput(stream(payload + b" "), header))
+                )
         assert sync.await_count == 2
         queue.assert_not_called()
 

@@ -29,24 +29,30 @@ def key_actions(monkeypatch):
         revoked_at=None,
     )
     monkeypatch.setattr(
-        developer_access,
-        "create",
+        developer_access.CreateAPIKey,
+        "execute",
         AsyncMock(
-            side_effect=lambda *, user_id, name, expires_at: SimpleNamespace(
-                api_key="sk_live_secret_for_test", key=key.model_copy(update={"name": name})
+            side_effect=lambda data: SimpleNamespace(
+                api_key="sk_live_secret_for_test", key=key.model_copy(update={"name": data.name})
             )
         ),
     )
     monkeypatch.setattr(
-        developer_access, "list_keys", AsyncMock(return_value=SimpleNamespace(items=[key]))
+        developer_access.ListAPIKeys,
+        "execute",
+        AsyncMock(return_value=SimpleNamespace(items=[key])),
     )
-    monkeypatch.setattr(developer_access, "delete", AsyncMock(return_value=key))
     monkeypatch.setattr(
-        developer_access,
-        "update_status",
+        developer_access.DeleteAPIKey, "execute", AsyncMock(return_value=SimpleNamespace(key=key))
+    )
+    monkeypatch.setattr(
+        developer_access.UpdateAPIKeyStatus,
+        "execute",
         AsyncMock(
-            side_effect=lambda *, user_id, key_id, enabled: key.model_copy(
-                update={"revoked_at": None if enabled else datetime.now(UTC)}
+            side_effect=lambda data: SimpleNamespace(
+                key=key.model_copy(
+                    update={"revoked_at": None if data.enabled else datetime.now(UTC)}
+                )
             )
         ),
     )

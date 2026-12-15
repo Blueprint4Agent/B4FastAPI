@@ -11,9 +11,12 @@ import stripe
 from app.config.runtime import billing_config
 from app.injection import container
 from app.modules.billing.repository import BillingRepository
-from app.usecases.billing_account.create_setup import create_setup
-from app.usecases.billing_account.list_payment_methods import list_payment_methods
-from app.usecases.billing_account.setup_status import setup_status
+from app.usecases.billing_account.create_setup import CreateSetup, Input as CreateSetupInput
+from app.usecases.billing_account.list_payment_methods import (
+    Input as ListPaymentMethodsInput,
+    ListPaymentMethods,
+)
+from app.usecases.billing_account.setup_status import Input as SetupStatusInput, SetupStatus
 from tests.fixtures.billing_data import SETUP_REQUEST
 
 billing_repository = container().resolve(BillingRepository)
@@ -88,9 +91,19 @@ def test_actual_sdk_setup_status_and_customer_method_protocol(monkeypatch):
 
     async def exercise():
         # When: all registration operations use the actual installed Stripe SDK.
-        setup = await create_setup(1, SETUP_REQUEST["request_id"])
-        status = await setup_status(1, setup.id)
-        methods = await list_payment_methods(1, "card", 20, "pm_previous")
+        setup = (
+            await container()
+            .resolve(CreateSetup)
+            .execute(CreateSetupInput(1, SETUP_REQUEST["request_id"]))
+        ).result
+        status = (
+            await container().resolve(SetupStatus).execute(SetupStatusInput(1, setup.id))
+        ).result
+        methods = (
+            await container()
+            .resolve(ListPaymentMethods)
+            .execute(ListPaymentMethodsInput(1, "card", 20, "pm_previous"))
+        ).result
         # Then: SDK objects map to the public response correctly.
         assert status.registered is True
         assert methods.items[0].last4 == "4242"

@@ -6,8 +6,9 @@ from pydantic import BaseModel, Field
 from app.http.dependencies.authentication import CurrentUser
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
-from app.usecases.billing_catalog.config import config
-from app.usecases.billing_catalog.plans import plans as plans_action
+from app.injection import inject
+from app.usecases.billing_catalog.config import GetConfig, Input as GetConfigInput
+from app.usecases.billing_catalog.plans import Input as ListPlansInput, ListPlans
 
 
 class BillingConfigResponse(BaseModel):
@@ -36,17 +37,19 @@ router = APIRouter()
     response_model=BillingConfigResponse,
     responses=error_responses(auth="user", client_group="Billing"),
 )
-async def billing_config(response: Response, current_user: CurrentUser):
+@inject
+async def billing_config(response: Response, current_user: CurrentUser, *, operation: GetConfig):
     response.headers["Cache-Control"] = "no-store"
-    return await config()
+    return (await operation.execute(GetConfigInput())).config
 
 
 @router.get(
     "/plans",
     response_model=BillingPlansResponse,
-    responses=error_responses(plans_action, auth="user", client_group="Billing"),
+    responses=error_responses(ListPlans, auth="user", client_group="Billing"),
 )
 @observe_service("billing.plans")
-async def plans(response: Response, current_user: CurrentUser):
+@inject
+async def plans(response: Response, current_user: CurrentUser, *, operation: ListPlans):
     response.headers["Cache-Control"] = "no-store"
-    return await plans_action()
+    return (await operation.execute(ListPlansInput())).plans

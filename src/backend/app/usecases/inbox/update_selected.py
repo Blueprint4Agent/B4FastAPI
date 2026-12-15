@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.injection import inject, transactional
+from app.injection import transactional
 from app.modules.inbox.interface import InboxModule, InboxSummaryInfo
 
 
@@ -28,16 +28,3 @@ class UpdateSelected(BaseUseCase[Input, Output]):
 
     async def after_commit(self, data: Input, result: Output) -> None:
         await self._inbox.changed(data.user_id)
-
-
-@inject
-async def update_selected(
-    user_id: int,
-    notification_ids: list[int],
-    *,
-    remove: bool,
-    operation: UpdateSelected,
-) -> InboxSummaryInfo:
-    data = Input(user_id, tuple(notification_ids), remove)
-    result = await operation.execute(data)
-    return result.summary

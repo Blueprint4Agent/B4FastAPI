@@ -1,5 +1,5 @@
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from sqlalchemy import delete, select
@@ -24,30 +24,46 @@ pytestmark = pytest.mark.primary_data
 @pytest.mark.parametrize("provider", ["email", "google"])
 def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, provider):
     # Given: isolated persistence and a configured project identity.
-    from app.usecases.registration.register_user import signup
+    from app.usecases.registration.register_user import Input as RegisterUserInput, RegisterUser
 
     monkeypatch.setattr(mail_config, "EMAIL_BRAND_NAME", "Acme")
 
     async def create_and_read():
         if provider == "email":
-            user = await signup(
-                language="en", email="brand@example.com", name="Example", password="Password123!"
+            user = (
+                await container()
+                .resolve(RegisterUser)
+                .execute(
+                    RegisterUserInput(
+                        language="en",
+                        email="brand@example.com",
+                        name="Example",
+                        password="Password123!",
+                    )
+                )
             )
         else:
             identities = container().resolve(IdentityModule)
             users = container().resolve(UserModule)
 
             session = container().resolve(SessionModule)
-            from app.modules.oauth.interface import OAuthProfile
+            from app.modules.oauth.interface import OAuthModule, OAuthProfile
             from app.usecases.oauth.complete_login import CompleteOAuthLogin, Input
 
-            oauth = AsyncMock()
+            oauth = Mock(spec=OAuthModule)
             oauth.authenticate.return_value = OAuthProfile(
                 "fixture-id", "brand@example.com", "Example"
             )
             monkeypatch.setattr(session, "store", AsyncMock())
             operation = CompleteOAuthLogin(
-                oauth, identities, users, container().resolve(InboxModule), session, AsyncMock()
+                oauth,
+                identities,
+                users,
+                container().resolve(InboxModule),
+                session,
+                AsyncMock(),
+                Mock(),
+                Mock(),
             )
             result = await operation.execute(
                 Input(provider, "fixture", "state", "https://example.com", "127.0.0.1", None, "en"),
@@ -157,7 +173,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
 
     import stripe
 
-    from app.usecases.billing_webhook.receive import receive
+    from app.usecases.billing_webhook.receive import Input as ReceiveWebhookInput, ReceiveWebhook
 
     client = integration_client
     email = "billing-inbox@example.com"
@@ -212,8 +228,8 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         async def chunks():
             yield b"fixture"
 
-        await receive(chunks(), "fixture")
-        await receive(chunks(), "fixture")
+        await container().resolve(ReceiveWebhook).execute(ReceiveWebhookInput(chunks(), "fixture"))
+        await container().resolve(ReceiveWebhook).execute(ReceiveWebhookInput(chunks(), "fixture"))
         async with get_db() as db:
             rows = (
                 await db.scalars(
@@ -226,7 +242,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         # Pending changes must never be reported as applied.
         payload["id"] = "evt_pending"
         obj["pending_update"] = {"expires_at": 123}
-        await receive(chunks(), "fixture")
+        await container().resolve(ReceiveWebhook).execute(ReceiveWebhookInput(chunks(), "fixture"))
         assert publish.await_count == 1
 
     asyncio.run(scenario())
@@ -309,8 +325,8 @@ def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
 def test_inbox_rollback_does_not_publish(integration_client, monkeypatch):
     """Scenario: a failed summary after updating rows rolls back before realtime publication."""
     from app.modules.inbox.infrastructure.repository import SqlInboxRepository
-    from app.usecases.inbox.get_summary import summary as summary_action
-    from app.usecases.inbox.read_all import read_all
+    from app.usecases.inbox.get_summary import GetSummary, Input as GetSummaryInput
+    from app.usecases.inbox.read_all import Input as ReadAllInput, ReadAll
 
     client = integration_client
     email = "rollback-inbox@example.com"
@@ -334,10 +350,12 @@ def test_inbox_rollback_does_not_publish(integration_client, monkeypatch):
                 AsyncMock(side_effect=RuntimeError("summary unavailable")),
             )
             with pytest.raises(RuntimeError, match="summary unavailable"):
-                await read_all(item.user_id, item.id)
+                (await container().resolve(ReadAll).execute(ReadAllInput(item.user_id, item.id)))
         # Then: the read mark and publication are both absent.
         publish.assert_not_awaited()
-        assert (await summary_action(item.user_id)).unread_count == 1
+        assert (
+            (await container().resolve(GetSummary).execute(GetSummaryInput(item.user_id))).summary
+        ).unread_count == 1
 
     asyncio.run(scenario())
 

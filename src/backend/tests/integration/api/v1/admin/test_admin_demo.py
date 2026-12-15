@@ -12,8 +12,8 @@ from app.modules.admin.domain.ports import DemoCache
 from app.modules.admin.infrastructure.cache import AdminDemoSnapshots
 from app.modules.admin.interface import AdminModule
 from app.modules.user.infrastructure.schema import User
-from app.usecases.admin.demo_status import demo_status
-from app.usecases.admin.status import status
+from app.usecases.admin.demo_status import GetDemoStatus, Input as GetDemoStatusInput
+from app.usecases.admin.status import GetStatus, Input as GetStatusInput
 from tests.fixtures.payload_data import build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -94,17 +94,24 @@ def test_demo_server_status_redacts_hosts_without_mutating_admin(monkeypatch):
     async def run():
         from app.routers.v1.admin import AdminStatusResponse
 
-        original = AdminStatusResponse.model_validate(await status())
+        original = AdminStatusResponse.model_validate(
+            (await container().resolve(GetStatus).execute(GetStatusInput())).result
+        )
         original.connections[1].host = "private-db.internal"
         original.connections[1].port = 5432
         probe = AsyncMock(return_value=original.model_dump())
-        from importlib import import_module
 
-        monkeypatch.setattr(import_module("app.usecases.admin.demo_status"), "_read_status", probe)
+        monkeypatch.setattr(GetStatus, "read", probe)
         # When: concurrent public requests inspect server health.
         first, second = map(
             AdminStatusResponse.model_validate,
-            await asyncio.gather(demo_status(), demo_status()),
+            [
+                output.result
+                for output in await asyncio.gather(
+                    container().resolve(GetDemoStatus).execute(GetDemoStatusInput()),
+                    container().resolve(GetDemoStatus).execute(GetDemoStatusInput()),
+                )
+            ],
         )
         # Then: one probe supplies real statuses while private addresses remain admin-only.
         assert probe.await_count == 1

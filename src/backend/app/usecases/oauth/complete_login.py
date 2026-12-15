@@ -31,6 +31,7 @@ class Output(BaseOutput):
     created: bool
     session_id: str = field(repr=False)
     refresh_token: str = field(repr=False)
+    destination: str
 
 
 class CompleteOAuthLogin(BaseUseCase[Input, Output]):
@@ -42,6 +43,8 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
         inbox: InboxModule,
         session: SessionModule,
         notification: NotificationModule,
+        access: AccessSettings,
+        settings: OAuthSettings,
     ):
         self._oauth = oauth
         self._identity = identity
@@ -49,6 +52,13 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
         self._inbox = inbox
         self._session = session
         self._notification = notification
+        self._access = access
+        self._settings = settings
+
+    def before_execute(self, data: Input) -> None:
+        self._oauth.validate_callback(data.provider, data.code, data.state)
+        self._access.require_login()
+        self._settings.require_provider(data.provider)
 
     @transactional(integrity_error=OAuthSignupFailed)
     async def execute(self, data: Input) -> Output:
@@ -64,7 +74,13 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
             await self._inbox.welcome(user.id)
         issued = self._session.issue_refresh()
         return Output(
-            user.id, user.email, user.name, created, issued.session_id, issued.refresh_token
+            user.id,
+            user.email,
+            user.name,
+            created,
+            issued.session_id,
+            issued.refresh_token,
+            self._settings.callback_destination(success=True),
         )
 
     async def after_commit(self, data: Input, result: Output) -> None:
@@ -75,38 +91,6 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
         )
 
 
-@dataclass(frozen=True, slots=True)
-class Result:
-    session_id: str = field(repr=False)
-    refresh_token: str = field(repr=False)
-    destination: str
-
-
 @inject
 def failure_destination(*, settings: OAuthSettings) -> str:
     return settings.callback_destination(success=False)
-
-
-@inject
-async def complete(
-    *,
-    provider: str,
-    code: str,
-    state: str,
-    redirect_uri: str,
-    ip: str,
-    agent: str | None,
-    language: str,
-    operation: CompleteOAuthLogin,
-    access: AccessSettings,
-    settings: OAuthSettings,
-    oauth: OAuthModule,
-) -> Result:
-    data = Input(provider, code, state, redirect_uri, ip, agent, language)
-    oauth.validate_callback(data.provider, data.code, data.state)
-    access.require_login()
-    settings.require_provider(data.provider)
-    result = await operation.execute(data)
-    return Result(
-        result.session_id, result.refresh_token, settings.callback_destination(success=True)
-    )

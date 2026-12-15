@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -31,18 +32,20 @@ def billing_app():
 
 def test_setup_success_passes_session_owner(billing_app, sample_user, monkeypatch):
     """Scenario: the route uses the authenticated owner and disables response caching."""
-    # Given: a fake public action and an authenticated principal.
+    # Given: a fake use case and an authenticated principal.
     create_setup = AsyncMock(
-        return_value=BillingSetupResponse(id="cs_test_fixture", url="https://checkout.stripe.com/x")
+        return_value=SimpleNamespace(
+            result=BillingSetupResponse(id="cs_test_fixture", url="https://checkout.stripe.com/x")
+        )
     )
     billing_app.dependency_overrides[get_current_user] = lambda: sample_user
-    monkeypatch.setattr("app.routers.v1.billing_account.create_setup_action", create_setup)
+    monkeypatch.setattr("app.routers.v1.billing_account.CreateSetup.execute", create_setup)
     # When: a valid setup request is posted.
     response = TestClient(billing_app).post("/api/v1/billing/setup-sessions", json=SETUP_REQUEST)
     # Then: a hosted URL is returned and no caller-selected user is used.
     assert response.status_code == 201
     assert response.headers["cache-control"] == "no-store"
-    assert create_setup.call_args.args[0] == sample_user.id
+    assert create_setup.call_args.args[0].user_id == sample_user.id
 
 
 @pytest.mark.parametrize(

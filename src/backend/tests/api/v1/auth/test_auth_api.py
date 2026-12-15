@@ -36,35 +36,37 @@ def account_actions(monkeypatch, sample_user):
         access_token=f"access-token-for-{sample_user.id}",
         refresh_token="refresh-token-for-test",
     )
-    monkeypatch.setattr(registration, "signup_action", AsyncMock(return_value=sample_user))
+    monkeypatch.setattr(registration.RegisterUser, "execute", AsyncMock(return_value=sample_user))
     monkeypatch.setattr(
-        sign_in,
-        "login_action",
+        sign_in.Login,
+        "execute",
         AsyncMock(return_value=result),
     )
     monkeypatch.setattr(
-        oauth,
-        "providers_action",
-        lambda: ("google",),
+        oauth.ListProviders,
+        "execute",
+        AsyncMock(return_value=SimpleNamespace(providers=("google",))),
     )
-    monkeypatch.setattr(session, "logout_action", AsyncMock())
+    monkeypatch.setattr(session.Logout, "execute", AsyncMock())
     monkeypatch.setattr(
-        session,
-        "refresh",
+        session.RefreshToken,
+        "execute",
         AsyncMock(
-            side_effect=lambda *, session_id, refresh_token, **_: SimpleNamespace(
-                session_id=session_id,
+            side_effect=lambda data: SimpleNamespace(
+                session_id=data.session_id,
                 access_token="rotated-access-token",
-                refresh_token=refresh_token or "refresh-token-mock-value",
+                refresh_token=data.refresh_token or "refresh-token-mock-value",
                 remember_me=False,
             )
         ),
     )
-    monkeypatch.setattr(my_account, "update_profile", AsyncMock())
+    monkeypatch.setattr(my_account.UpdateProfile, "execute", AsyncMock())
     monkeypatch.setattr(
-        user_directory,
-        "role_stats",
-        AsyncMock(return_value=dict(total_users=51, active_users=51, admin_users=1)),
+        user_directory.GetRoleStats,
+        "execute",
+        AsyncMock(
+            return_value=SimpleNamespace(stats=dict(total_users=51, active_users=51, admin_users=1))
+        ),
     )
 
 
@@ -97,7 +99,7 @@ def test_signup_success(sample_user: UserResponse):
     # Then: route returns success contract.
     assert response.status_code == 200
     assert response.json()["email"] == "tester@example.com"
-    assert registration.signup_action.await_args.kwargs["email"] == Email("tester@example.com")
+    assert registration.RegisterUser.execute.await_args.args[0].email == Email("tester@example.com")
 
 
 def test_signup_rejects_invalid_fields_before_action(sample_user):
@@ -113,7 +115,7 @@ def test_signup_rejects_invalid_fields_before_action(sample_user):
     assert {item["loc"][-1] for item in errors} == {"email", "name", "password"}
     assert all(set(item) == {"type", "loc", "msg"} for item in errors)
     assert "Secret!" not in response.text and "not-an-email" not in response.text
-    registration.signup_action.assert_not_awaited()
+    registration.RegisterUser.execute.assert_not_awaited()
 
 
 def test_both_login_formats_share_email_type_and_safe_validation(sample_user):
@@ -122,7 +124,7 @@ def test_both_login_formats_share_email_type_and_safe_validation(sample_user):
     client = create_auth_test_client(sample_user)
     for path, encoding, field in (("login", "json", "email"), ("token", "data", "username")):
         # When: short passwords and invalid emails are submitted.
-        action = sign_in.login_action
+        action = sign_in.Login.execute
         action.reset_mock()
         request = {field: "no-domain", "password": "Bad123!"}
         response = client.post(f"/api/v1/auth/{path}", **{encoding: request})
@@ -136,7 +138,7 @@ def test_both_login_formats_share_email_type_and_safe_validation(sample_user):
         action.assert_not_awaited()
         request = {field: sample_user.email, "password": VALID_PASSWORD}
         assert client.post(f"/api/v1/auth/{path}", **{encoding: request}).status_code == 200
-        assert action.await_args.kwargs["email"] == Email(sample_user.email)
+        assert action.await_args.args[0].email == Email(sample_user.email)
 
 
 def test_invalid_code_does_not_reach_password_change(sample_user, monkeypatch):
@@ -145,7 +147,7 @@ def test_invalid_code_does_not_reach_password_change(sample_user, monkeypatch):
     client = create_auth_test_client(sample_user)
     client.app.dependency_overrides[get_current_session_user] = lambda: sample_user
     action = AsyncMock()
-    monkeypatch.setattr(my_account, "change_password_action", action)
+    monkeypatch.setattr(my_account.ChangePassword, "execute", action)
     # When: neither field meets the request contract.
     response = client.post(
         "/api/v1/auth/me/password", json={"code": "9x8765", "password": "short!"}
@@ -169,7 +171,7 @@ def test_signup_prefers_x_app_language_header(sample_user: UserResponse):
         },
     )
     assert response.status_code == 200
-    assert registration.signup_action.await_args.kwargs["language"] == "ko"
+    assert registration.RegisterUser.execute.await_args.args[0].language == "ko"
 
 
 def test_oauth_providers_success(sample_user: UserResponse):
@@ -203,9 +205,9 @@ def test_login_uses_http_client_info(sample_user, monkeypatch, trusted):
         },
     )
     assert response.status_code == 200
-    arguments = sign_in.login_action.await_args.kwargs
-    assert arguments["ip"] == ("192.0.2.1" if trusted else "testclient")
-    assert arguments["user_agent"] == "test-browser"
+    arguments = sign_in.Login.execute.await_args.args[0]
+    assert arguments.ip == ("192.0.2.1" if trusted else "testclient")
+    assert arguments.user_agent == "test-browser"
 
 
 def test_login_success_returns_token_contract(sample_user: UserResponse):
