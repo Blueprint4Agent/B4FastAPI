@@ -87,12 +87,12 @@ def brand_plan(data: dict, manifest_dir: Path, child: Path) -> dict[Path, bytes]
             asset.is_absolute()
             or ".." in asset.parts
             or not asset.parts
-            or asset.parts[0] != "branding"
+            or asset.parts[:2] != ("assets", "branding")
         ):
-            raise ValueError(f"{key} must be a relative file under branding/")
+            raise ValueError(f"{key} must be a relative file under assets/branding/")
         source = (manifest_dir / asset).resolve()
-        if not source.is_relative_to((manifest_dir / "branding").resolve()):
-            raise ValueError(f"{key} must stay under branding/")
+        if not source.is_relative_to((manifest_dir / "assets/branding").resolve()):
+            raise ValueError(f"{key} must stay under assets/branding/")
         extension = source.suffix.lower()
         if (
             extension not in {".svg", ".png", ".webp", ".jpg", ".jpeg"}

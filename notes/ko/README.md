@@ -4,7 +4,7 @@
 FastAPI + React 블루프린트입니다. 공통 애플리케이션 구조에서 시작해 서비스의
 브랜드와 도메인 로직을 추가할 수 있습니다.
 
-[빠른 시작](#빠른-시작) · [새 프로젝트 설정](../../PROJECT_SETUP.md) · [배포](../../DEPLOY.md) · [English](../../README.md)
+[빠른 시작](#빠른-시작) · [새 프로젝트 설정](../project-setup.md) · [배포](../deploy.md) · [English](../../README.md)
 
 ![로컬 개발 모드에서 실행한 B4A 컴포넌트 라이브러리](../assets/showcase-ko.png)
 
@@ -59,18 +59,18 @@ make frontend-dev
 ## 개발 문서 (영문)
 
 - [에이전트 규칙](../../AGENTS.md)
-- [검증, Git 훅과 서브모듈](../../notes/development.md)
-- [아키텍처와 페이지네이션](../../notes/architecture.md)
-- [계정, 권한과 CSRF](../../notes/authentication.md)
-- [결제와 구독](../../notes/billing.md)
-- [워커, 알림과 스토리지](../../notes/infrastructure.md)
-- [서버 운영과 검색 설정](../../notes/deployment.md)
-- [B4React 연동](../../notes/frontend.md)
+- [검증, Git 훅과 서브모듈](../development.md)
+- [아키텍처와 페이지네이션](../architecture.md)
+- [계정, 권한과 CSRF](../authentication.md)
+- [결제와 구독](../billing.md)
+- [워커, 알림과 스토리지](../infrastructure.md)
+- [서버 운영과 검색 설정](../deployment.md)
+- [B4React 연동](../frontend.md)
 - [백엔드 명령어](../../src/backend/README.md)
 - [백엔드 개발 규칙](../../src/backend/BACKEND.md)
 - [백엔드 테스트](../../src/backend/TEST.md)
 - [DB 복구와 마이그레이션](../../src/backend/DB_BACKUP_RESTORE.md)
-- [API 계약](../../contracts/README.md)
+- [API 계약](../contracts.md)
 
 ## 라이선스
 

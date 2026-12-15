@@ -516,7 +516,7 @@ are defined in `src/backend/TEST.md`. Record selected checks and justified omiss
 ## API Contract Baseline Maintenance
 
 - After route/model changes, run root `make contract-export` to update the provider baseline. A frontend adopts new endpoints by updating its own snapshot/provenance and generated types in a child PR. Unused additive provider endpoints do not require a child type rewrite.
-- `make contract-check` verifies export freshness and strict additive compatibility with the pinned consumer. Behavioral requirements are recorded in `contracts/README.md`.
+- `make contract-check` verifies export freshness and strict additive compatibility with the pinned consumer. Behavioral requirements are recorded in `notes/contracts.md`.
 - Declare authentication once with `CurrentUser`, `SessionUser`, `AdminUser` or `DirectoryUser`.
   OpenAPI registration walks nested dependencies and merges their errors with explicit
   business failures. Omit `responses` for authentication-only cases. The existing

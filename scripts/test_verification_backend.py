@@ -45,8 +45,8 @@ class BackendSelectionTests(unittest.TestCase):
             "from app.services.catalog import result\n",
         )
         self.write("tests/unit/services/test_unrelated.py", "def test_other(): pass\n")
-        (self.root / "contracts").mkdir()
-        (self.root / "contracts/openapi.json").write_text(
+        (self.root / "src/contracts").mkdir()
+        (self.root / "src/contracts/openapi.json").write_text(
             json.dumps({"openapi": "3.1.0", "info": {"version": "1"}, "paths": {}})
         )
         self.commit()
@@ -191,7 +191,7 @@ class BackendSelectionTests(unittest.TestCase):
         self.assertEqual(selected["domains"], ["probe"])
         self.assertIn("tests/api/v1/probe/test_probe_api.py", selected["tests"])
         self.assertNotIn("tests/api/v1/catalog/test_catalog_api.py", selected["tests"])
-        contract = self.root / "contracts/openapi.json"
+        contract = self.root / "src/contracts/openapi.json"
         schema = json.loads(contract.read_text())
         schema["paths"]["/api/v1/probe"] = {
             "get": {"responses": {"200": {"description": "ok"}}}

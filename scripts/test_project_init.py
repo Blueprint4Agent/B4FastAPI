@@ -100,10 +100,10 @@ class ProjectInitializationTests(unittest.TestCase):
         self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
 
     def test_logo_copy_and_public_identity_excludes_features_and_secrets(self):
-        asset = self.root / "branding/logo.svg"
-        asset.parent.mkdir()
+        asset = self.root / "assets/branding/logo.svg"
+        asset.parent.mkdir(parents=True)
         asset.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
-        self.data["logo"] = "branding/logo.svg"
+        self.data["logo"] = "assets/branding/logo.svg"
         self.save()
         self.run_command("apply")
         child = self.root / "src/frontend"
@@ -133,7 +133,7 @@ class ProjectInitializationTests(unittest.TestCase):
             {"default_language": None},
             {"default_language": True},
             {"logo": "../logo.svg"},
-            {"logo": "branding/missing.png"},
+            {"logo": "assets/branding/missing.png"},
         ]
         original = dict(self.data)
         for value in variants:

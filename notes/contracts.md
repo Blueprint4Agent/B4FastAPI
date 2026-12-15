@@ -1,13 +1,13 @@
 # B4 API contract baseline
 
-This directory records the existing HTTP contract for a shared React frontend and
-alternative backend implementations. `openapi.json` is the versioned baseline;
+This guide records the existing HTTP contract for a shared React frontend and
+alternative backend implementations. `src/contracts/openapi.json` is the versioned baseline;
 this document covers behavior that TypeScript generation cannot express.
 
 ## Ownership and regeneration
 
 During this transition, FastAPI route/model declarations are the authoring source.
-Do not edit `openapi.json` or `src/frontend/src/api/generated/openapi.ts` manually.
+Do not edit `src/contracts/openapi.json` or `src/frontend/src/api/generated/openapi.ts` manually.
 The export uses OpenAPI 3.1 and the current API version `0.1.0`; it does not start
 the lifespan, run migrations, or connect to DB/Redis. The exported title is fixed
 to `B4 API` so deployment branding does not alter the baseline.
@@ -16,7 +16,7 @@ From the repository root, `make contract-export` updates the provider snapshot.
 When a frontend consumer adopts new endpoints, update its snapshot in a B4React PR
 with provenance/generated types/callers, then pin the merged child. A provider may
 add paths, methods and new components without changing the pinned consumer snapshot
-when every existing operation, component and global setting remains identical. See [update order](../notes/development.md).
+when every existing operation, component and global setting remains identical. See [update order](development.md).
 `make frontend-api-generate` uses only the child's own snapshot.
 
 Run `make verify-plan` / `make verify` before committing. `contract-check` validates
@@ -70,7 +70,7 @@ pass the same behavioral scenarios; publishing this file alone is insufficient.
   credentials and `X-CSRF-Bootstrap: 1`, then send `{}` with `X-CSRF-Token`.
   Cookie fallback requires a session-bound proof; fully explicit token/SID input
   remains supported. Bootstrap and successful refresh responses are `no-store`.
-  See [CSRF protection](../notes/authentication.md) for lifecycle and rollout requirements.
+  See [CSRF protection](authentication.md) for lifecycle and rollout requirements.
 - Successful refresh issues an access token, retains the existing refresh token
   and SID, extends server TTL, and reissues cookies according to the stored
   remember-me setting. This is **not refresh-token rotation**.
@@ -152,7 +152,7 @@ Verification accepts the existing language headers for the queued welcome messag
 
 `/api/v1/billing` provides bearer-or-application-API-key config, setup-session creation/status and
 customer-scoped card/Link cursor lists. No charges or local payment status are created.
-See [billing setup](../notes/billing.md) for exact retry and ownership semantics.
+See [billing setup](billing.md) for exact retry and ownership semantics.
 
 Subscription billing exposes authenticated plans, current subscription, checkout creation and owner-checked return status. Monetary amounts use minor currency units; clients send only plan/currency/request UUID, never price/customer/amount/URLs. Only paid=true confirms payment; current subscription is read from Stripe. Account deletion can return ACCOUNT_BILLING_REVIEW_REQUIRED for checkout history pending operator reconciliation.
 

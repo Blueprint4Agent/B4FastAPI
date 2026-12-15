@@ -190,7 +190,7 @@ the parent pointer change and initializing submodules again. CI never follows `-
 2. Check compatibility with the pinned consumer using `make contract-check`.
    Unused additions of paths/methods/components may remain provider-only; existing
    operations/components and global fields must remain exact. Existing schema field
-   additions are not automatically compatible. See [contract policy](../contracts/README.md).
+   additions are not automatically compatible. See [contract policy](contracts.md).
 3. When the frontend adopts an API or existing contracts change, use a B4React branch
    to update its snapshot, immutable provider provenance and generated types/callers.
    Run the child's `make verify-plan` then `make verify`.

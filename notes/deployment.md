@@ -1,6 +1,6 @@
 # Deployment runbook
 
-Start with [deployment configuration](../DEPLOY.md).
+Start with [deployment configuration](deploy.md).
 
 ## Monolithic server deployment
 

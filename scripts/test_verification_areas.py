@@ -34,7 +34,10 @@ class AreaTests(unittest.TestCase):
 
     def test_explicit_owners_exclude_unrelated_runtime_tools(self):
         cases = [
-            (True, "contracts/README.md", set()),
+            (True, "notes/contracts.md", set()),
+            (True, "src/contracts/openapi.json", {"contracts"}),
+            (False, "contracts/openapi.json", {"contracts"}),
+            (True, "assets/branding/logo.svg", {"branding", "deployment"}),
             (True, "AGENTS.md", {"governance"}),
             (True, ".agents/skills/commit/SKILL.md", {"governance"}),
             (True, ".agents/skills/pr/references/merge.md", {"governance"}),

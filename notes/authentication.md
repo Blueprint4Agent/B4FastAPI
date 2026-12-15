@@ -67,7 +67,7 @@ Environment examples use section dividers and a `Values` comment directly above 
 ## Administrator server status
 
 Only administrators may read server status. Keep secrets, connection strings and raw
-provider failures out of the response. Check the [API contract](../contracts/README.md)
+provider failures out of the response. Check the [API contract](contracts.md)
 for the public payload.
 
 ## Disabled feature boundaries

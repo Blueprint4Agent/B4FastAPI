@@ -47,12 +47,12 @@ def main() -> None:
             name="테스트 & Acme",
             short_name="테스트 & Acme",
             identifier="com.acme.desktop",
-            logo="branding/logo.svg",
+            logo="assets/branding/logo.svg",
             default_language="ko",
         )
         (root / "project.json").write_text(json.dumps(manifest))
-        (root / "branding").mkdir()
-        (root / "branding/logo.svg").write_text(
+        (root / "assets/branding").mkdir(parents=True)
+        (root / "assets/branding/logo.svg").write_text(
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="blue"/></svg>'
         )
         # Full env initialization has separate fixtures; reproduce the public CI/Docker build input here.

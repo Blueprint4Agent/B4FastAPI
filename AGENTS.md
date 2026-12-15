@@ -43,7 +43,7 @@ user limits publication. Review-only requests do not require publishing changes.
 
 When the developer requests initialization of this project (for example,
 `프로젝트 초기화하기`, `새 프로젝트 시작`, or `initialize this project`), read
-[the project onboarding flow](PROJECT_SETUP.md#agent-led-project-initialization) and start its staged intake.
+[the project onboarding flow](notes/project-setup.md#agent-led-project-initialization) and start its staged intake.
 This repository instruction is the trigger; no installed skill, slash command,
 GitHub event or application startup hook is required. Reuse answers already given,
 ask only the next missing stage, and apply the collected setup when intake is complete.
@@ -51,7 +51,7 @@ Requests to explain initialization or edit this workflow do not initialize the p
 For a resumed session, read `PROJECT_BRIEF.md` if present before asking questions.
 Distinguish actual setup from a rehearsal; use an independent disposable clone for
 trigger checks. Before applying or declaring completion, follow the mandatory
-[surface and rollback audit](PROJECT_SETUP.md#initialization-coverage-and-completion-audit), including UI/console/document
+[surface and rollback audit](notes/project-setup.md#initialization-coverage-and-completion-audit), including UI/console/document
 brand remnants, language behavior and evidence for every applicable surface.
 
 ## B4React integration

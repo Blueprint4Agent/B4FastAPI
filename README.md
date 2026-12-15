@@ -4,7 +4,7 @@ A FastAPI + React blueprint with authentication, typed API contracts and a repea
 workflow for agents and developers. Start with shared application patterns, then adapt
 the product identity and domain logic to your service.
 
-[Quick start](#quick-start) · [New project setup](PROJECT_SETUP.md) · [Deployment](DEPLOY.md) · [한국어](notes/ko/README.md)
+[Quick start](#quick-start) · [New project setup](notes/project-setup.md) · [Deployment](notes/deploy.md) · [한국어](notes/ko/README.md)
 
 ![B4A component library running locally in development mode](notes/assets/showcase-en.png)
 
@@ -70,7 +70,7 @@ Run `make verify-plan` to inspect scope and `make verify` to run checks. See `ma
 - [Backend engineering](src/backend/BACKEND.md)
 - [Backend tests](src/backend/TEST.md)
 - [Database recovery and migrations](src/backend/DB_BACKUP_RESTORE.md)
-- [API contract](contracts/README.md)
+- [API contract](notes/contracts.md)
 
 ## License
 

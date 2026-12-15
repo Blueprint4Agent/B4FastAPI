@@ -30,7 +30,7 @@ Primary deployment env file:
 The initializer generates random local credentials. For an existing deployment, retain its keys or explicitly configure a unique random `SECRET_KEY` in `docker/.env`.
 Generate one with `python3 -c "import secrets; print(secrets.token_urlsafe(48))"`.
 Review DB/Redis passwords, public APP_BASE_URL/CORS_ORIGINS and enabled integrations.
-Do not automatically replace existing keys; see [production key policy](notes/authentication.md).
+Do not automatically replace existing keys; see [production key policy](authentication.md).
 
 ## 3) Deployment Modes
 
@@ -247,7 +247,7 @@ container. Import that backup into the new volume and set the absolute `DB_NAME`
 verify accounts and the current Alembic revision before reopening traffic. Merely changing
 DB_NAME creates a different database; deployment does not automatically migrate old files.
 Keep the Compose project name stable, and do not run `docker compose down -v` when
-preserving data. See [backup/restore](src/backend/DB_BACKUP_RESTORE.md).
+preserving data. See [backup/restore](../src/backend/DB_BACKUP_RESTORE.md).
 
 ## Public HTTPS deployment and container permissions
 
@@ -278,7 +278,7 @@ VITE_PUBLIC_SITE_URL=https://app.example.com
 Then run `make docker-check` and `make docker-deploy`. On a **new** installation,
 `make docker-init PUBLIC_DOMAIN=app.example.com` creates this configuration and random
 local credentials with file mode 0600. It refuses existing files. See the
-[single-server AWS/Cloudflare runbook](notes/deployment.md) for prerequisites,
+[single-server AWS/Cloudflare runbook](deployment.md) for prerequisites,
 updates, image selection, status, backup and recovery boundaries.
 
 Caddy manages TLS certificates and blocks public metrics, Swagger/Redoc and
@@ -306,15 +306,15 @@ omitted. Project titles follow project.json via generated child identity. Custom
 projects use their own raster logo or omit images; they never inherit the template
 banner. Direct Docker builds can pass `--build-arg VITE_PUBLIC_SITE_URL=...` and
 `--build-arg VITE_SITE_DESCRIPTION=...`. Prebuilt images retain their build values.
-See [child sharing behavior](src/frontend/notes/sharing.md). Verify the resulting
+See [child sharing behavior](../src/frontend/notes/sharing.md). Verify the resulting
 HTML at the deployed origin and refresh provider preview caches as needed.
 
-Monolithic server deployment: [English](notes/deployment.md).
+Monolithic server deployment: [English](deployment.md).
 
 ## Public search pages
 
-Enable `VITE_PUBLIC_DISCOVERY=true` with `VITE_PUBLIC_SITE_URL` to build the default-template English/Korean introductions at /about/ and /about/ko/. Rebuild the image; restarting alone is insufficient. Optional `VITE_INDEXNOW_KEY` emits public ownership proof; `INDEXNOW_ENABLED=true` submits changed public URLs after successful deployment smoke checks. See [deployment, registration and retry instructions](notes/deployment.md).
+Enable `VITE_PUBLIC_DISCOVERY=true` with `VITE_PUBLIC_SITE_URL` to build the default-template English/Korean introductions at /about/ and /about/ko/. Rebuild the image; restarting alone is insufficient. Optional `VITE_INDEXNOW_KEY` emits public ownership proof; `INDEXNOW_ENABLED=true` submits changed public URLs after successful deployment smoke checks. See [deployment, registration and retry instructions](deployment.md).
 
 ## Public basePath
 
-For one FastAPI + bundled React image beneath a configurable Nginx prefix, follow [basePath deployment](notes/deployment.md).
+For one FastAPI + bundled React image beneath a configurable Nginx prefix, follow [basePath deployment](deployment.md).

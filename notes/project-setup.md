@@ -29,7 +29,7 @@ make project-check
 | `features.login` | Existing `LOGIN_ENABLED` backend switch |
 | `features.email` | Existing `EMAIL_ENABLED` backend switch |
 | `features.oauth` | Existing `OAUTH_ENABLED` backend switch |
-| `logo`, `logo_dark` | Optional trusted public image paths under `branding/` |
+| `logo`, `logo_dark` | Optional trusted public image paths under `assets/branding/` |
 
 Names accept letters, numbers, spaces and `_ . & ( ) -`, with limits of 60 and 16 characters. Email/OAuth require login. Enabling these switches does not provision email/OAuth providers: configure SMTP, provider credentials and callback URLs separately. Runtime feature visibility continues to come from the backend `/config` endpoint; no feature-setting UI is added.
 
@@ -43,8 +43,8 @@ Optional logo example:
   "short_name": "ACME",
   "identifier": "com.acme.desktop",
   "features": { "login": true, "email": false, "oauth": false },
-  "logo": "branding/logo.svg",
-  "logo_dark": "branding/logo-dark.svg"
+  "logo": "assets/branding/logo.svg",
+  "logo_dark": "assets/branding/logo-dark.svg"
 }
 ```
 
@@ -63,7 +63,7 @@ Initialization completion requires the [surface and rollback audit](#initializat
 ## Agent-led project initialization
 
 This is the repository's conversational setup procedure, entered through
-[AGENTS.md](AGENTS.md). A developer says **“프로젝트 초기화하기”** or
+[AGENTS.md](../AGENTS.md). A developer says **“프로젝트 초기화하기”** or
 **“initialize this project”** to an agent working in their copied/forked repository.
 An agent must read and follow AGENTS.md for this routing to work; this is not an
 executable listener or an automatic fork/clone event. Do not initialize the blueprint
@@ -147,9 +147,9 @@ file is not evidence that hardcoded UI/console/document references were handled.
    before updating the parent gitlink. Do not commit source edits on a detached child.
 2. **Apply identity.** Run `make init` and `make install` as needed, create/update
    public root `project.json` from the accepted values, and place approved source
-   logos under `branding/`. Run `make project-plan`, `make project-init`, then
+   logos under `assets/branding/`. Run `make project-plan`, `make project-init`, then
    `make project-check`. Preserve unrelated env values and configured secrets.
-   Follow [PROJECT_SETUP.md](PROJECT_SETUP.md) for schema, asset limits and ownership.
+   Follow [project-setup.md](project-setup.md) for schema, asset limits and ownership.
 3. **Implement screens.** Build the agreed first journey using the frontend domain,
    page-family and state/performance policies. Compare an existing peer page before
    adapting layout and components to the references. A reference establishes intent;
@@ -267,8 +267,8 @@ Search the actual project, not a remembered list of two branding keys. Search cu
 and prior names, abbreviations, slugs, browser titles and logo filenames. For example:
 
 ```sh
-rg -n -i 'b4a|blueprint4agent|blueprint4fastapi|b4fastapi|b4react' src/backend src/frontend/src src/frontend/public notes README.md AGENTS.md PROJECT_SETUP.md DEPLOY.md
-rg --files branding src/frontend/public notes/assets
+rg -n -i 'b4a|blueprint4agent|blueprint4fastapi|b4fastapi|b4react' src/backend src/frontend/src src/frontend/public notes README.md AGENTS.md project-setup.md DEPLOY.md
+rg --files assets/branding src/frontend/public notes/assets
 ```
 
 Also inspect the HTML/build generators and ignored generated branding inputs. Do not

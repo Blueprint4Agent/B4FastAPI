@@ -1,6 +1,6 @@
 # Application boundaries
 
-Follow [backend rules](../src/backend/BACKEND.md) and the [HTTP contract](../contracts/README.md).
+Follow [backend rules](../src/backend/BACKEND.md) and the [HTTP contract](contracts.md).
 
 | Layer | Responsibility |
 | --- | --- |
