@@ -3,10 +3,10 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.http.dependencies.language import PreferredLanguage
 from app.http.openapi import error_responses
-from app.routers.account import EMAIL_PATTERN, ResetPasswordResponse
+from app.routers.common.responses import ResetPasswordResponse
 from app.usecases.account_recovery.request_password_reset import request_reset
 from app.usecases.account_recovery.reset_password import reset
-from app.usecases.account_validation import validate_password
+from app.usecases.account_validation import EMAIL_PATTERN, validate_password
 
 
 class ForgotPasswordForm(BaseModel):

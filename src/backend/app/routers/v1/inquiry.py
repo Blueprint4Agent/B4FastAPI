@@ -5,11 +5,11 @@ from uuid import UUID
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.common.pagination import PageResponse
 from app.http.dependencies.authentication import AdminUser, CurrentUser
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
+from app.routers.common.responses import PageResponse
 from app.usecases.inquiry.change_status import change_status as change_status_action
 from app.usecases.inquiry.create import create as create_action
 from app.usecases.inquiry.detail import detail as detail_action

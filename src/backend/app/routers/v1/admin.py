@@ -8,8 +8,8 @@ from app.http.dependencies.authentication import AdminUser
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
-from app.routers.account import UserRole
-from app.routers.directory import AdminUserListResponse as AdminUserListResponse
+from app.routers.common.responses import AdminUserListResponse
+from app.routers.common.types import UserRole
 from app.usecases.admin.demo_access import require_demo_enabled
 from app.usecases.admin.demo_status import demo_status as demo_status_action
 from app.usecases.admin.demo_users import demo_users as demo_users_action

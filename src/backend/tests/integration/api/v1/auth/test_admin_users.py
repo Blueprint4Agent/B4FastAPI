@@ -8,7 +8,7 @@ from app.cli.manage_user_role import change_role
 from app.infrastructure.database.provider import get_db
 from app.modules.identity.infrastructure.schema import AuthIdentity
 from app.modules.user.infrastructure.schema import User
-from app.routers.account import UserRole
+from app.routers.common.types import UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 

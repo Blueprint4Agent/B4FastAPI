@@ -71,7 +71,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         auth = "app.http.dependencies.authentication"
         self.assertTrue(allowed("app.routers.v1.my_account", auth + ".SessionUser"))
         self.assertFalse(allowed("app.routers.v1.my_account", auth + ".get_current_user"))
-        self.assertFalse(allowed(auth, "app.routers.account.UserResponse"))
+        self.assertFalse(allowed(auth, "app.routers.common.responses.UserResponse"))
         self.assertTrue(allowed(auth, "app.usecases.principal.Principal"))
         self.assertFalse(allowed("app.http.responses.cookies", "app.http.dependencies.cookies.RefreshCookies"))
         self.assertTrue(allowed("app.http.dependencies.cookies", "app.http.responses.cookies.refresh_cookie_names"))
@@ -280,10 +280,10 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             app = root / "src/backend/app"
-            (app / "routers").mkdir(parents=True)
-            (app / "routers/account.py").write_text(models)
+            (app / "routers/common").mkdir(parents=True)
+            (app / "routers/common/responses.py").write_text(models)
             (app / "routers/list.py").write_text(
-                f"from app.routers.account import {imported}\n"
+                f"from app.routers.common.responses import {imported}\n"
             )
             with (
                 patch.object(checker, "ROOT", root),

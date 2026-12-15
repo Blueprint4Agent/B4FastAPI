@@ -19,7 +19,7 @@ DB_MODULES = (
     "databases",
 )
 AUTH_DEPS = "app.http.dependencies.authentication"
-SHARED_SCHEMAS = {"app.routers.account", "app.routers.billing", "app.routers.directory", "app.routers.api_key"}
+SHARED_SCHEMAS = {"app.routers.common.requests", "app.routers.common.responses", "app.routers.common.types"}
 SCHEMA_BASES = {"pydantic.BaseModel", "pydantic.RootModel", "enum.Enum", "enum.StrEnum", "enum.IntEnum"}
 
 
@@ -179,8 +179,10 @@ def modular_import_allowed(module: str, target: str) -> bool:
         )
     if module.startswith("app.routers.v1.") and parts[3] in ACCOUNT_ROUTES:
         workflow = parts[3]
-        if within(target, "pydantic") or target in {"app.common.pagination.PageResponse", "app.common.events.RealtimeEvent", "app.http.responses.sse.sse_frames"}:
+        if within(target, "pydantic") or target in {"app.common.events.RealtimeEvent", "app.http.responses.sse.sse_frames"}:
             return True
+        if target == "app.usecases.account_validation.EMAIL_PATTERN":
+            return workflow in {"account_recovery", "registration", "my_account", "sign_in"}
         if target == "app.usecases.account_validation.validate_password":
             return workflow in {"account_recovery", "registration", "my_account"}
         if target == "app.usecases.account_validation.normalize_location":
@@ -332,7 +334,7 @@ def main() -> int:
     classes = {}
     exports = {}
     for module, tree, refs in files.values():
-        if not (module in SHARED_SCHEMAS or module == "app.common.pagination"):
+        if module not in SHARED_SCHEMAS:
             continue
         bindings = {
             local: target if not direct or local != target.split(".")[0] else local
@@ -443,7 +445,6 @@ def main() -> int:
             if (
                 router
                 and any(within(target, group) for group in SHARED_SCHEMAS)
-                and target != "app.routers.account.EMAIL_PATTERN"
                 and (direct or target not in schemas)
             ):
                 reason = "routers may import model schemas/enums only, not ORM/repositories/modules"

@@ -4,8 +4,8 @@ from app.http.dependencies.authentication import DirectoryUser
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
-from app.routers.account import UserRole
-from app.routers.directory import AdminUserListResponse, UserRoleStatsResponse
+from app.routers.common.responses import AdminUserListResponse, UserRoleStatsResponse
+from app.routers.common.types import UserRole
 from app.usecases.user_directory.list_users import list_users
 from app.usecases.user_directory.role_stats import role_stats
 

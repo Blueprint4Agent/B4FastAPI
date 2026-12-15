@@ -3,8 +3,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.http.dependencies.language import PreferredLanguage
 from app.http.openapi import error_responses
-from app.routers.account import EMAIL_PATTERN, UserResponse
-from app.usecases.account_validation import validate_password
+from app.routers.common.responses import UserResponse
+from app.usecases.account_validation import EMAIL_PATTERN, validate_password
 from app.usecases.registration.register_user import signup as signup_action
 from app.usecases.registration.resend_verification_email import resend
 from app.usecases.registration.verify_email import verify

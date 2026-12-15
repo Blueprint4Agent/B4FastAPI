@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from app.cli.manage_user_role import change_role
-from app.routers.account import UserRole
+from app.routers.common.types import UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data

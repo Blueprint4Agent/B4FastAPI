@@ -51,7 +51,7 @@ from app.infrastructure.observability.startup_display import (
 )
 from app.infrastructure.observability.tracing import setup_tracing
 from app.infrastructure.redis.provider import redis_manager
-from app.routers.account import UserResponse
+from app.routers.common.responses import UserResponse
 from app.routers.v1 import (
     account_recovery,
     admin,

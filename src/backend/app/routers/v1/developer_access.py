@@ -7,7 +7,7 @@ from app.common.logging import get_logger
 from app.http.dependencies.authentication import CurrentUser
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
-from app.routers.api_key import APIKeyResponse
+from app.routers.common.responses import APIKeyResponse
 from app.usecases.developer_access.create_api_key import create
 from app.usecases.developer_access.delete_api_key import delete
 from app.usecases.developer_access.list_api_keys import list_keys

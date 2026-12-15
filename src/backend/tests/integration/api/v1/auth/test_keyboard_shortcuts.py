@@ -62,7 +62,7 @@ def test_keyboard_shortcuts_persist_per_account_and_reset(integration_client):
 
 
 def test_legacy_keyboard_binding_model_remains_accepted():
-    from app.routers.account import KeyboardShortcuts
+    from app.routers.common.types import KeyboardShortcuts
 
     legacy = KeyboardShortcuts.model_validate(
         {"toggleSidebar": ["b"], "openSettings": ["mod", "shift", "p"]}

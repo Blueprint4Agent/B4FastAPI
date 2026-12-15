@@ -6,7 +6,8 @@ from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.cache import no_store
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
-from app.routers.billing import BillingSetupForm, BillingSetupResponse as BillingSetupResponse
+from app.routers.common.requests import BillingSetupForm
+from app.routers.common.responses import BillingSetupResponse
 from app.usecases.billing_portal.create_portal_session import create_portal_session
 
 

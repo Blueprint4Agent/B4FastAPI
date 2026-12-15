@@ -5,7 +5,8 @@ from app.http.dependencies.client import CurrentClient
 from app.http.dependencies.forms import PasswordForm
 from app.http.openapi import error_responses
 from app.http.responses.cookies import REFRESH_COOKIE_HEADERS, set_refresh_cookies
-from app.routers.account import EMAIL_PATTERN, UserResponse
+from app.routers.common.responses import UserResponse
+from app.usecases.account_validation import EMAIL_PATTERN
 from app.usecases.sign_in.login import login as login_action
 
 

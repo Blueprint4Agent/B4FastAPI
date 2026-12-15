@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from app.http.dependencies.authentication import get_current_user
 from app.infrastructure.realtime.events import build_realtime_event
 from app.main import register_exception_handlers
-from app.routers.account import UserResponse
+from app.routers.common.responses import UserResponse
 from app.routers.v1 import events
 from app.routers.v1.events import RealtimeStreamEvent
 

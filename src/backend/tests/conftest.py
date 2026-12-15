@@ -23,7 +23,8 @@ from app.modules.credential.infrastructure.schema import Credential
 from app.modules.identity.infrastructure.schema import AuthIdentity
 from app.modules.notification.domain.mail import MailQueue
 from app.modules.user.infrastructure.schema import User
-from app.routers.account import UserResponse, UserRole
+from app.routers.common.responses import UserResponse
+from app.routers.common.types import UserRole
 from tests.fixtures.scenario_seed_data import (
     DEFAULT_SEED_PROFILE,
     SeedProfileSchema,

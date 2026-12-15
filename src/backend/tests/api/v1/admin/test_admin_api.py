@@ -19,7 +19,7 @@ from app.injection import container
 from app.main import register_exception_handlers
 from app.modules.admin.domain.ports import DemoCache
 from app.modules.billing.interface import BillingModule
-from app.routers.account import UserRole
+from app.routers.common.types import UserRole
 from app.routers.v1.admin import AdminStatusResponse, router
 from app.usecases.admin.status import status as status_action
 from app.usecases.health import get_readiness

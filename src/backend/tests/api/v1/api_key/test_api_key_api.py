@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.http.dependencies.authentication import get_current_user
 from app.main import register_exception_handlers
-from app.routers.account import UserResponse
+from app.routers.common.responses import UserResponse
 from app.routers.v1 import developer_access
 from app.routers.v1.developer_access import APIKeyResponse
 from tests.fixtures.api_contract_data import API_KEY_CREATE_PAYLOAD

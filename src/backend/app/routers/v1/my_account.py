@@ -7,13 +7,9 @@ from app.http.dependencies.authentication import CurrentUser, SessionUser
 from app.http.dependencies.language import AcceptLanguage, AppLanguage, PreferredLanguage
 from app.http.openapi import error_responses
 from app.http.responses.cookies import clear_refresh_cookies
-from app.routers.account import (
-    EMAIL_PATTERN,
-    KeyboardShortcuts,
-    ResetPasswordResponse,
-    UserResponse,
-)
-from app.usecases.account_validation import normalize_location, validate_password
+from app.routers.common.responses import ResetPasswordResponse, UserResponse
+from app.routers.common.types import KeyboardShortcuts
+from app.usecases.account_validation import EMAIL_PATTERN, normalize_location, validate_password
 from app.usecases.my_account.change_password import change_password as change_password_action
 from app.usecases.my_account.delete_account import delete_account
 from app.usecases.my_account.photo import delete_photo, read_photo, upload_photo

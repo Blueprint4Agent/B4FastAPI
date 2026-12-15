@@ -3,11 +3,11 @@ from datetime import datetime
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
-from app.common.pagination import PageResponse
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
+from app.routers.common.responses import PageResponse
 from app.usecases.inbox.get_summary import summary as summary_action
 from app.usecases.inbox.list_items import list_items
 from app.usecases.inbox.read_all import read_all as read_all_action

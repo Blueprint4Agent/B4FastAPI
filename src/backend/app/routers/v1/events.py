@@ -8,7 +8,7 @@ from app.common.events import RealtimeEvent
 from app.http.dependencies.authentication import CurrentUser
 from app.http.openapi import error_responses
 from app.http.responses.sse import sse_frames
-from app.routers.api_key import APIKeyResponse
+from app.routers.common.responses import APIKeyResponse
 from app.usecases.events import stream_events as stream_events_action
 
 

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app.config.runtime import application_config
 from app.http.dependencies.authentication import get_current_directory_user, get_current_user
 from app.main import ACCOUNT_ROUTERS, register_exception_handlers
-from app.routers.account import UserResponse
+from app.routers.common.responses import UserResponse
 from app.routers.v1 import my_account, oauth, registration, session, sign_in, user_directory
 from tests.fixtures.api_contract_data import (
     AUTH_PASSWORD_POLICY_CASES,

@@ -1,10 +1,7 @@
-from datetime import datetime
 from enum import StrEnum
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-
-from app.usecases.account_validation import EMAIL_PATTERN as EMAIL_PATTERN
 
 
 class UserRole(StrEnum):
@@ -48,24 +45,3 @@ class KeyboardShortcuts(BaseModel):
             if len({frozenset(keys) for keys in resolved}) != len(resolved):
                 raise ValueError("Shortcut bindings must be distinct on every platform.")
         return self
-
-
-class UserResponse(BaseModel):
-    bio: str | None = None
-    location: str | None = None
-    has_password: bool = False
-    id: int
-    email: str
-    name: str
-    role: UserRole
-    profile_image_url: str | None = None
-    keyboard_shortcuts: KeyboardShortcuts | None = None
-    oauth_providers: list[str] = Field(default_factory=list)
-    is_verified: bool
-    created_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class ResetPasswordResponse(BaseModel):
-    message: str

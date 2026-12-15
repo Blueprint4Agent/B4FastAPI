@@ -12,7 +12,8 @@ from app.injection import container
 from app.modules.identity.infrastructure.schema import AuthIdentity
 from app.modules.session.domain.token import TokenProvider
 from app.modules.user.infrastructure.schema import RoleChangeAudit, User
-from app.routers.account import UserResponse, UserRole
+from app.routers.common.responses import UserResponse
+from app.routers.common.types import UserRole
 from app.usecases.startup.bootstrap import initialize
 from app.usecases.startup.client_profile import client_config
 from tests.fixtures.credentials import stored_digest
