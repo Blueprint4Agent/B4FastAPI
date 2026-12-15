@@ -29,8 +29,7 @@ from app.core.observability.startup_display import (
     startup_step,
 )
 from app.infrastructure.database.migrations import run_startup_schema_migrations
-from app.services.admin import DEMO_SNAPSHOTS
-from app.usecases import startup
+from app.usecases import admin, startup
 from app.usecases.contracts.account import UserResponse
 
 logger = get_logger("app.main")
@@ -38,7 +37,7 @@ logger = get_logger("app.main")
 
 @asynccontextmanager
 async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
-    await DEMO_SNAPSHOTS.reset()
+    await admin.reset_demo_cache()
     await INTEGRATION_HEALTH.reset()
     STARTUP_CHECKS.clear()
     try:
@@ -94,7 +93,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("Application startup sequence complete.")
         yield
     finally:
-        await DEMO_SNAPSHOTS.reset()
+        await admin.reset_demo_cache()
         await INTEGRATION_HEALTH.reset()
         try:
             with shutdown_step("database"):

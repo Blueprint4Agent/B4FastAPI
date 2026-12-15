@@ -46,6 +46,7 @@ src/backend/
         celery.py
         storage.py
     bindings/
+      admin.py
       inbox.py
       inquiry.py
       access.py
@@ -65,6 +66,7 @@ src/backend/
         domain/
         infrastructure/
     usecases/
+      admin/
       inbox/
       inquiry/
       billing_webhook/
@@ -147,8 +149,6 @@ src/backend/
         user_directory.py
         developer_access.py
         events.py
-    services/
-      admin.py
     utils/
       cookies.py
     deps.py
@@ -201,13 +201,14 @@ src/backend/
 
 - `app/routers/`
 1. HTTP transport layer only (request parsing, response mapping, status/response declarations)
-2. Calls service methods and lets domain exceptions propagate to the global app handler
+2. Calls public use cases and lets domain exceptions propagate to the global app handler
 3. Must not contain domain business orchestration logic
 
-- `app/services/`
-1. Domain business logic and orchestration layer
-2. Composes repositories, utils, Redis, and external APIs into use-case outcomes; relational CRUD goes through repositories only
-3. Handles domain/repository failures; SQLAlchemy/driver error interpretation belongs to repositories
+- `app/usecases/` and `app/modules/`
+1. Public workflow packages wire operations to module interfaces. Modules enforce policy and use their own repository or adapter ports.
+2. The admin router exposes status and two demo reads. The admin module receives a status probe, a demo cache and a keyed alias generator. The probe reads request-scoped storage and shared health checks.
+3. User and Identity read separate projections in one transaction. The demo policy masks identifiers, rounds dates to UTC days and removes connection addresses before caching. Only aliases are searchable.
+4. Concurrent reads share a 30-second snapshot per process. Check demo access before and after loading. Clear snapshots at startup and shutdown.
 
 - `app/utils/`
 1. Reusable technical helpers shared across services
@@ -273,7 +274,7 @@ src/backend/
 
 1. `app/infrastructure/database/session.py` initializes DB engine/session factory
 2. `app/models/*` defines SQLAlchemy models and schema metadata
-3. `app/services/*` executes domain operations using model/repository functions
+3. Modules access persistence through their own repository interfaces.
 
 - Migration/versioning path:
 
@@ -292,7 +293,7 @@ flowchart TD
     B --> C[Alembic Upgrade]
     C --> D[Database Schema]
     E[App Runtime app/infrastructure/database/session.py] --> D
-    F[Services app/services/*] --> G[Models/Repositories app/models/*]
+    F[Modules] --> G[Repositories]
     G --> E
 ```
 
@@ -317,71 +318,30 @@ The `sign_in`, `oauth` and `session` packages only re-export their inputs and ac
 Each action injects shared ports into its operation. Session issues the session ID and
 requires CSRF proof if either refresh credential comes from a cookie.
 Guards call `request_access` and development provisioning uses `startup`.
-These workflows replace the service step in the legacy guidance below. Their routers
+Workflow routers
 cannot access models, services, modules, repositories or application state.
 Pydantic reads only public fields from the operation result. Link declared `@errors`
 to the endpoint with `@errors_from`. Swagger combines these with dependency failures
 as per-status examples in `/docs/openapi.json`. The client schema stays at `/openapi.json`.
 
-## 0.3) Router-Service-Util-DB Relationship
+## 0.3) Request flow
 
 ```mermaid
 flowchart LR
-    R[Router app/routers/v1/*]
-    S[Service app/services/*]
-    U[Util app/utils/*]
-    P[Repository app/models/*]
-    D[(Database)]
-    X[External MSA/API]
-    E[Domain Error app/core/error/*]
-
-    R --> S
-    S --> U
-    S --> P
-    P --> D
-    S --> X
-    S --> E
-    E --> R
-```
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as Client
-    participant R as Router
-    participant S as Service
-    participant U as Util
-    participant P as Repository
-    participant DB as Database
-    participant X as External MSA/API
-    participant M as App Main Handler
-
-    C->>R: HTTP Request
-    R->>S: Call service method
-    S->>U: Use shared utility
-    S->>P: Request persistence operation
-    P->>DB: Query/Write and commit/rollback
-    P-->>S: Result or translated persistence failure
-    S->>X: Call external API (optional)
-    alt Success
-        S-->>R: Domain result DTO/model
-        R-->>C: HTTP Response
-    else Domain failure
-        S-->>R: Domain exception (ServiceException)
-        R-->>C: Exception propagation
-        M-->>C: HTTP error via registered exception handler
-    end
+    R[Router] --> U[Use case] --> M[Module]
+    M --> P[Repository] --> D[(DB)]
+    M --> A[Adapter] --> X[Provider]
 ```
 
 ## Relational persistence boundary (required)
 
-- Services, routers and authentication dependencies must not acquire/accept DB sessions or execute relational
+- Use cases, module logic, routers and authentication dependencies must not acquire/accept DB sessions or execute relational
   CRUD/transaction methods (`add`, `get`, `execute`, `scalar`, `scalars`, `delete`,
   `flush`, `refresh`, `commit`, `rollback`, `begin`). Importing session factories,
-  SQL/query builders, SQLAlchemy exceptions, or database drivers into services is
+  SQL/query builders, SQLAlchemy exceptions, or database drivers into these layers is
   prohibited for those operations, including through helpers or aliases.
 - Put SQL predicates, joins, ordering, paging, locks and ORM persistence assignments
-  in repositories under `app/models/`. Services pass business inputs and consume
+  in module repositories or remaining legacy repositories in `app/models/`. Modules consume
   results; do not move query code into a service-private helper to evade the rule.
 - Keep transactions inside the repository. A repository-owned locking context may
   span a provider call when required for consistency, but must never expose its DB
@@ -390,7 +350,7 @@ sequenceDiagram
 - Repository error translation must preserve existing domain codes and causal
   chains. A service may use a storage-independent repository error when it must
   decide compensation; a failed commit is not proof of rollback.
-- Business policy/orchestration stays in services. Repositories may enforce
+- Use cases orchestrate module operations. Modules own business policy. Repositories may enforce
   transactional invariants, ownership predicates and atomic multi-table operations;
   they must not call services, send mail, publish realtime events or call providers.
 - Redis operations are outside this relational boundary. Infrastructure health
@@ -572,9 +532,9 @@ New API behavior should follow this path:
 
 1. Request enters `app/routers/v1/*`.
 2. Auth/session/request context is resolved through `app/deps.py`.
-3. Router delegates business work to `app/services/*`.
-4. Service requests relational reads/writes through repositories; repositories own DB sessions and transactions.
-5. Service returns a domain result or raises a domain exception.
+3. The router calls the matching public use case.
+4. Modules request relational reads/writes through repositories; repositories own DB sessions and transactions.
+5. The module returns a domain result or raises a domain exception.
 6. Router/global handlers map the result or error to the HTTP response.
 
 Routers should not shortcut this loop by embedding service orchestration, direct DB policy, or ad hoc error response construction.
@@ -1020,8 +980,8 @@ Migration 0014 adds nullable users.keyboard_shortcuts JSON. Validation bounds ke
 
 ## Object storage
 
-Use the provider-neutral `infrastructure/object_storage/` interface through `get_object_storage`
-DI for domain file operations. `OBJECT_STORAGE_PROVIDER=local|s3|r2|supabase` selects
+Use the provider-neutral `infrastructure/object_storage/` interface through the request-scoped
+`request_storage` binding in infrastructure adapters. `OBJECT_STORAGE_PROVIDER=local|s3|r2|supabase` selects
 local I/O or shared S3 transport; the app lifespan owns its client. Follow the
 [storage guide](../../notes/object-storage.md) for settings, private access, bounded
 I/O, persistence and provider limitations. This foundation does not change profile

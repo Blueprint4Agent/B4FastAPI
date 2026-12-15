@@ -10,7 +10,7 @@ existing API/Base64 storage until domain integration; no new public file API exi
 ## Configuration
 
 Restart the API after changing settings. The app validates configuration, creates
-one provider during lifespan, exposes it through `get_object_storage` in `app/deps.py`,
+one provider during lifespan, binds it to `request_storage` for each request,
 and closes it on shutdown or subsequent startup failure. No buckets are created,
 no ACL is changed, and remote errors never fall back to local storage. Startup must
 pass `check_connection()` before serving: local creates a unique temporary file,
@@ -92,7 +92,7 @@ in development for local emulators. TLS verification remains enabled.
 
 `infrastructure/object_storage/base.py` defines `ObjectStorage`, immutable `ObjectMetadata`
 (key, byte size, content type), `StoredObject`, and sanitized `StorageError` codes.
-Domain service construction can receive `Depends(get_object_storage)`; non-HTTP
+Module adapters access `request_storage` from `app/common/providers/storage.py`. Non-HTTP
 workers can use `await create_object_storage(storage_config)` with `try/finally close()`.
 Do not instantiate provider SDKs in routers or models.
 

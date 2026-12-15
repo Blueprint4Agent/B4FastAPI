@@ -4,6 +4,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.common.providers.storage import request_storage
 from app.config.runtime import (
     application_config,
     billing_config,
@@ -15,8 +16,17 @@ from app.core.observability import health
 from app.deps import get_current_user
 from app.main import register_exception_handlers
 from app.routers.v1.admin import router
-from app.services.admin import AdminService
+from app.usecases import admin
 from app.usecases.contracts.account import UserRole
+
+
+async def status(storage=None):
+    token = request_storage.set(storage)
+    try:
+        return await admin.status()
+    finally:
+        request_storage.reset(token)
+
 
 pytestmark = pytest.mark.api_test
 
@@ -28,8 +38,12 @@ def isolated_provider_checks(monkeypatch):
     async def healthy():
         return None
 
-    monkeypatch.setattr("app.services.admin.INTEGRATION_HEALTH", IntegrationHealth())
-    monkeypatch.setattr("app.services.admin.mail_transport.check_connection", healthy)
+    monkeypatch.setattr(
+        "app.modules.admin.infrastructure.status.INTEGRATION_HEALTH", IntegrationHealth()
+    )
+    monkeypatch.setattr(
+        "app.modules.admin.infrastructure.status.mail_transport.check_connection", healthy
+    )
 
 
 @pytest.mark.parametrize("role,expected", [("admin", 200), ("manager", 403), ("user", 403)])
@@ -52,7 +66,7 @@ def test_status_role_contract(monkeypatch, role, expected):
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.services.admin.check_dependencies", healthy)
+    monkeypatch.setattr("app.modules.admin.infrastructure.status.check_dependencies", healthy)
     # When: the protected read endpoint is requested.
     response = TestClient(app).get("/api/v1/admin/status")
     # Then: the role guard and no-store successful response are enforced.
@@ -111,9 +125,9 @@ def test_environment_effective_flags(monkeypatch):
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.services.admin.check_dependencies", healthy)
+    monkeypatch.setattr("app.modules.admin.infrastructure.status.check_dependencies", healthy)
     # When: projecting the safe environment allowlist.
-    result = asyncio.run(AdminService().status())
+    result = asyncio.run(status())
     # Then: gates are effective and secrets never enter the schema.
     assert result.environment.developer_enabled
     assert not result.environment.oauth_enabled
@@ -129,7 +143,7 @@ def test_startup_evidence_is_not_inferred_from_enabled_flags(monkeypatch):
     from app.core.observability.startup_checks import STARTUP_CHECKS, record_startup_check
 
     # Given: no completed checks in a fresh process.
-    monkeypatch.setattr("app.services.admin.STARTUP_CHECKS", {})
+    monkeypatch.setattr("app.modules.admin.infrastructure.status.STARTUP_CHECKS", {})
 
     async def healthy():
         return {
@@ -137,18 +151,18 @@ def test_startup_evidence_is_not_inferred_from_enabled_flags(monkeypatch):
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.services.admin.check_dependencies", healthy)
+    monkeypatch.setattr("app.modules.admin.infrastructure.status.check_dependencies", healthy)
     # When / Then: unknown evidence remains unverified, regardless of configuration.
-    result = asyncio.run(AdminService().status())
+    result = asyncio.run(status())
     assert all(check.status == "unverified" for check in result.startup_checks.values())
     # Given: a completed SMTP handshake and configuration-only OAuth check.
-    monkeypatch.setattr("app.services.admin.STARTUP_CHECKS", STARTUP_CHECKS)
+    monkeypatch.setattr("app.modules.admin.infrastructure.status.STARTUP_CHECKS", STARTUP_CHECKS)
     previous = STARTUP_CHECKS.copy()
     try:
         record_startup_check("email", "ok")
         record_startup_check("oauth", "configured")
         # When / Then: the different verification levels and their times are preserved.
-        result = asyncio.run(AdminService().status())
+        result = asyncio.run(status())
         assert result.startup_checks["email"].status == "ok"
         assert result.startup_checks["email"].checked_at is not None
         assert result.startup_checks["oauth"].status == "configured"
@@ -170,7 +184,7 @@ def test_database_address_excludes_credentials_and_options(monkeypatch):
             "postgresql+asyncpg://private-user:private-password@db.internal:5433/private-name?sslmode=require"
         ),
     )
-    monkeypatch.setattr("app.services.admin.get_engine", lambda: engine)
+    monkeypatch.setattr("app.modules.admin.infrastructure.status.get_engine", lambda: engine)
     monkeypatch.setattr(redis_config, "REDIS_IN_MEMORY", False)
     monkeypatch.setattr(
         redis_config, "REDIS_URL", "redis://private-user:private-password@cache.internal:6380/2"
@@ -182,9 +196,9 @@ def test_database_address_excludes_credentials_and_options(monkeypatch):
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.services.admin.check_dependencies", healthy)
+    monkeypatch.setattr("app.modules.admin.infrastructure.status.check_dependencies", healthy)
     # When: returning the safe status projection.
-    result = asyncio.run(AdminService().status())
+    result = asyncio.run(status())
     # Then: address metadata is separate from credentials/database name/query options.
     assert result.connections[1].host == "db.internal"
     assert result.connections[1].port == 5433
@@ -222,8 +236,8 @@ def test_storage_metadata_allowlist_and_cached_probe(
     storage = AsyncMock()
 
     async def run():
-        first = await AdminService().status(storage)
-        second = await AdminService().status(storage)
+        first = await status(storage)
+        second = await status(storage)
         return first, second
 
     first, second = asyncio.run(run())
@@ -246,7 +260,7 @@ def test_storage_failure_is_sanitized_and_degrades_status(monkeypatch):
 
     storage = AsyncMock()
     storage.check_connection.side_effect = RuntimeError("private-token-and-endpoint")
-    result = asyncio.run(AdminService().status(storage))
+    result = asyncio.run(status(storage))
     assert result.status == "degraded"
     assert result.connections[-1].status == "failed"
     assert len(result.connections) == 4
@@ -257,21 +271,23 @@ def test_storage_failure_is_sanitized_and_degrades_status(monkeypatch):
 def test_admin_billing_probe_is_gated_cached_and_sanitized(monkeypatch, enabled):
     from unittest.mock import AsyncMock
 
-    from app.usecases import billing_catalog, integration_health
+    from app.bindings.billing import billing
     from app.usecases.contracts.billing_catalog import BillingConfigResponse
 
     config = BillingConfigResponse(enabled=enabled, livemode=False)
-    monkeypatch.setattr(billing_catalog, "config", AsyncMock(return_value=config))
+    monkeypatch.setattr(billing, "config", lambda: config)
     probe = AsyncMock(side_effect=RuntimeError("private provider response"))
-    monkeypatch.setattr(integration_health, "check_billing_connection", probe)
+    monkeypatch.setattr(admin, "check_billing_connection", probe)
     checks = {
         name: health.DependencyCheck(status="ok", latency_ms=1) for name in ("database", "redis")
     }
-    monkeypatch.setattr("app.services.admin.check_dependencies", AsyncMock(return_value=checks))
+    monkeypatch.setattr(
+        "app.modules.admin.infrastructure.status.check_dependencies", AsyncMock(return_value=checks)
+    )
 
     async def scenario():
         for _ in range(2):
-            result = await AdminService().status(AsyncMock())
+            result = await status(AsyncMock())
             assert result.integration_checks["billing"].status == (
                 "failed" if enabled else "disabled"
             )
@@ -282,3 +298,27 @@ def test_admin_billing_probe_is_gated_cached_and_sanitized(monkeypatch, enabled)
 
     asyncio.run(scenario())
     assert probe.await_count == int(enabled)
+
+
+def test_status_errors_are_public_codes_without_probe_details(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.bindings import admin as bindings
+    from app.deps import get_current_admin_user
+    from app.modules.admin.infrastructure.cache import AdminDemoSnapshots
+
+    app = FastAPI()
+    register_exception_handlers(app)
+    app.include_router(router, prefix="/api/v1/admin")
+    app.dependency_overrides[get_current_admin_user] = lambda: object()
+    monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
+    monkeypatch.setattr(bindings, "snapshots", AdminDemoSnapshots())
+    monkeypatch.setattr(
+        bindings.probe, "read", AsyncMock(side_effect=RuntimeError("private details"))
+    )
+    with TestClient(app) as client:
+        for path, code in (("status", "ADMIN_STATUS_FAILED"), ("demo/status", "ADMIN_DEMO_FAILED")):
+            result = client.get("/api/v1/admin/" + path)
+            assert result.status_code == 503
+            assert code in result.text
+            assert "private details" not in result.text

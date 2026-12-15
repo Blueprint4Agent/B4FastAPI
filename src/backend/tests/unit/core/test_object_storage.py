@@ -6,12 +6,11 @@ import pytest
 from botocore.exceptions import EndpointConnectionError
 from botocore.response import StreamingBody
 from botocore.stub import Stubber
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.common.providers.storage import object_storage_lifespan
-from app.deps import get_object_storage
 from app.infrastructure.object_storage.base import (
     ObjectStorage,
     StorageError,
@@ -345,16 +344,17 @@ def test_secrets_excluded_and_aws_credential_chain_allowed():
 
 def test_lifespan_dependency_and_cleanup_on_failure(tmp_path):
     """Scenario: application DI owns one provider and closes it even on downstream failure."""
-    # Given: an isolated app with the real storage lifespan and dependency.
+    # Given: an isolated app with the real storage lifespan.
     config = settings(OBJECT_STORAGE_LOCAL_ROOT=tmp_path)
     app = FastAPI(lifespan=lambda app: object_storage_lifespan(app, config))
 
     @app.get("/object")
-    async def read_object(storage: ObjectStorage = Depends(get_object_storage)):
+    async def read_object(request: Request):
+        storage: ObjectStorage = request.app.state.object_storage
         await storage.put("key", b"hello")
         return {"size": (await storage.get("key")).metadata.size}
 
-    # When: a request resolves DI through the application lifespan.
+    # When: a request uses storage initialized by the application lifespan.
     with TestClient(app) as client:
         storage = app.state.object_storage
         assert client.get("/object").json() == {"size": 5}

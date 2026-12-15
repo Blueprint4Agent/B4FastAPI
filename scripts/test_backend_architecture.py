@@ -60,14 +60,27 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
 
     def test_billing_probe_boundaries(self):
         allowed = checker.modular_import_allowed
-        for caller in ("app.bootstrap.lifespan", "app.services.admin",
+        for caller in ("app.bootstrap.lifespan", "app.routers.v1.admin",
                        "app.usecases.startup.initialize_billing",
                        "app.usecases.integration_health.check_billing_connection"):
             for target in ("app.services.billing.BillingService", "app.bindings.billing.payments",
                            "app.config.runtime.billing_config", "app.modules.billing.infrastructure.provider.StripeProvider"):
                 self.assertFalse(allowed(caller, target))
         self.assertTrue(allowed("app.bootstrap.lifespan", "app.usecases.startup"))
-        self.assertTrue(allowed("app.services.admin", "app.usecases.integration_health"))
+        self.assertTrue(allowed("app.usecases.admin", "app.usecases.integration_health.check_billing_connection"))
+
+    def test_admin_ownership(self):
+        allowed = checker.modular_import_allowed
+        route = "app.routers.v1.admin"
+        self.assertTrue(allowed(route, "app.usecases.admin"))
+        for target in ("app.services.admin.AdminService", "app.models.admin.AdminStatusResponse",
+                       "app.deps.StorageDependency", "app.bindings.admin.admin_module",
+                       "app.modules.admin.interface.AdminModule", "app.usecases.integration_health"):
+            self.assertFalse(allowed(route, target))
+        for target in ("app.modules.user.repository.UserRepository", "app.models.user.Users",
+                       "app.modules.identity.repository.IdentityRepository", "app.modules.admin.infrastructure.cache.AdminDemoSnapshots"):
+            self.assertFalse(allowed("app.modules.admin.module", target))
+            self.assertFalse(allowed("app.usecases.admin.demo_users", target))
 
     def test_billing_reconciliation_boundary(self):
         worker = "app.core.celery.billing"

@@ -25,6 +25,9 @@ class UserModuleImpl(UserModule):
     def __init__(self, repository: UserRepository):
         self._repository = repository
 
+    async def demo_accounts(self) -> list[dict]:
+        return await self._repository.demo_accounts()
+
     async def contacts(self, user_ids: tuple[int, ...]) -> dict[int, tuple[str, str]]:
         return await self._repository.contacts(user_ids)
 

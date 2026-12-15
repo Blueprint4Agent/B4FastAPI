@@ -78,13 +78,13 @@ ADAPTER_IMPORTS = {
 
 SESSION_WORKFLOWS = {"sign_in", "oauth", "session"}
 ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
-    "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog", "billing_account", "billing_subscription", "billing_invoices", "billing_portal", "billing_webhook",
+    "admin", "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog", "billing_account", "billing_subscription", "billing_invoices", "billing_portal", "billing_webhook",
 }
 
 # Public packages assemble operations from shared ports. Leaf use cases stay injectable.
 WORKFLOW_BINDINGS = {
     "access": "access_policy accounts attempt_budget authorization bootstrap_profile credentials identities keys users users_for_change",
-    "billing": "billing", "database": "transactions",
+    "admin": "admin_module", "billing": "billing", "database": "transactions",
     "notifications": "code_window notifications verification",
     "inbox": "inbox welcome_message",
     "inquiry": "inquiries",
@@ -118,7 +118,17 @@ def modular_import_allowed(module: str, target: str) -> bool:
     parts = module.split(".")
     dependency = target.split(".")
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
-    if module in {"app.bootstrap.lifespan", "app.services.admin"} and any(
+    if within(target,"app.services"):
+        return False
+    if module == "app.modules.admin.infrastructure.status" and target in {
+        "app.common.providers.database.get_engine", "app.common.providers.mail.mail_transport",
+        "app.common.providers.redis.cache_connection", "app.common.providers.storage.storage_connection",
+        "app.common.providers.storage.request_storage", "app.core.observability.health.check_dependencies",
+        "app.core.observability.integration_health.INTEGRATION_HEALTH",
+        "app.core.observability.startup_checks.STARTUP_CHECKS", "app.core.observability.startup_checks.StartupCheck",
+    }:
+        return True
+    if module == "app.bootstrap.lifespan" and any(
         within(target, path) for path in (
             "app.bindings.billing", "app.modules.billing", "app.services.billing",
             "app.config.runtime.billing_config",
@@ -126,6 +136,11 @@ def modular_import_allowed(module: str, target: str) -> bool:
     ):
         return False
     if module == "app.modules.billing.infrastructure.provider" and target == "app.core.observability.logging.get_logger":
+        return True
+    if module == "app.usecases.admin" and target in {
+        "app.usecases.integration_health.check_billing_connection",
+        "app.modules.admin.exceptions.StatusFailed", "app.modules.admin.exceptions.DemoFailed",
+    }:
         return True
     if module == "app.usecases.integration_health":
         return within(target, module) or target == "app.bindings.billing.billing"
@@ -141,9 +156,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
             return len(dependency) == 5 and dependency[3] in {"account", workflow}
         if within(target, "app.usecases"):
             return target == f"app.usecases.{workflow}"
-        if module == "app.deps" and target == "app.infrastructure.object_storage.base.ObjectStorage":
-            return True
-        if workflow == "inquiry" and target == "app.deps.get_current_admin_user":
+        if workflow in {"inquiry", "admin"} and target == "app.deps.get_current_admin_user":
             return True
         if standard or within(target, "fastapi"):
             return True

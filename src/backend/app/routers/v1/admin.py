@@ -2,45 +2,35 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 
-from app.core.error.admin_exception import AdminErrorCode, admin_error_responses
-from app.core.error.auth_exception import AuthErrorCode, auth_error_responses
-from app.core.error.response_contracts import current_user_error_responses
-from app.deps import StorageDependency, get_current_admin_user
-from app.models.admin import AdminStatusResponse
+from app.core.observability.service import observe_service
+from app.deps import get_current_admin_user
+from app.routers.error_contracts import AccountRoute, errors_from
 from app.routers.list_query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
-from app.services.admin import AdminService, require_demo_enabled
+from app.usecases import admin
 from app.usecases.contracts.account import UserResponse, UserRole
-from app.usecases.contracts.user_directory import AdminUserListResponse
+from app.usecases.contracts.admin import AdminStatusResponse, AdminUserListResponse
 
-router = APIRouter()
+router = APIRouter(route_class=AccountRoute)
 
 
-@router.get(
-    "/status",
-    response_model=AdminStatusResponse,
-    responses=current_user_error_responses(
-        {
-            **auth_error_responses(AuthErrorCode.INSUFFICIENT_ROLE),
-            **admin_error_responses(AdminErrorCode.STATUS_FAILED),
-        }
-    ),
-)
+@router.get("/status", response_model=AdminStatusResponse)
+@errors_from(admin.status)
+@observe_service("admin.status")
 async def status(
     response: Response,
     current_user: Annotated[UserResponse, Depends(get_current_admin_user)],
-    storage: StorageDependency,
-    service: AdminService = Depends(AdminService),
 ) -> AdminStatusResponse:
     response.headers["Cache-Control"] = "no-store"
-    return await service.status(storage)
+    return await admin.status()
 
 
 @router.get(
     "/demo/users",
     response_model=AdminUserListResponse,
-    dependencies=[Depends(require_demo_enabled)],
-    responses=admin_error_responses(AdminErrorCode.DEMO_DISABLED, AdminErrorCode.DEMO_FAILED),
+    dependencies=[Depends(admin.require_demo_enabled)],
 )
+@errors_from(admin.demo_users)
+@observe_service("admin.demo_users")
 async def demo_users(
     response: Response,
     page: PageQuery = 1,
@@ -48,10 +38,9 @@ async def demo_users(
     search: SearchQuery = "",
     role: UserRole | None = None,
     is_active: bool | None = None,
-    service: AdminService = Depends(AdminService),
 ) -> AdminUserListResponse:
     response.headers["Cache-Control"] = "no-store"
-    return await service.demo_users(
+    return await admin.demo_users(
         page=page, page_size=page_size, search=search, role=role, is_active=is_active
     )
 
@@ -59,13 +48,12 @@ async def demo_users(
 @router.get(
     "/demo/status",
     response_model=AdminStatusResponse,
-    dependencies=[Depends(require_demo_enabled)],
-    responses=admin_error_responses(AdminErrorCode.DEMO_DISABLED, AdminErrorCode.DEMO_FAILED),
+    dependencies=[Depends(admin.require_demo_enabled)],
 )
+@errors_from(admin.demo_status)
+@observe_service("admin.demo_status")
 async def demo_status(
     response: Response,
-    storage: StorageDependency,
-    service: AdminService = Depends(AdminService),
 ) -> AdminStatusResponse:
     response.headers["Cache-Control"] = "no-store"
-    return await service.demo_status(storage)
+    return await admin.demo_status()

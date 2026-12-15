@@ -12,11 +12,13 @@ from app.core.error import (
     ServiceException,
     service_exception_to_http,
 )
+from app.core.error.admin_exception import AdminErrorCode, AdminException
 from app.core.error.billing_exception import BillingErrorCode, BillingException
 from app.core.error.inbox_exception import InboxErrorCode, InboxException
 from app.core.error.inquiry_exception import InquiryErrorCode, InquiryException
 from app.core.observability.error_logging import exception_log_level
 from app.core.observability.logging import get_logger
+from app.modules.admin.exceptions import AdminError
 from app.modules.api_key.exceptions import APIKeyError
 from app.modules.authorization.exceptions import CredentialOwnerMismatch, CredentialsRequired
 from app.modules.billing.exceptions import BillingError
@@ -88,6 +90,11 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def inquiry_exception_handler(request: Request, exc: InquiryError):
         code = InquiryErrorCode[exc.code.removeprefix("INQUIRY_")]
         return await service_exception_handler(request, InquiryException(code))
+
+    @app.exception_handler(AdminError)
+    async def admin_exception_handler(request: Request, exc: AdminError):
+        code = AdminErrorCode[exc.code.removeprefix("ADMIN_")]
+        return await service_exception_handler(request, AdminException(code))
 
     @app.exception_handler(BillingError)
     async def billing_exception_handler(request: Request, exc: BillingError):

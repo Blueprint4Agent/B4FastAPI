@@ -19,6 +19,10 @@ class SqlIdentityRepository(IdentityRepository):
     def _db(self) -> AsyncSession:
         return self._session()
 
+    async def demo_logins(self) -> list[dict]:
+        rows = await self._db.execute(select(Row.user_id, Row.provider, Row.last_login_at))
+        return [dict(row) for row in rows.mappings()]
+
     async def register_email(self, user_id: int, email: str) -> None:
         self._db.add(Row(user_id=user_id, provider="email", identifier=email))
 

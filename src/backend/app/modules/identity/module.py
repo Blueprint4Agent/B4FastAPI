@@ -6,6 +6,9 @@ class IdentityModuleImpl(IdentityModule):
     def __init__(self, repository: IdentityRepository):
         self._repository = repository
 
+    async def demo_logins(self) -> list[dict]:
+        return await self._repository.demo_logins()
+
     async def register_email(self, user_id: int, email: str) -> None:
         await self._repository.register_email(user_id, email)
 

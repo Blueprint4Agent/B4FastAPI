@@ -46,6 +46,7 @@ src/backend/
         celery.py
         storage.py
     bindings/
+      admin.py
       inbox.py
       inquiry.py
       access.py
@@ -65,6 +66,7 @@ src/backend/
         domain/
         infrastructure/
     usecases/
+      admin/
       inbox/
       inquiry/
       billing_webhook/
@@ -147,8 +149,6 @@ src/backend/
         user_directory.py
         developer_access.py
         events.py
-    services/
-      admin.py
     utils/
       cookies.py
     deps.py
@@ -198,13 +198,14 @@ src/backend/
 
 - `app/routers/`
 1. HTTP 전송 계층만 담당 (요청 파싱, 응답 매핑, status/response 선언)
-2. 서비스 메서드 호출 및 도메인 예외를 전역 앱 핸들러로 전파
+2. 공개 유즈케이스 호출 및 도메인 예외를 전역 앱 핸들러로 전파
 3. 도메인 비즈니스 오케스트레이션 로직 포함 금지
 
-- `app/services/`
-1. 도메인 비즈니스 로직 및 오케스트레이션 계층
-2. 리포지토리, utils, Redis, 외부 API를 유스케이스 결과로 조합하며 관계형 CRUD는 리포지토리만 통해 수행
-3. 도메인/리포지토리 실패를 처리하며 SQLAlchemy/드라이버 오류 해석은 리포지토리가 담당
+- `app/usecases/` 및 `app/modules/`
+1. 공개 유즈케이스 패키지에서 모듈 인터페이스를 주입한다. 각 모듈은 정책을 검증하고 자기 도메인의 리포지토리와 어댑터를 사용한다.
+2. 관리자 라우터는 상태 조회와 두 데모 조회를 담당한다. 관리자 모듈에는 상태 점검, 데모 캐시, 가명 생성 인터페이스를 주입한다. 상태 점검은 요청별 스토리지와 공통 점검 기능을 사용한다.
+3. User와 Identity가 한 트랜잭션에서 각각 필요한 열만 조회한다. 데모 정책은 캐시 저장 전에 식별자를 가명으로 바꾸고 날짜를 UTC 일 단위로 줄이며 연결 주소를 제거한다. 검색은 가명에만 적용한다.
+4. 동시 요청은 프로세스별 30초 캐시를 공유한다. 조회 전후에 데모 활성 여부를 확인하고 앱 시작과 종료 시 캐시를 비운다.
 
 - `app/utils/`
 1. 서비스 간 공유 가능한 재사용 기술 헬퍼
@@ -270,7 +271,7 @@ src/backend/
 
 1. `app/infrastructure/database/session.py`에서 DB 엔진/세션 팩토리 초기화
 2. `app/models/*`에서 SQLAlchemy 모델/스키마 메타데이터 정의
-3. `app/services/*`에서 모델/리포지토리 함수를 사용해 도메인 연산 수행
+3. 모듈은 자체 리포지토리 인터페이스로 저장소에 접근한다.
 
 - 마이그레이션/버저닝 경로:
 
@@ -289,7 +290,7 @@ flowchart TD
     B --> C[Alembic Upgrade]
     C --> D[Database Schema]
     E[App Runtime app/infrastructure/database/session.py] --> D
-    F[Services app/services/*] --> G[Models/Repositories app/models/*]
+    F[Modules] --> G[Repositories]
     G --> E
 ```
 
@@ -319,73 +320,32 @@ Pydantic은 유즈케이스 결과에서 공개 필드만 읽습니다. 유즈�
 코드와 인증 의존성의 코드를 `@errors_from`으로 연결합니다. Swagger는
 `/docs/openapi.json`에서 상태별 예시를 보여 주고 생성용 `/openapi.json` 계약은 유지합니다.
 
-## 0.3) Router-Service-Util-DB 관계
+## 0.3) 요청 처리 흐름
 
 ```mermaid
 flowchart LR
-    R[Router app/routers/v1/*]
-    S[Service app/services/*]
-    U[Util app/utils/*]
-    P[Repository app/models/*]
-    D[(Database)]
-    X[External MSA/API]
-    E[Domain Error app/core/error/*]
-
-    R --> S
-    S --> U
-    S --> P
-    P --> D
-    S --> X
-    S --> E
-    E --> R
-```
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as Client
-    participant R as Router
-    participant S as Service
-    participant U as Util
-    participant P as Repository
-    participant DB as Database
-    participant X as External MSA/API
-    participant M as App Main Handler
-
-    C->>R: HTTP Request
-    R->>S: Call service method
-    S->>U: Use shared utility
-    S->>P: Request persistence operation
-    P->>DB: Query/Write and commit/rollback
-    P-->>S: Result or translated persistence failure
-    S->>X: Call external API (optional)
-    alt Success
-        S-->>R: Domain result DTO/model
-        R-->>C: HTTP Response
-    else Domain failure
-        S-->>R: Domain exception (ServiceException)
-        R-->>C: Exception propagation
-        M-->>C: HTTP error via registered exception handler
-    end
+    R[Router] --> U[Use case] --> M[Module]
+    M --> P[Repository] --> D[(DB)]
+    M --> A[Adapter] --> X[Provider]
 ```
 
 ## 관계형 저장소 책임 경계 (필수)
 
-- 서비스/라우터/인증 의존성은 DB 세션을 획득하거나 전달받아 관계형 CRUD·트랜잭션 메서드
+- 유즈케이스/모듈/라우터/인증 의존성은 DB 세션을 획득하거나 전달받아 관계형 CRUD·트랜잭션 메서드
   (`add`, `get`, `execute`, `scalar`, `scalars`, `delete`, `flush`, `refresh`,
   `commit`, `rollback`, `begin`)를 실행하면 안 됩니다. 이를 위한 세션 팩토리,
-  SQL/쿼리 빌더, SQLAlchemy 예외, DB 드라이버의 서비스 import도 금지합니다.
+  SQL/쿼리 빌더, SQLAlchemy 예외, DB 드라이버의 유즈케이스 및 모듈 로직 내 import도 금지합니다.
   별칭이나 헬퍼를 통한 우회도 같은 규칙을 적용합니다.
-- SQL 조건·조인·정렬·페이징·잠금·ORM 저장 속성 대입은 `app/models/`의
-  리포지토리가 담당합니다. 서비스는 업무 입력을 전달하고 결과를 사용하며,
-  쿼리를 서비스 private 메서드로 옮기는 것은 책임 분리가 아닙니다.
+- SQL 조건·조인·정렬·페이징·잠금·ORM 저장 속성 대입은 모듈 인프라 또는 이전 중인 `app/models/`의
+  리포지토리가 담당합니다. 모듈은 업무 입력을 전달하고 결과를 사용하며,
+  쿼리를 모듈 내부 메서드로 옮기는 것은 책임 분리가 아닙니다.
 - 트랜잭션은 리포지토리가 소유합니다. 일관성에 필요한 리포지토리 잠금 컨텍스트가
   외부 연동 호출을 감쌀 수 있지만 DB 세션을 노출하면 안 됩니다. 스냅샷 저장도
   리포지토리가 담당하며 원자적 삭제/outbox·CAS·커밋 결과 불명확 시 보상을 유지합니다.
 - DB 오류는 기존 도메인 코드와 원인 체인을 보존해 변환합니다. 서비스가 보상을
   결정해야 하면 DB 구현과 무관한 리포지토리 오류를 사용합니다. 커밋 실패가
   롤백 완료를 뜻하지는 않습니다.
-- 업무 정책·오케스트레이션은 서비스에 둡니다. 리포지토리는 트랜잭션 불변조건,
+- 유즈케이스는 흐름을 조율하고 모듈에서 업무 정책을 검증합니다. 리포지토리는 트랜잭션 불변조건,
   소유권 조건, 원자적 다중 테이블 작업을 처리할 수 있지만 서비스를 호출하거나
   메일·실시간 이벤트·외부 연동을 실행하면 안 됩니다.
 - Redis는 이 관계형 경계에서 제외합니다. 인프라 헬스 프로브는 core에 유지하며
@@ -552,9 +512,9 @@ flowchart LR
 
 1. 요청은 `app/routers/v1/*`로 진입
 2. auth/session/request context는 `app/deps.py`를 통해 해석
-3. 라우터는 비즈니스 작업을 `app/services/*`에 위임
-4. 서비스는 관계형 읽기/쓰기를 리포지토리에 요청하고 DB 세션과 트랜잭션은 리포지토리가 소유
-5. 서비스는 도메인 결과를 반환하거나 도메인 예외를 발생
+3. 라우터는 해당 공개 유즈케이스를 호출
+4. 모듈은 관계형 읽기/쓰기를 리포지토리에 요청하고 DB 세션과 트랜잭션은 리포지토리가 소유
+5. 모듈은 도메인 결과를 반환하거나 도메인 예외를 발생
 6. 라우터/전역 핸들러는 결과 또는 에러를 HTTP 응답으로 매핑
 
 라우터가 서비스 오케스트레이션, 직접 DB 정책, 임의 에러 응답 생성을 포함해 이 루프를 우회하면 안 됩니다.
@@ -960,8 +920,7 @@ null을 보내면 두 기능 모두 기본값으로 복원됩니다. 사용자 �
 
 ## 오브젝트 스토리지
 
-도메인의 파일 작업은 `infrastructure/object_storage/` 공통 인터페이스와 `get_object_storage`
-DI를 사용합니다. `OBJECT_STORAGE_PROVIDER=local|s3|r2|supabase`로 선택하며 클라이언트는
+모듈 인프라는 요청별 `request_storage`로 공통 `ObjectStorage` 인터페이스를 사용합니다. `OBJECT_STORAGE_PROVIDER=local|s3|r2|supabase`로 선택하며 클라이언트는
 앱 lifespan에서 생성/종료합니다. [설정·저장·접근 정책](../object-storage.md)을 따릅니다.
 프로필 사진 API/저장 방식은 아직 변경하지 않습니다. 이미지 정책과 DB/정리 처리는
 도메인 서비스에 두고 제공자에 결합하지 않습니다.

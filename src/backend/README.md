@@ -29,18 +29,9 @@ Current locale example (`ko`): `docs/ko/backend/README.md`, `docs/ko/backend/BAC
 
 ```mermaid
 flowchart LR
-    R[Router app/routers/v1/*]
-    S[Service app/services/*]
-    U[Util app/utils/*]
-    P[Repository app/models/*]
-    D[(Database)]
-    X[External MSA/API]
-
-    R --> S
-    S --> U
-    S --> P
-    P --> D
-    S --> X
+    R[Router] --> U[Use case] --> M[Module]
+    M --> P[Repository] --> D[(DB)]
+    M --> A[Adapter] --> X[Provider]
 ```
 
 ## 2) Setup

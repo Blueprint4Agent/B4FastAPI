@@ -1,8 +1,5 @@
 """Supply policy values without exposing environment objects to request handlers."""
 
-import hashlib
-import hmac
-
 from app.common.providers.database import transactions
 from app.common.providers.redis import get_redis_client
 from app.config.runtime import (
@@ -54,12 +51,6 @@ login_attempts: LoginAttemptRepository = RedisLoginAttemptRepository(
     get_redis_client, attempts_config.LOGIN_LOCKED_MINUTES
 )
 api_key_hasher: APIKeyHasher = HMACAPIKeyHasher(session_config.SECRET_KEY)
-
-
-def demo_user_token(user_id: int) -> str:
-    return hmac.new(
-        session_config.SECRET_KEY.encode(), f"admin-demo-user:{user_id}".encode(), hashlib.sha256
-    ).hexdigest()[:12]
 
 
 def bootstrap_profile() -> tuple[str, str]:

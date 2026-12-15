@@ -263,3 +263,17 @@ def test_webhook_swagger_errors_do_not_require_login(contract_app):
     assert (
         "BILLING_WEBHOOK_UNAVAILABLE" in responses["503"]["content"]["application/json"]["examples"]
     )
+
+
+def test_admin_swagger_separates_protected_and_demo_errors(contract_app):
+    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    for path in ("status", "demo/users", "demo/status"):
+        responses = paths["/api/v1/admin/" + path]["get"]["responses"]
+        demo = path.startswith("demo/")
+        assert ("401" in responses) == (not demo)
+        error = "ADMIN_DEMO_FAILED" if demo else "ADMIN_STATUS_FAILED"
+        assert set(responses["503"]["content"]["application/json"]["examples"]) == {error}
+        if demo:
+            assert (
+                "ADMIN_DEMO_DISABLED" in responses["404"]["content"]["application/json"]["examples"]
+            )

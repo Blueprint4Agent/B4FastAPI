@@ -8,7 +8,8 @@ from sqlalchemy import select
 from app.common.providers.database import get_db
 from app.config.runtime import application_config
 from app.models.user import User
-from app.services.admin import AdminDemoSnapshots, AdminService
+from app.modules.admin.infrastructure.cache import AdminDemoSnapshots
+from app.usecases import admin
 from tests.fixtures.payload_data import build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -71,13 +72,13 @@ def test_public_demo_masks_identity_and_searches_only_aliases(integration_client
 
 def test_demo_server_status_redacts_hosts_without_mutating_admin(monkeypatch):
     """Scenario: shared real health evidence is copied before public redaction."""
-    # Given: real admin service output from mocked dependency probes.
+    # Given: real admin status output from mocked dependency probes.
     from app.core.observability.health import DependencyCheck
 
     monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
-    monkeypatch.setattr("app.services.admin.DEMO_SNAPSHOTS", AdminDemoSnapshots())
+    monkeypatch.setattr("app.bindings.admin.snapshots", AdminDemoSnapshots())
     monkeypatch.setattr(
-        "app.services.admin.check_dependencies",
+        "app.modules.admin.infrastructure.status.check_dependencies",
         AsyncMock(
             return_value={
                 "database": DependencyCheck(status="ok", latency_ms=4),
@@ -87,15 +88,13 @@ def test_demo_server_status_redacts_hosts_without_mutating_admin(monkeypatch):
     )
 
     async def run():
-        original = await AdminService().status()
+        original = await admin.status()
         original.connections[1].host = "private-db.internal"
         original.connections[1].port = 5432
-        probe = AsyncMock(return_value=original)
-        monkeypatch.setattr(AdminService, "status", probe)
+        probe = AsyncMock(return_value=original.model_dump())
+        monkeypatch.setattr(admin, "_read_status", probe)
         # When: concurrent public requests inspect server health.
-        first, second = await asyncio.gather(
-            AdminService().demo_status(), AdminService().demo_status()
-        )
+        first, second = await asyncio.gather(admin.demo_status(), admin.demo_status())
         # Then: one probe supplies real statuses while private addresses remain admin-only.
         assert probe.await_count == 1
         assert first.status == original.status
@@ -114,7 +113,7 @@ def test_demo_status_is_public_but_off_switch_precedes_probe(integration_client,
 
     monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
     monkeypatch.setattr(
-        "app.services.admin.check_dependencies",
+        "app.modules.admin.infrastructure.status.check_dependencies",
         AsyncMock(
             return_value={
                 "database": DependencyCheck(status="ok", latency_ms=2),
@@ -137,7 +136,7 @@ def test_demo_status_is_public_but_off_switch_precedes_probe(integration_client,
 
 def test_demo_snapshot_failure_never_exposes_exception_or_stale_private_data(monkeypatch):
     """Scenario: failed projections return a typed safe error and are retried on next request."""
-    from app.core.error.admin_exception import AdminException
+    from app.modules.admin.exceptions import DemoFailed
 
     # Given: a projection that fails with a sensitive internal error message.
     async def run():
@@ -149,7 +148,7 @@ def test_demo_snapshot_failure_never_exposes_exception_or_stale_private_data(mon
         )
         # Then: one attempt is shared and neither exception nor failed data is cached.
         assert load.await_count == 1
-        assert all(isinstance(result, AdminException) for result in results)
+        assert all(isinstance(result, DemoFailed) for result in results)
         assert all("private-db-credential" not in str(result) for result in results)
         assert not snapshots.cache
         load.side_effect = None
@@ -160,3 +159,46 @@ def test_demo_snapshot_failure_never_exposes_exception_or_stale_private_data(mon
         assert not snapshots.cache and not snapshots.pending
 
     asyncio.run(run())
+
+
+def test_demo_rechecks_access_after_load_and_only_caches_public_fields(monkeypatch):
+    from app.bindings import admin as bindings
+    from app.modules.admin.exceptions import DemoDisabled
+
+    snapshots = AdminDemoSnapshots()
+    monkeypatch.setattr(bindings, "snapshots", snapshots)
+    monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
+
+    async def scenario():
+        async def load():
+            monkeypatch.setattr(application_config, "DEMO_ENABLED", False)
+            return {"connections": [{"host": "private.example", "port": 123}]}
+
+        with pytest.raises(DemoDisabled):
+            await bindings.admin_module().demo_status(load)
+        cached = snapshots.cache["status"][1]
+        assert cached["connections"] == [{"host": None, "port": None}]
+        await snapshots.reset()
+
+    asyncio.run(scenario())
+
+
+def test_demo_cache_expires_after_thirty_seconds(monkeypatch):
+    from app.modules.admin.infrastructure import cache
+
+    now = 100.0
+    monkeypatch.setattr(cache, "monotonic", lambda: now)
+
+    async def scenario():
+        nonlocal now
+        snapshots = AdminDemoSnapshots()
+        load = AsyncMock(side_effect=[["first"], ["second"]])
+        assert await snapshots.get("users", load) == ["first"]
+        now += 29
+        assert await snapshots.get("users", load) == ["first"]
+        now += 1
+        assert await snapshots.get("users", load) == ["second"]
+        assert load.await_count == 2
+        await snapshots.reset()
+
+    asyncio.run(scenario())

@@ -1,0 +1,70 @@
+from collections.abc import Awaitable, Callable
+from copy import deepcopy
+
+from .domain.policy import DemoPolicy, StatusPolicy
+from .domain.ports import DemoCache, StatusProbe
+from .exceptions import StatusFailed
+from .interface import AdminModule
+
+
+class AdminModuleImpl(AdminModule):
+    def __init__(
+        self,
+        probe: StatusProbe,
+        cache: DemoCache,
+        alias: Callable[[int], str],
+        demo_enabled: Callable[[], bool],
+        policy: StatusPolicy,
+    ):
+        self._probe = probe
+        self._cache = cache
+        self._alias = alias
+        self._demo_enabled = demo_enabled
+        self._policy = policy
+
+    def require_demo(self) -> None:
+        DemoPolicy.require_enabled(self._demo_enabled())
+
+    async def status(
+        self, *, enabled: bool, live: bool, billing_probe: Callable[[], Awaitable[None]]
+    ) -> dict:
+        try:
+            observed = await self._probe.read(
+                email_enabled=self._policy.email,
+                billing_enabled=enabled,
+                billing_probe=billing_probe,
+            )
+            return self._policy.report(observed, enabled=enabled, live=live)
+        except Exception:
+            raise StatusFailed() from None
+
+    async def demo_status(self, load: Callable[[], Awaitable[dict]]) -> dict:
+        self.require_demo()
+
+        async def public_status() -> dict:
+            return DemoPolicy.public_status(await load())
+
+        result = await self._cache.get("status", public_status)
+        self.require_demo()
+        return deepcopy(result)
+
+    def mask_users(self, accounts: list[dict], logins: list[dict]) -> list[dict]:
+        return DemoPolicy.mask(accounts, logins, self._alias)
+
+    async def demo_users(
+        self,
+        load: Callable[[], Awaitable[list[dict]]],
+        *,
+        page: int,
+        page_size: int,
+        search: str,
+        role: str | None,
+        is_active: bool | None,
+    ) -> dict:
+        self.require_demo()
+        items = await self._cache.get("users", load)
+        self.require_demo()
+        return DemoPolicy.page(items, page, page_size, search, role, is_active)
+
+    async def reset(self) -> None:
+        await self._cache.reset()

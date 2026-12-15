@@ -1,9 +1,8 @@
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends
 from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
 
-from app.infrastructure.object_storage.base import ObjectStorage
 from app.routers.error_contracts import errors_from
 from app.usecases import request_access
 from app.usecases.contracts.account import UserResponse
@@ -70,11 +69,3 @@ async def get_current_directory_user(
 ) -> UserResponse:
     await request_access.authorize(role=current_user.role.value, permission="directory_read")
     return current_user
-
-
-def get_object_storage(request: Request) -> ObjectStorage:
-    """Inject into domain services; never construct SDK clients in routers."""
-    return request.app.state.object_storage
-
-
-StorageDependency = Annotated[ObjectStorage, Depends(get_object_storage)]

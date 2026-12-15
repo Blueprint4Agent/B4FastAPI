@@ -3,8 +3,18 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from app.core.observability.integration_health import IntegrationCheck
-from app.core.observability.startup_checks import StartupCheck
+from .user_directory import AdminUserListResponse as AdminUserListResponse
+
+
+class StartupCheck(BaseModel):
+    status: Literal["ok", "configured", "disabled", "unverified"]
+    checked_at: datetime | None = None
+
+
+class IntegrationCheck(BaseModel):
+    status: Literal["ok", "failed", "timeout", "disabled"]
+    latency_ms: float | None = None
+    checked_at: datetime
 
 
 class AdminConnection(BaseModel):

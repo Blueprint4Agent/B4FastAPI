@@ -34,6 +34,14 @@ class SqlUserRepository(UserRepository):
     def _db(self) -> AsyncSession:
         return self._session()
 
+    async def demo_accounts(self) -> list[dict]:
+        rows = await self._db.execute(
+            select(Row.id, Row.role, Row.is_active, Row.is_verified, Row.created_at).order_by(
+                Row.id.desc()
+            )
+        )
+        return [dict(row) for row in rows.mappings()]
+
     async def contacts(self, user_ids: tuple[int, ...]) -> dict[int, tuple[str, str]]:
         if not user_ids:
             return {}
