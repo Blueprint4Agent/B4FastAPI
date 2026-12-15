@@ -14,7 +14,8 @@ from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.billing.infrastructure.schema import BillingCheckout
 from app.modules.billing.repository import BillingRepository
-from app.usecases import billing_subscription, startup
+from app.usecases.billing_subscription.sync_subscription import sync_subscription
+from app.usecases.startup.initialize_billing import initialize_billing
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
@@ -271,7 +272,7 @@ def test_unknown_subscription_and_pagination_never_look_free(integration_client,
     from app.modules.billing.exceptions import ReconciliationRequired
 
     with pytest.raises(ReconciliationRequired):
-        asyncio.run(billing_subscription.sync_subscription(owner))
+        asyncio.run(sync_subscription(owner))
     # A failed synchronization cannot turn the last known unknown plan into Free.
     assert (
         integration_client.get("/api/v1/billing/subscription", headers=headers).json()["plan"]
@@ -281,7 +282,7 @@ def test_unknown_subscription_and_pagination_never_look_free(integration_client,
 
 def test_startup_validates_recurring_prices(provider):
     # Given/When: subscription-enabled startup performs read-only price validation.
-    asyncio.run(startup.initialize_billing())
+    asyncio.run(initialize_billing())
     # Then: every price is checked and no customer or checkout is created.
     assert provider.v1.prices.retrieve_async.await_count == 4
     provider.v1.customers.create_async.assert_not_called()

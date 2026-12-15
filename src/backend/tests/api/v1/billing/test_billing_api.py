@@ -7,12 +7,11 @@ from fastapi.testclient import TestClient
 from app.config.runtime import billing_config
 from app.deps import get_current_user
 from app.main import register_exception_handlers
-from app.routers.v1.billing_account import router as account_router
+from app.routers.v1.billing_account import BillingSetupResponse, router as account_router
 from app.routers.v1.billing_catalog import router as catalog_router
 from app.routers.v1.billing_invoices import router as invoice_router
 from app.routers.v1.billing_portal import router as portal_router
 from app.routers.v1.billing_subscription import router as subscription_router
-from app.usecases.contracts.billing_account import BillingSetupResponse
 from tests.fixtures.billing_data import SETUP_REQUEST
 
 pytestmark = pytest.mark.api_test
@@ -37,7 +36,7 @@ def test_setup_success_passes_session_owner(billing_app, sample_user, monkeypatc
         return_value=BillingSetupResponse(id="cs_test_fixture", url="https://checkout.stripe.com/x")
     )
     billing_app.dependency_overrides[get_current_user] = lambda: sample_user
-    monkeypatch.setattr("app.usecases.billing_account.create_setup", create_setup)
+    monkeypatch.setattr("app.routers.v1.billing_account.create_setup_action", create_setup)
     # When: a valid setup request is posted.
     response = TestClient(billing_app).post("/api/v1/billing/setup-sessions", json=SETUP_REQUEST)
     # Then: a hosted URL is returned and no caller-selected user is used.

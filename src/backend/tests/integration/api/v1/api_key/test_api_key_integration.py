@@ -11,7 +11,7 @@ from app.config.runtime import session_config
 from app.infrastructure.database.provider import get_db
 from app.modules.api_key.infrastructure.schema import APIKey
 from app.modules.user.infrastructure.schema import User
-from app.usecases import request_access
+from app.usecases.request_access.authenticate_api_key import api_key
 from tests.fixtures.api_contract_data import API_KEY_CREATE_PAYLOAD
 from tests.fixtures.payload_data import (
     VALID_PASSWORD,
@@ -122,7 +122,7 @@ def test_legacy_key_counts_parallel_uses_and_rejects_expiry(integration_client):
             await db.commit()
             key_id = row.id
 
-        users = await asyncio.gather(*(request_access.api_key(f" {raw} ") for _ in range(6)))
+        users = await asyncio.gather(*(api_key(f" {raw} ") for _ in range(6)))
         assert all(user.id == owner and user.has_password for user in users)
         async with get_db() as db:
             row = await db.get(APIKey, key_id)

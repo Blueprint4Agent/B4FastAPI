@@ -8,13 +8,16 @@ import json
 from app.common.logging import get_logger
 from app.infrastructure.database.provider import dispose_db
 from app.modules.notification.exceptions import OutboxStorageError
-from app.usecases import notifications
+from app.usecases.notifications.list_failures import list_failures
+from app.usecases.notifications.retry_notification import (
+    retry_notification as retry_notification_action,
+)
 
 logger = get_logger("app.operator.notifications")
 
 
 async def retry_notification(key: str) -> bool:
-    changed = await notifications.retry_notification(key)
+    changed = await retry_notification_action(key)
     logger.warning(
         "Lifecycle mail retry requested (operator=%s, id=%s, queued=%s).",
         getpass.getuser(),
@@ -28,7 +31,7 @@ async def retry_notification(key: str) -> bool:
 async def _run(args: argparse.Namespace) -> list[dict] | bool:
     try:
         if args.command == "list":
-            return await notifications.list_failures(args.limit)
+            return await list_failures(args.limit)
         return await retry_notification(args.id)
     finally:
         await dispose_db()

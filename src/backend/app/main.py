@@ -48,12 +48,12 @@ from app.infrastructure.observability.startup_display import (
 )
 from app.infrastructure.observability.tracing import setup_tracing
 from app.infrastructure.redis.provider import redis_manager
-from app.routers.error_contracts import swagger_schema
+from app.routers.account import UserResponse
 from app.routers.exception_handlers import register_exception_handlers
 from app.routers.frontend import PrefixPathMiddleware, RuntimeStaticFiles, validate_frontend_path
-from app.routers.openapi import register_openapi_contracts
+from app.routers.openapi import register_openapi_contracts, swagger_schema
 from app.routers.v1 import (
-    account_routers,
+    account_recovery,
     admin,
     billing_account,
     billing_catalog,
@@ -65,13 +65,40 @@ from app.routers.v1 import (
     events,
     inbox,
     inquiry,
+    my_account,
+    oauth,
+    registration,
+    session,
+    sign_in,
+    user_directory,
 )
-from app.usecases import admin as admin_actions, startup
-from app.usecases.contracts.account import UserResponse
-from app.usecases.contracts.health import HealthCheckResult, ReadinessResponse
+from app.usecases.admin.demo_access import reset_demo_cache
 from app.usecases.health import get_readiness
+from app.usecases.startup.bootstrap import initialize
+from app.usecases.startup.client_profile import client_config
+from app.usecases.startup.initialize_billing import initialize_billing
+
+
+class HealthCheckResult(BaseModel):
+    status: Literal["ok"]
+
+
+class ReadinessResponse(BaseModel):
+    status: Literal["ok", "degraded"]
+    checks: dict[str, str]
+
 
 logger = get_logger("app.main")
+
+ACCOUNT_ROUTERS = (
+    registration.router,
+    sign_in.router,
+    oauth.router,
+    session.router,
+    my_account.router,
+    user_directory.router,
+    account_recovery.router,
+)
 
 
 class AppConfigResponse(BaseModel):
@@ -91,7 +118,7 @@ class AppConfigResponse(BaseModel):
 
 @asynccontextmanager
 async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
-    await admin_actions.reset_demo_cache()
+    await reset_demo_cache()
     await INTEGRATION_HEALTH.reset()
     STARTUP_CHECKS.clear()
     try:
@@ -132,7 +159,7 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             else "configured",
         )
         with startup_step("billing"):
-            billing_enabled = await startup.initialize_billing()
+            billing_enabled = await initialize_billing()
         record_startup_check("billing", "ok" if billing_enabled else "disabled")
         with startup_step("database", success="Ready"):
             startup_phase("database", "Migrating…")
@@ -143,11 +170,11 @@ async def application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.info("Database initialization complete.")
             app.state.bootstrap_user = None
             if not application_config.LOGIN_ENABLED:
-                app.state.bootstrap_user = UserResponse.model_validate(await startup.initialize())
+                app.state.bootstrap_user = UserResponse.model_validate(await initialize())
         logger.info("Application startup sequence complete.")
         yield
     finally:
-        await admin_actions.reset_demo_cache()
+        await reset_demo_cache()
         await INTEGRATION_HEALTH.reset()
         try:
             with shutdown_step("database"):
@@ -254,14 +281,17 @@ def create_app() -> FastAPI:
         readiness = await get_readiness()
         if readiness.status != "ok":
             return JSONResponse(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=readiness.model_dump()
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                content=ReadinessResponse.model_validate(
+                    readiness, from_attributes=True
+                ).model_dump(),
             )
         return readiness
 
     @app.get("/config", response_model=AppConfigResponse)
     async def config(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        return await startup.client_config(
+        return await client_config(
             app.state.bootstrap_user.id if app.state.bootstrap_user else None
         )
 
@@ -277,7 +307,7 @@ def create_app() -> FastAPI:
     app.include_router(inbox.router, prefix="/api/v1/inbox", tags=["Inbox"])
     app.include_router(inquiry.router, prefix="/api/v1/inquiries", tags=["Inquiries"])
     app.include_router(admin.router, prefix="/api/v1/admin", tags=["Admin"])
-    for router in account_routers:
+    for router in ACCOUNT_ROUTERS:
         app.include_router(router, prefix="/api/v1/auth", tags=["Auth"])
     app.include_router(developer_access.router, prefix="/api/v1/api-keys", tags=["API Keys"])
     app.include_router(billing_webhook.router, prefix="/api/v1/billing", tags=["Billing"])

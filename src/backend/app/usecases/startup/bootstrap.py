@@ -1,7 +1,10 @@
 from dataclasses import dataclass
 
-from app.common.transaction import transactional
+from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.infrastructure.application.interface import ApplicationInfo
+from app.injection import inject
+from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
 from app.modules.inbox.interface import InboxModule
@@ -43,3 +46,17 @@ class BootstrapAccount(BaseUseCase[Input, Output]):
             owner = user_id
         self._accounts.verify_bootstrap(account, owner, await self._credentials.has_record(user_id))
         return Output(account)
+
+
+@inject
+async def initialize(
+    *,
+    operation: BootstrapAccount,
+    transactions: Transactions,
+    access: AccessSettings,
+    application: ApplicationInfo,
+) -> dict:
+    access.require_bootstrap()
+    email, name = application.bootstrap_profile()
+    output = await transactions.execute(operation, Input(email, name))
+    return output.result

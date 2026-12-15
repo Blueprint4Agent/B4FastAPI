@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.injection import inject
 from app.modules.billing.interface import BillingModule
 
 
@@ -24,3 +25,9 @@ class ReconcileSubscriptions(BaseUseCase[Input, Output]):
             if not await self._billing.try_sync_subscription(user_id):
                 failed.append(user_id)
         return Output(tuple(failed))
+
+
+@inject
+async def reconcile_subscriptions(*, operation: ReconcileSubscriptions) -> tuple[int, ...]:
+    result = await operation.execute(Input())
+    return result.failed_user_ids

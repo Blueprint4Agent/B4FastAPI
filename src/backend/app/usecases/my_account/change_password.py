@@ -1,9 +1,15 @@
 from dataclasses import dataclass, field
 
-from app.common.transaction import transactional
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.common.exceptions import operation_failure
+from app.common.transaction import Transactions, transactional
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
+from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.session.interface import SessionModule
+from app.modules.user.exceptions import (
+    PasswordChangeFailed,
+)
 from app.modules.user.interface import UserChangeModule
 from app.modules.verification.interface import VerificationModule
 
@@ -41,3 +47,26 @@ class ChangePassword(BaseUseCase[Input, Output]):
         await self._session.revoke_all(user.id)
         await change_password()
         return Output(user.id)
+
+
+@operation_failure(PasswordChangeFailed)
+@errors(
+    "LOGIN_DISABLED",
+    "EMAIL_DISABLED",
+    "INVALID_CREDENTIALS",
+    "PASSWORD_CHANGE_CODE_INVALID",
+    "PASSWORD_CHANGE_FAILED",
+)
+@inject
+async def change_password(
+    *,
+    user_id: int,
+    code: str,
+    password: str,
+    operation: ChangePassword,
+    transactions: Transactions,
+    access: AccessSettings,
+) -> None:
+    data = Input(user_id, code, password)
+    access.require_email()
+    await transactions.execute(operation, data)

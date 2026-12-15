@@ -1,7 +1,9 @@
 from dataclasses import dataclass
 
-from app.common.transaction import transactional
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.common.transaction import Transactions, transactional
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
+from app.modules.authorization.interface import AccessSettings
 from app.modules.identity.interface import IdentityModule
 from app.modules.notification.interface import NotificationModule
 from app.modules.user.interface import UserModule
@@ -48,3 +50,18 @@ class RequestPasswordReset(BaseUseCase[Input, Output]):
             await self._notification.request_password_reset(
                 result.email, result.name, token, data.language
             )
+
+
+@errors("LOGIN_DISABLED", "EMAIL_DISABLED")
+@inject
+async def request_reset(
+    *,
+    email: str,
+    language: str,
+    operation: RequestPasswordReset,
+    transactions: Transactions,
+    access: AccessSettings,
+) -> None:
+    data = Input(email, language)
+    access.require_email()
+    await transactions.execute(operation, data)

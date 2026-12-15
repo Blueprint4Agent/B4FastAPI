@@ -6,10 +6,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.deps import get_current_directory_user, get_current_user
-from app.main import register_exception_handlers
-from app.routers.v1 import account_routers
-from app.usecases import my_account, oauth, registration, session, sign_in, user_directory
-from app.usecases.contracts.account import UserResponse
+from app.main import ACCOUNT_ROUTERS, register_exception_handlers
+from app.routers.account import UserResponse
+from app.routers.v1 import my_account, oauth, registration, session, sign_in, user_directory
 from tests.fixtures.api_contract_data import (
     AUTH_PASSWORD_POLICY_CASES,
     AUTH_REFRESH_REQUEST_PAYLOAD,
@@ -28,36 +27,31 @@ pytestmark = pytest.mark.api_test
 def account_actions(monkeypatch, sample_user):
     result = SimpleNamespace(
         user=sample_user,
-        user_id=sample_user.id,
+        session_id="test-session",
         providers=(),
         access_token=f"access-token-for-{sample_user.id}",
         refresh_token="refresh-token-for-test",
     )
-    monkeypatch.setattr(registration, "signup", AsyncMock(return_value=sample_user))
+    monkeypatch.setattr(registration, "signup_action", AsyncMock(return_value=sample_user))
     monkeypatch.setattr(
         sign_in,
-        "login",
-        AsyncMock(return_value=SimpleNamespace(response=result, session_id="test-session")),
+        "login_action",
+        AsyncMock(return_value=result),
     )
     monkeypatch.setattr(
         oauth,
-        "providers",
-        lambda: {
-            "providers": [{"provider": "google", "start_path": "/api/v1/auth/oauth/google/start"}]
-        },
+        "providers_action",
+        lambda: ("google",),
     )
-    monkeypatch.setattr(session, "logout", AsyncMock())
+    monkeypatch.setattr(session, "logout_action", AsyncMock())
     monkeypatch.setattr(
         session,
         "refresh",
         AsyncMock(
-            side_effect=lambda data: SimpleNamespace(
-                session_id=data.session_id,
-                response=SimpleNamespace(
-                    token_type="bearer",
-                    access_token="rotated-access-token",
-                    refresh_token=data.refresh_token or "refresh-token-mock-value",
-                ),
+            side_effect=lambda *, session_id, refresh_token, **_: SimpleNamespace(
+                session_id=session_id,
+                access_token="rotated-access-token",
+                refresh_token=refresh_token or "refresh-token-mock-value",
                 remember_me=False,
             )
         ),
@@ -73,7 +67,7 @@ def account_actions(monkeypatch, sample_user):
 def create_auth_test_client(user: UserResponse, with_user_auth: bool = False) -> TestClient:
     app = FastAPI()
     register_exception_handlers(app)
-    for router in account_routers:
+    for router in ACCOUNT_ROUTERS:
         app.include_router(router, prefix="/api/v1/auth")
     if with_user_auth:
         app.dependency_overrides[get_current_user] = lambda: user
@@ -83,7 +77,7 @@ def create_auth_test_client(user: UserResponse, with_user_auth: bool = False) ->
 def create_auth_admin_test_client(admin_user: UserResponse) -> TestClient:
     app = FastAPI()
     register_exception_handlers(app)
-    for router in account_routers:
+    for router in ACCOUNT_ROUTERS:
         app.include_router(router, prefix="/api/v1/auth")
     app.dependency_overrides[get_current_directory_user] = lambda: admin_user
     return TestClient(app)
@@ -113,7 +107,7 @@ def test_signup_prefers_x_app_language_header(sample_user: UserResponse):
         },
     )
     assert response.status_code == 200
-    assert registration.signup.await_args.args[0].language == "ko"
+    assert registration.signup_action.await_args.kwargs["language"] == "ko"
 
 
 def test_signup_validation_error_returns_422(sample_user: UserResponse):
@@ -192,6 +186,7 @@ def test_login_success_returns_token_contract(sample_user: UserResponse):
     # Then: login contract includes bearer tokens and user.
     assert response.status_code == 200
     payload = response.json()
+    assert "session_id" not in payload and "remember_me" not in payload
     assert payload["token_type"] == "bearer"
     assert payload["user"]["email"] == sample_user.email
     assert payload["access_token"]
@@ -236,6 +231,7 @@ def test_refresh_success_returns_token_contract(sample_user: UserResponse):
     # Then: refresh contract retains the refresh token supplied to the service.
     assert response.status_code == 200
     payload = response.json()
+    assert "session_id" not in payload and "remember_me" not in payload
     assert payload["token_type"] == "bearer"
     assert payload["access_token"] == "rotated-access-token"
     assert payload["refresh_token"] == AUTH_REFRESH_REQUEST_PAYLOAD["refresh_token"]
@@ -345,7 +341,7 @@ def test_keyboard_shortcuts_reject_anonymous_updates(sample_user):
 
 
 def test_login_contract_reads_nested_attributes_and_excludes_private_fields(sample_user):
-    from app.usecases.contracts.sign_in import LoginResponse
+    from app.routers.v1.sign_in import LoginResponse
 
     user = SimpleNamespace(**sample_user.model_dump(), password_hash="private", password="private")
     result = SimpleNamespace(

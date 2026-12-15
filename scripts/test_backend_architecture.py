@@ -14,7 +14,11 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_account_routes_only_see_the_matching_public_workflow(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.sign_in"
-        self.assertTrue(allowed(route, "app.usecases.sign_in"))
+        self.assertTrue(allowed(route, "app.usecases.sign_in.login.login"))
+        self.assertFalse(allowed(route, "app.usecases.sign_in"))
+        self.assertTrue(allowed(route, "pydantic.BaseModel"))
+        self.assertFalse(allowed("app.usecases.sign_in.login", "pydantic.BaseModel"))
+        self.assertFalse(allowed("app.usecases.sign_in.login", "app.routers.v1.sign_in.LoginResponse"))
         for target in (
             "app.services.auth.AuthService", "app.modules.user.interface.UserModule",
             "app.modules.user.users", "app.usecases.registration",
@@ -26,10 +30,27 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.usecases.sign_in.login", "app.modules.user.users"))
         self.assertFalse(allowed("app.modules.user.infrastructure.accounts", "app.models.api_key.APIKey"))
 
+    def test_usecase_package_stays_empty(self):
+        for source, expected in (
+            ("", 0),
+            ("from .login import login\n__all__ = ['login']", 1),
+            ("from .login import Input", 1),
+            ("async def login(): pass", 1),
+            ("from .login import login\nlogin()", 1),
+        ):
+            with self.subTest(source=source), TemporaryDirectory() as directory:
+                root = Path(directory)
+                app = root / "src/backend/app"
+                package = app / "usecases/sign_in"
+                package.mkdir(parents=True)
+                (package / "__init__.py").write_text(source)
+                with patch.object(checker, "ROOT", root), patch.object(checker, "APP", app), redirect_stderr(StringIO()), redirect_stdout(StringIO()):
+                    self.assertEqual(checker.main(), expected)
+
     def test_webhook_boundaries(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing_webhook"
-        self.assertTrue(allowed(route, "app.usecases.billing_webhook"))
+        self.assertTrue(allowed(route, "app.usecases.billing_webhook.receive.receive"))
         for target in ("app.services.billing_notifications.BillingNotificationService",
                        "app.models.billing.BillingCustomers", "app.modules.billing.payments",
                        "app.usecases.billing_subscription.sync_subscription"):
@@ -44,8 +65,8 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
             ("billing_portal", "BillingPortalForm", "create_portal_session"),
         ):
             route = f"app.routers.v1.{workflow}"
-            self.assertTrue(allowed(route, f"app.usecases.{workflow}"))
-            self.assertTrue(allowed(route, f"app.usecases.contracts.{workflow}.{contract}"))
+            self.assertTrue(allowed(route, f"app.usecases.{workflow}.{action}.{action}"))
+            self.assertFalse(allowed(route, f"app.usecases.contracts.{workflow}.{contract}"))
             for target in (
                 "app.services.billing.BillingService", "app.models.billing.BillingCustomers",
                 "app.modules.billing.billing", "app.modules.billing.interface.BillingModule",
@@ -62,7 +83,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         allowed = checker.modular_import_allowed
         for target in ("app.core.error", "app.bootstrap.lifespan", "app.utils.cookies", "app.common.providers.mail"):
             self.assertFalse(allowed("app.main", target))
-        self.assertFalse(allowed("app.modules.profile_photo.infrastructure.image", "app.routers.error_contracts.HTTP_ERRORS"))
+        self.assertFalse(allowed("app.modules.profile_photo.infrastructure.image", "app.routers.exception_handlers.HTTP_ERRORS"))
         self.assertFalse(allowed("app.routers.exception_handlers", "app.modules.api_key.exceptions.APIKeyError"))
         self.assertTrue(allowed("app.routers.exception_handlers", "app.common.exceptions.DomainError"))
         self.assertFalse(allowed("app.modules.inbox.infrastructure.events", "app.infrastructure.realtime.publisher.publish_user_notification"))
@@ -76,13 +97,13 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
             for target in ("app.services.billing.BillingService", "app.modules.billing.payments",
                            "app.config.runtime.billing_config", "app.modules.billing.infrastructure.provider.StripeProvider"):
                 self.assertFalse(allowed(caller, target))
-        self.assertTrue(allowed("app.main", "app.usecases.startup"))
-        self.assertTrue(allowed("app.usecases.admin", "app.usecases.integration_health.check_billing_connection"))
+        self.assertTrue(allowed("app.main", "app.usecases.startup.bootstrap.initialize"))
+        self.assertTrue(allowed("app.usecases.admin.status", "app.usecases.integration_health.check_billing_connection.check_billing_connection"))
 
     def test_admin_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.admin"
-        self.assertTrue(allowed(route, "app.usecases.admin"))
+        self.assertTrue(allowed(route, "app.usecases.admin.status.status"))
         for target in ("app.services.admin.AdminService", "app.models.admin.AdminStatusResponse",
                        "app.deps.StorageDependency", "app.modules.admin.admin_module",
                        "app.modules.admin.interface.AdminModule", "app.usecases.integration_health"):
@@ -95,7 +116,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_billing_reconciliation_boundary(self):
         worker = "app.workers.billing"
         allowed = checker.modular_import_allowed
-        self.assertTrue(allowed(worker, "app.usecases.billing_subscription.reconcile_subscriptions"))
+        self.assertTrue(allowed(worker, "app.usecases.billing_subscription.reconcile_subscriptions.reconcile_subscriptions"))
         for target in ("app.services.billing_reconciliation.reconcile_subscriptions",
                        "app.models.billing.BillingCustomers", "app.modules.billing.billing",
                        "app.modules.billing.infrastructure.repository.SqlBillingRepository"):
@@ -105,8 +126,8 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_billing_subscription_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing_subscription"
-        self.assertTrue(allowed(route, "app.usecases.billing_subscription"))
-        self.assertTrue(allowed(route, "app.usecases.contracts.billing_subscription.BillingChangeForm"))
+        self.assertTrue(allowed(route, "app.usecases.billing_subscription.subscription.subscription"))
+        self.assertFalse(allowed(route, "app.usecases.contracts.billing_subscription.BillingChangeForm"))
         for target in (
             "app.models.billing.BillingCustomers", "app.services.billing.BillingService",
             "app.modules.billing.interface.BillingModule", "app.modules.billing.billing",
@@ -122,8 +143,8 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_billing_account_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing_account"
-        self.assertTrue(allowed(route, "app.usecases.billing_account"))
-        self.assertTrue(allowed(route, "app.usecases.contracts.billing_account.BillingProfileForm"))
+        self.assertTrue(allowed(route, "app.usecases.billing_account.profile.profile"))
+        self.assertFalse(allowed(route, "app.usecases.contracts.billing_account.BillingProfileForm"))
         for target in (
             "app.services.billing.BillingService", "app.models.billing.BillingCustomers",
             "app.modules.billing.billing", "app.modules.billing.interface.BillingModule",
@@ -141,8 +162,8 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_billing_catalog_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing_catalog"
-        self.assertTrue(allowed(route, "app.usecases.billing_catalog"))
-        self.assertTrue(allowed(route, "app.usecases.contracts.billing_catalog.BillingPlansResponse"))
+        self.assertTrue(allowed(route, "app.usecases.billing_catalog.plans.plans"))
+        self.assertFalse(allowed(route, "app.usecases.contracts.billing_catalog.BillingPlansResponse"))
         for target in (
             "app.models.billing.BillingPlansResponse", "app.services.billing.BillingService",
             "app.modules.billing.billing", "app.modules.billing.interface.BillingModule",
@@ -158,8 +179,8 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_inquiry_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.inquiry"
-        self.assertTrue(allowed(route, "app.usecases.inquiry"))
-        self.assertTrue(allowed(route, "app.usecases.contracts.inquiry.InquiryPage"))
+        self.assertTrue(allowed(route, "app.usecases.inquiry.list_inquiries.list_own"))
+        self.assertFalse(allowed(route, "app.usecases.contracts.inquiry.InquiryPage"))
         for target in (
             "app.services.inquiry.InquiryService", "app.models.inquiry.InquiryPage",
             "app.modules.inquiry.interface.InquiryModule", "app.modules.inquiry.inquiries",
@@ -173,8 +194,8 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_inbox_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.inbox"
-        self.assertTrue(allowed(route, "app.usecases.inbox"))
-        self.assertTrue(allowed(route, "app.usecases.contracts.inbox.InboxItem"))
+        self.assertTrue(allowed(route, "app.usecases.inbox.get_summary.summary"))
+        self.assertFalse(allowed(route, "app.usecases.contracts.inbox.InboxItem"))
         for target in (
             "app.services.inbox.InboxService", "app.models.inbox.InboxPage",
             "app.modules.inbox.interface.InboxModule", "app.modules.inbox.inbox",
@@ -214,12 +235,12 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
             self.assertFalse(allowed(adapter, target), target)
 
     def test_session_workflow_imports(self):
-        for name in ("oauth", "sign_in", "session"):
+        for name, action in (("oauth", "start_login.start"), ("sign_in", "login.login"), ("session", "logout.logout")):
             package = f"app.usecases.{name}"
             self.assertFalse(checker.modular_import_allowed(package, "app.modules.session.session"))
             for other in ("oauth", "sign_in", "session"):
                 self.assertEqual(checker.modular_import_allowed(
-                    f"app.routers.v1.{other}", package
+                    f"app.routers.v1.{other}", f"{package}.{action}"
                 ), name == other)
         self.assertFalse(checker.modular_import_allowed("app.usecases.session.logout", "app.modules.user.users"))
         self.assertFalse(checker.modular_import_allowed("app.usecases.session.logout", "app.modules.session.session"))
@@ -228,11 +249,10 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             app = root / "src/backend/app"
-            (app / "usecases/contracts").mkdir(parents=True)
-            (app / "routers").mkdir()
-            (app / "usecases/contracts/page.py").write_text(models)
+            (app / "routers").mkdir(parents=True)
+            (app / "routers/account.py").write_text(models)
             (app / "routers/list.py").write_text(
-                f"from app.usecases.contracts.page import {imported}\n"
+                f"from app.routers.account import {imported}\n"
             )
             with (
                 patch.object(checker, "ROOT", root),
@@ -365,7 +385,7 @@ class ModuleBoundaryTests(unittest.TestCase):
 
     def test_api_key_contracts(self):
         allowed = checker.modular_import_allowed
-        self.assertTrue(allowed("app.usecases.request_access.authenticate_api_key", "app.usecases.contracts.principal.Principal"))
+        self.assertTrue(allowed("app.usecases.request_access.authenticate_api_key", "app.usecases.principal.Principal"))
         self.assertTrue(allowed("app.usecases.developer_access.create_api_key", "app.modules.api_key.interface.APIKeyInfo"))
         self.assertFalse(allowed("app.modules.api_key.infrastructure.repository", "app.models.api_key.APIKey"))
         self.assertTrue(allowed("app.modules.api_key.infrastructure.repository", "app.modules.api_key.infrastructure.schema.APIKey"))

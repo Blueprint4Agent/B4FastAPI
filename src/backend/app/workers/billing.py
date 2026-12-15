@@ -11,7 +11,7 @@ logger = get_logger(__name__)
 
 @celery_app.task(name="b4fastapi.billing.reconcile")
 def reconcile_billing() -> None:
-    from app.usecases.billing_subscription import reconcile_subscriptions
+    from app.usecases.billing_subscription.reconcile_subscriptions import reconcile_subscriptions
 
     async def run():
         try:

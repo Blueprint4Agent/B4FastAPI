@@ -1,7 +1,8 @@
 from collections.abc import AsyncIterable
 from dataclasses import dataclass, field
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
 from app.modules.authorization.interface import AccessSettings
 from app.modules.billing.interface import BillingModule
 from app.modules.inbox.interface import InboxModule
@@ -69,3 +70,22 @@ class ReceiveWebhook(BaseUseCase[Input, Output]):
         ):
             await self._mail.wake_delivery()
         return Output()
+
+
+@errors(
+    "BILLING_WEBHOOK_INVALID",
+    "BILLING_WEBHOOK_UNAVAILABLE",
+    "BILLING_DISABLED",
+    "BILLING_UNAVAILABLE",
+    "BILLING_RECONCILIATION_REQUIRED",
+    "BILLING_NOT_FOUND",
+)
+@inject
+async def receive(
+    chunks: AsyncIterable[bytes],
+    signature: str,
+    *,
+    operation: ReceiveWebhook,
+) -> dict[str, str]:
+    result = await operation.execute(Input(chunks, signature))
+    return {"status": result.status}

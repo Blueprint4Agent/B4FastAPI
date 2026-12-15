@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
 from app.modules.billing.interface import BillingModule, Profile
 
 
@@ -28,3 +29,24 @@ class UpdateProfile(BaseUseCase[Input, Output]):
                 data.user_id, data.request_id, data.email, data.name, data.address
             )
         )
+
+
+@errors(
+    "BILLING_DISABLED",
+    "BILLING_UNAVAILABLE",
+    "BILLING_RECONCILIATION_REQUIRED",
+    "BILLING_NOT_FOUND",
+)
+@inject
+async def update_profile(
+    user_id: int,
+    request_id: str,
+    email: str,
+    name: str,
+    address: dict[str, str],
+    *,
+    operation: UpdateProfile,
+) -> Profile:
+    data = Input(user_id, request_id, email, name, address)
+    output = await operation.execute(data)
+    return output.result

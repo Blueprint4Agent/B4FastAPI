@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
 from app.modules.billing.interface import BillingModule, HostedSetup
 
 
@@ -24,3 +25,18 @@ class CreatePortalSession(BaseUseCase[Input, Output]):
         return Output(
             await self._billing.create_portal_session(data.user_id, data.request_id, data.flow)
         )
+
+
+@errors(
+    "BILLING_DISABLED",
+    "BILLING_UNAVAILABLE",
+    "BILLING_PLAN_UNAVAILABLE",
+    "BILLING_RECONCILIATION_REQUIRED",
+)
+@inject
+async def create_portal_session(
+    user_id: int, request_id: str, flow: str, *, operation: CreatePortalSession
+) -> HostedSetup:
+    data = Input(user_id, request_id, flow)
+    output = await operation.execute(data)
+    return output.result

@@ -1,61 +1,75 @@
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
+from pydantic import BaseModel, Field
 
+from app.routers.account import EMAIL_PATTERN, UserResponse
 from app.routers.account_http import REFRESH_COOKIE_HEADERS, client_ip
 from app.routers.cookies import set_refresh_cookies
-from app.routers.error_contracts import AccountRoute, errors_from
-from app.usecases import sign_in
-from app.usecases.contracts.sign_in import LoginForm, LoginResponse
-
-router = APIRouter(route_class=AccountRoute)
+from app.routers.openapi import error_responses
+from app.usecases.sign_in.login import login as login_action
 
 
-@router.post(
-    "/token",
-    response_model=LoginResponse,
-)
-@errors_from(sign_in.login)
+class LoginForm(BaseModel):
+    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
+    password: str = Field(min_length=8, max_length=24)
+    remember_me: bool = False
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
+
+router = APIRouter()
+
+
+@router.post("/token", response_model=LoginResponse, responses=error_responses(login_action))
 async def oauth_token_login(
     request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
-) -> LoginResponse:
+):
     form = LoginForm(
         email=form_data.username,
         password=form_data.password,
         remember_me=False,
     )
-    result = await sign_in.login(
-        sign_in.LoginInput(
-            form=form, ip=client_ip(request), user_agent=request.headers.get("user-agent")
-        )
+    return await login_action(
+        email=form.email,
+        password=form.password,
+        remember_me=form.remember_me,
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
     )
-    return result.response
 
 
 @router.post(
     "/login",
     response_model=LoginResponse,
     responses={
+        **error_responses(login_action),
         status.HTTP_200_OK: {"headers": REFRESH_COOKIE_HEADERS},
     },
 )
-@errors_from(sign_in.login)
 async def login(
     request: Request,
     response: Response,
     form: LoginForm,
-) -> LoginResponse:
-    result = await sign_in.login(
-        sign_in.LoginInput(
-            form=form, ip=client_ip(request), user_agent=request.headers.get("user-agent")
-        )
+):
+    result = await login_action(
+        email=form.email,
+        password=form.password,
+        remember_me=form.remember_me,
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent"),
     )
 
     set_refresh_cookies(
         response=response,
         request=request,
-        refresh_token=result.response.refresh_token,
+        refresh_token=result.refresh_token,
         refresh_session_id=result.session_id,
         remember_me=form.remember_me,
     )
-    return result.response
+    return result

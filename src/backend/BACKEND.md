@@ -67,7 +67,7 @@ src/backend/
       billing_account/
       billing_catalog/
       notifications/
-      events/
+      events.py
       registration/
       sign_in/
       oauth/
@@ -78,9 +78,10 @@ src/backend/
       developer_access/
       request_access/
       startup/
-      health/
+      health.py
       integration_health/
-      contracts/
+      principal.py
+      account_validation.py
     infrastructure/
       application/
         interface.py
@@ -127,7 +128,10 @@ src/backend/
       notifications.py
       billing.py
     routers/
-      error_contracts.py
+      account.py
+      api_key.py
+      billing.py
+      directory.py
       openapi.py
       observation.py
       sse.py
@@ -179,7 +183,7 @@ src/backend/
 4. `app/infrastructure/mail/provider.py` and `app/infrastructure/celery/provider.py` bind shared transports to infrastructure settings.
    Notification adapters declare `MailTransport` and `TaskPublisher` contracts.
    The module receives only the enabled flag, base URL, brand and lifetimes. SMTP and broker settings stay private.
-5. `app/routers/error_contracts.py` defines HTTP error responses and OpenAPI models.
+5. `app/routers/openapi.py` defines HTTP error responses and OpenAPI models.
 6. Transport lives in `app/infrastructure/realtime/`. The router encodes frames in `app/routers/sse.py`.
 7. `app/workers/` runs workers. `app/modules/notification/infrastructure/` builds jobs and renders mail.
 8. Do not scatter direct `os.getenv(...)` usage across routers/use cases/modules
@@ -197,7 +201,7 @@ src/backend/
 1. Module infrastructure owns SQLAlchemy tables and queries. Alembic registers each schema explicitly. User owns the users and role audit tables. Identity, Credential and API Key each own their tables and use foreign keys with cascading deletes.
 2. Profile photo persistence maps only the required user columns locally. Keep revision checks and ambiguous write recovery. Do not import another module's repository.
 3. Use cases combine profile fields with password presence and provider names. Development bootstrap writes the account, login identity and welcome message in one transaction. Operator role changes retain the last-admin lock and audit.
-4. HTTP schemas and the location data notice live in `app/usecases/contracts/`. Routers import public contracts. The architecture check rejects imports from the retired services and models packages.
+4. Declare Pydantic models above the endpoints that use them. Shared HTTP models and the location notice live in `app/routers/`. The architecture check rejects imports from the retired services and models packages.
 
 - `app/routers/`
 1. HTTP transport layer only (request parsing, response mapping, status/response declarations)
@@ -245,7 +249,7 @@ src/backend/
 2. Inquiry changes and Inbox items share one transaction. Only committed changes trigger realtime updates.
 
 - `app/usecases/inbox/` and `app/modules/inbox/`
-1. Inbox routes call the public workflow and use the request and response types in `usecases/contracts/inbox.py`.
+1. Inbox routes declare their own request and response types and call public inbox actions.
 2. The module maps the existing table in `infrastructure/schema.py`. Queries and updates enforce ownership and visibility. Soft deletion retains the delivery key.
 3. Account and inquiry producers record items in their current transaction. Billing delivery deduplicates before publishing. Read, delete and delivery events follow a successful commit.
 
@@ -253,7 +257,7 @@ src/backend/
 1. Realtime transport primitives for SSE delivery
 2. System event schema (`connected`, `ping`) + broker fan-out (`publisher.py`) + stream heartbeat loop (`stream.py`)
 3. Define event names in each module’s `domain/events.py`.
-4. The events router passes the authenticated account to `usecases/events`. Publishing and SSE use `EventBus` supplied by `infrastructure/realtime/provider.py`.
+4. The events router passes the authenticated account ID to `usecases/events.py`. Publishing and SSE use `EventBus` supplied by `infrastructure/realtime/provider.py`.
 
 - `app/deps.py`
 1. Dependency injection entry points for auth/session/API-key context resolution
@@ -309,17 +313,17 @@ flowchart TD
 
 ### Account request boundaries
 
-Each migrated `routers/v1/<workflow>.py` calls its matching `usecases/<workflow>`
-package and uses public data from `usecases/contracts`. Registration, password sign-in, OAuth, session management,
+Each migrated `routers/v1/<workflow>.py` imports public functions directly from the matching use case file and passes plain arguments. Registration, password sign-in, OAuth, session management,
 recovery, personal accounts, directory access and developer keys are separate workflows.
-The `sign_in`, `oauth` and `session` packages only re-export their inputs and actions.
+Keep every use case `__init__.py` empty. Import actions directly, for example `from app.usecases.sign_in.login import login`. Each action constructs its input and executes its operation in the feature file.
 The runtime resolves each operation by type. Session issues the session ID and
 requires CSRF proof if either refresh credential comes from a cookie.
 Guards call `request_access` and development provisioning uses `startup`.
 Workflow routers
 cannot access models, services, modules, repositories or application state.
-Pydantic reads only public fields from the operation result. Link declared `@errors`
-to the endpoint with `@errors_from`. Swagger combines these with dependency failures
+FastAPI filters results through the local `response_model`. Declare errors with
+`responses=error_responses(action)`. Select `auth="user"` for bearer or API key access and
+`auth="session"` for bearer access alone. Swagger shows the action and dependency failures
 as per-status examples in `/docs/openapi.json`. The client schema stays at `/openapi.json`.
 
 ## 0.3) Request flow
@@ -616,7 +620,7 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 ## 4) Exception Modeling Rules (Required)
 
 - Define exceptions in each module’s `exceptions.py` using `DomainError` from `app/common/exceptions.py`.
-- Define each code's HTTP status, default message and OpenAPI group in `HTTP_ERRORS` in `routers/error_contracts.py`.
+- Define each code's HTTP status, default message and OpenAPI group in `HTTP_ERRORS` in `routers/exception_handlers.py`.
 - Use cases declare failures with `@errors`. Swagger combines them with authentication dependency errors.
 - The global handler renders the response directly by code. Use a safe `public_message` only for variants sharing a code. Unmapped codes return a sanitized 500 response.
 
@@ -717,7 +721,7 @@ are defined in `src/backend/TEST.md`. Record selected checks and justified omiss
 
 - After route/model changes, run root `make contract-export` to update the provider baseline. A frontend adopts new endpoints by updating its own snapshot/provenance and generated types in a child PR. Unused additive provider endpoints do not require a child type rewrite.
 - `make contract-check` verifies export freshness and strict additive compatibility with the pinned consumer. Behavioral requirements are recorded in `contracts/README.md`.
-- Routes using `get_current_user` must merge dependency errors with domain errors through `current_user_error_responses(...)`; do not overwrite models sharing a status code.
+- Routes using `get_current_user` must merge dependency errors with domain errors through `error_responses(..., auth="user")`; do not overwrite models sharing a status code.
 - `app/routers/openapi.py` publishes SSE data models and the existing INTERNAL_ERROR envelope. SSE bodies remain string streams; `x-sse-event-schema` references their JSON data model.
 - Changing error envelopes, cookies, or refresh semantics requires an explicit behavior compatibility review and documentation update.
 
@@ -815,7 +819,7 @@ runtime settings or connecting to services. Root `make check` and change-scoped
 backend verification run it; GitHub Actions are manual-only, not required status gates.
 
 - Routers cannot import app.infrastructure.database, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
-- Routers import Pydantic and enum types from public workflow contracts. Contract re-exports must resolve to a recognized schema.
+- Keep HTTP validation in router models and domain checks in modules. Use cases must not import routers or Pydantic.
 - Core, modules, use cases and utilities cannot import app.routers or app.main.
 - Absolute and relative imports, aliases and nested imports are inspected.
   __import__/importlib.import_module calls are rejected in these layers.

@@ -17,7 +17,9 @@ from app.modules.notification.domain.outbox import Notice
 from app.modules.notification.infrastructure.repository import notification_id, outbox_cipher
 from app.modules.notification.infrastructure.schema import NotificationRow as Notification
 from app.modules.notification.repository import NotificationRepository
-from app.usecases import notifications
+from app.usecases.notifications.deliver_notifications import deliver_notifications
+from app.usecases.notifications.list_failures import list_failures
+from app.usecases.notifications.queue_notification import queue_notification
 
 mail_delivery = container().resolve(MailDelivery)
 mail_queue = container().resolve(MailQueue)
@@ -62,7 +64,7 @@ def test_abandoned_worker_claims_exhaust_budget_and_reject_stale_completion(inte
         assert await outbox.claim() is None
         await outbox.finish(first, state="sent")
         # Then: it remains terminal and inspectable without recipient/payload exposure.
-        failures = await notifications.list_failures()
+        failures = await list_failures()
         assert len(failures) == 1
         assert failures[0]["state"] == "failed"
         assert failures[0]["error"] == "delivery_unconfirmed"
@@ -83,13 +85,13 @@ def test_smtp_budget_manual_retry_and_success_erasure(integration_client, monkey
         # Given: a provider which fails repeatedly.
         original = await make_notice()
         for _ in range(5):
-            await notifications.deliver_notifications()
+            await deliver_notifications()
             async with get_db() as db:
                 await db.execute(update(Notification).values(available_at=datetime.now(UTC)))
                 await db.commit()
-        await notifications.deliver_notifications()
+        await deliver_notifications()
         assert send.await_count == 5
-        assert (await notifications.list_failures())[0]["error"] == "delivery_failed"
+        assert (await list_failures())[0]["error"] == "delivery_failed"
         # When: an explicit retry is requested after provider repair.
         assert await retry_notification(original.id)
         assert not await retry_notification(original.id)
@@ -97,7 +99,7 @@ def test_smtp_budget_manual_retry_and_success_erasure(integration_client, monkey
             stored = await db.get(Notification, original.id)
             assert stored.expires_at.replace(tzinfo=UTC) == original.expires_at.replace(tzinfo=UTC)
         send.side_effect = None
-        await notifications.deliver_notifications()
+        await deliver_notifications()
         # Then: no recipient remains and terminal success cannot be retried.
         async with get_db() as db:
             stored = await db.get(Notification, original.id)
@@ -136,7 +138,7 @@ def test_expiry_and_disabled_mode_prevent_recovery(integration_client, monkeypat
             expired = await db.get(Notification, row.id)
             assert expired.state == "expired" and expired.payload is None
         with pytest.raises(ValueError):
-            await notifications.list_failures(101)
+            await list_failures(101)
 
     asyncio.run(scenario())
 
@@ -151,7 +153,7 @@ def test_disabled_delivery_erases_without_smtp(integration_client, monkeypatch):
         # Given: a notification created before email was disabled.
         row = await make_notice()
         # When: the worker scans the durable outbox.
-        await notifications.deliver_notifications()
+        await deliver_notifications()
         # Then: there is no SMTP side effect or retained address.
         send.assert_not_called()
         async with get_db() as db:
@@ -218,11 +220,11 @@ def test_previous_dedupe_key_survives_event_key_upgrade(integration_client, monk
 
     async def scenario():
         # Given: a notification from the previous timestamp/price-key release.
-        await notifications.queue_notification(
+        await queue_notification(
             "old-key", "plan_changed", email="a@example.com", name="A", language="en", plan="Plus"
         )
         # When: the new event-ID policy processes the same historical event.
-        await notifications.queue_notification(
+        await queue_notification(
             "new-event-key",
             "plan_changed",
             previous_key="old-key",
@@ -252,7 +254,7 @@ def test_billing_disabled_does_not_suppress_account_deletion(integration_client,
             Notice("plan", "plan_changed", "private@example.com", plan="Plus"), None
         )
         # When: the worker drains both.
-        await notifications.deliver_notifications()
+        await deliver_notifications()
         # Then: only the deletion message is sent and neither address is retained.
         send.assert_awaited_once()
         assert send.await_args.kwargs["kind"] == "account_deleted"
@@ -285,7 +287,7 @@ def test_unreadable_payload_does_not_block_next_delivery(integration_client, mon
             await db.commit()
         await make_notice("valid")
         # When: processing the batch.
-        await notifications.deliver_notifications()
+        await deliver_notifications()
         # Then: only the valid record reaches the transport and the first can retry.
         send.assert_awaited_once()
         async with get_db() as db:

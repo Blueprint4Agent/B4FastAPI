@@ -124,13 +124,16 @@ def test_worker_consumes_messages_and_clears_context(monkeypatch) -> None:
 
 
 def test_billing_worker_reports_failed_users_and_always_disposes_db(monkeypatch):
-    from app.usecases import billing_subscription
+
     from app.workers import billing
 
     reconcile = AsyncMock(side_effect=[(17,), RuntimeError("batch lookup failed")])
     dispose = AsyncMock()
     warn = Mock()
-    monkeypatch.setattr(billing_subscription, "reconcile_subscriptions", reconcile)
+    monkeypatch.setattr(
+        "app.usecases.billing_subscription.reconcile_subscriptions.reconcile_subscriptions",
+        reconcile,
+    )
     monkeypatch.setattr(billing, "dispose_db", dispose)
     monkeypatch.setattr(billing.logger, "warning", warn)
 

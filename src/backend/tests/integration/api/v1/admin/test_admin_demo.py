@@ -12,7 +12,8 @@ from app.modules.admin.domain.ports import DemoCache
 from app.modules.admin.infrastructure.cache import AdminDemoSnapshots
 from app.modules.admin.interface import AdminModule
 from app.modules.user.infrastructure.schema import User
-from app.usecases import admin
+from app.usecases.admin.demo_status import demo_status
+from app.usecases.admin.status import status
 from tests.fixtures.payload_data import build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -91,13 +92,20 @@ def test_demo_server_status_redacts_hosts_without_mutating_admin(monkeypatch):
     )
 
     async def run():
-        original = await admin.status()
+        from app.routers.v1.admin import AdminStatusResponse
+
+        original = AdminStatusResponse.model_validate(await status())
         original.connections[1].host = "private-db.internal"
         original.connections[1].port = 5432
         probe = AsyncMock(return_value=original.model_dump())
-        monkeypatch.setattr(admin, "_read_status", probe)
+        from importlib import import_module
+
+        monkeypatch.setattr(import_module("app.usecases.admin.demo_status"), "_read_status", probe)
         # When: concurrent public requests inspect server health.
-        first, second = await asyncio.gather(admin.demo_status(), admin.demo_status())
+        first, second = map(
+            AdminStatusResponse.model_validate,
+            await asyncio.gather(demo_status(), demo_status()),
+        )
         # Then: one probe supplies real statuses while private addresses remain admin-only.
         assert probe.await_count == 1
         assert first.status == original.status

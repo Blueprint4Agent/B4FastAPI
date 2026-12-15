@@ -22,7 +22,9 @@ from app.modules.notification.infrastructure.repository import notification_id
 from app.modules.notification.infrastructure.schema import NotificationRow as Notification
 from app.modules.notification.repository import NotificationRepository
 from app.modules.user.interface import AccountModule
-from app.usecases import billing_webhook, notifications
+from app.usecases.billing_webhook.receive import receive
+from app.usecases.notifications.deliver_notifications import deliver_notifications
+from app.usecases.notifications.queue_notification import queue_notification
 
 mail_delivery = container().resolve(MailDelivery)
 mail_queue = container().resolve(MailQueue)
@@ -38,15 +40,15 @@ def test_outbox_deduplicates_encrypts_and_erases_after_delivery(integration_clie
 
     async def scenario():
         for _ in range(2):
-            await notifications.queue_notification(
+            await queue_notification(
                 "deleted:1", "account_deleted", email="a@example.com", name="User", language="ko"
             )
         async with get_db() as db:
             rows = list((await db.scalars(select(Notification))).all())
             assert len(rows) == 1
             assert "a@example.com" not in rows[0].payload
-        await notifications.deliver_notifications()
-        await notifications.deliver_notifications()
+        await deliver_notifications()
+        await deliver_notifications()
         send.assert_awaited_once()
         assert send.call_args.kwargs["language"] == "ko"
         async with get_db() as db:
@@ -80,11 +82,7 @@ def test_disabled_mail_has_no_publication(monkeypatch):
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     publish = AsyncMock()
     monkeypatch.setattr(mail_queue, "wake_lifecycle", publish)
-    asyncio.run(
-        notifications.queue_notification(
-            "disabled", "account_deleted", email="a@example.com", name="A"
-        )
-    )
+    asyncio.run(queue_notification("disabled", "account_deleted", email="a@example.com", name="A"))
     publish.assert_not_called()
 
 
@@ -133,9 +131,9 @@ def test_signed_webhook_rejects_tampering_and_ignores_failure_renewal(monkeypatc
                 b"whsec_fixture", stamp.encode() + b"." + payload, hashlib.sha256
             ).hexdigest()
             header = f"t={stamp},v1={signature}"
-            await billing_webhook.receive(stream(payload), header)
+            await receive(stream(payload), header)
             with pytest.raises(WebhookInvalid):
-                await billing_webhook.receive(stream(payload + b" "), header)
+                await receive(stream(payload + b" "), header)
         assert sync.await_count == 2
         queue.assert_not_called()
 

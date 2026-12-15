@@ -9,13 +9,14 @@ from app.modules.identity.interface import IdentityModule
 from app.modules.login_attempt.interface import LoginAttemptModule
 from app.modules.session.interface import SessionModule
 from app.modules.user.interface import UserModule
-from app.usecases.contracts.principal import Principal
-from app.usecases.contracts.sign_in import LoginForm, LoginResponse
+from app.usecases.principal import Principal
 
 
 @dataclass(frozen=True, slots=True)
 class Input(BaseInput):
-    form: LoginForm = field(repr=False)
+    email: str
+    password: str = field(repr=False)
+    remember_me: bool
     ip: str
     user_agent: str | None
 
@@ -49,8 +50,8 @@ class Login(BaseUseCase[Input, Output]):
     @transactional
     async def execute(self, data: Input) -> Output:
         await self._attempts.check(data.ip)
-        user_id = await self._identity.resolve_email(data.form.email)
-        authenticated_id = await self._credential.authenticate(user_id, data.form.password)
+        user_id = await self._identity.resolve_email(data.email)
+        authenticated_id = await self._credential.authenticate(user_id, data.password)
         user = await self._user.login(
             authenticated_id, verification_required=self._verification_required
         )
@@ -68,25 +69,23 @@ class Login(BaseUseCase[Input, Output]):
 
     async def after_commit(self, data: Input, result: Output) -> None:
         await self._session.store(
-            result.user.id, result.session_id, result.refresh_token, data.form.remember_me
+            result.user.id, result.session_id, result.refresh_token, data.remember_me
         )
-
-
-@dataclass(frozen=True, slots=True)
-class Result:
-    response: LoginResponse = field(repr=False)
-    session_id: str = field(repr=False)
 
 
 @errors("LOGIN_DISABLED", "INVALID_CREDENTIALS", "EMAIL_NOT_VERIFIED", "ACCOUNT_LOCKED")
 @inject
 async def login(
-    data: Input,
     *,
+    email: str,
+    password: str,
+    remember_me: bool,
+    ip: str,
+    user_agent: str | None,
     operation: Login,
     transactions: Transactions,
     access: AccessSettings,
-) -> Result:
+) -> Output:
+    data = Input(email, password, remember_me, ip, user_agent)
     access.require_login()
-    result = await transactions.execute(operation, data)
-    return Result(LoginResponse.model_validate(result, from_attributes=True), result.session_id)
+    return await transactions.execute(operation, data)

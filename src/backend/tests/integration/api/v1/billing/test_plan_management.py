@@ -519,7 +519,7 @@ def test_server_reconciliation_repairs_missing_webhook(integration_client, manag
 
     from sqlalchemy import update
 
-    from app.usecases.billing_subscription import reconcile_subscriptions
+    from app.usecases.billing_subscription.reconcile_subscriptions import reconcile_subscriptions
 
     provider, _state = managed
     headers = ready(integration_client)
@@ -816,7 +816,7 @@ def test_sync_rejects_foreign_subscription_without_overwriting_snapshot(
     integration_client, managed, field, value
 ):
     from app.modules.billing.exceptions import SessionNotFound
-    from app.usecases import billing_subscription
+    from app.usecases.billing_subscription.sync_subscription import sync_subscription
 
     # Given: a stored plan and an inconsistent provider response.
     provider, state = managed
@@ -829,7 +829,7 @@ def test_sync_rejects_foreign_subscription_without_overwriting_snapshot(
     state["subscription"].cancel_at_period_end = True
     # When: background synchronization and a change both encounter a mismatch.
     with pytest.raises(SessionNotFound):
-        asyncio.run(billing_subscription.sync_subscription(owner))
+        asyncio.run(sync_subscription(owner))
     response = change(integration_client, headers, "free")
     # Then: no mutation is sent and the original snapshot remains readable.
     assert response.status_code == 404 and response.json()["detail"]["error"] == "BILLING_NOT_FOUND"
@@ -885,7 +885,7 @@ def test_portal_retries_keep_identity_and_redirect(integration_client, managed, 
 
 
 def test_portal_configuration_shared_by_startup_and_requests(integration_client, managed):
-    from app.usecases import startup
+    from app.usecases.startup.initialize_billing import initialize_billing
 
     # Given: provider-side subscription updates could bypass local plan policy.
     provider, _ = managed
@@ -893,7 +893,7 @@ def test_portal_configuration_shared_by_startup_and_requests(integration_client,
     provider.v1.billing_portal.configurations.retrieve_async.return_value.features.subscription_update.enabled = True
     # When/Then: startup and a request both reject this configuration before any write.
     with pytest.raises(RuntimeError, match="portal policy"):
-        asyncio.run(startup.initialize_billing())
+        asyncio.run(initialize_billing())
     response = integration_client.post(
         "/api/v1/billing/portal-sessions", headers=headers, json=SETUP_REQUEST
     )
@@ -958,7 +958,7 @@ def test_reconciliation_selects_only_stale_mapped_customers_in_order(
 
     billing = container().resolve(BillingModule)
     from app.modules.user.infrastructure.schema import User
-    from app.usecases.billing_subscription import reconcile_subscriptions
+    from app.usecases.billing_subscription.reconcile_subscriptions import reconcile_subscriptions
 
     sync = AsyncMock()
     monkeypatch.setattr(billing, "sync_subscription", sync)

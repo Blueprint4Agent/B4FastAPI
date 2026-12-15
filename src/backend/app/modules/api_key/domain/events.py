@@ -1,6 +1,7 @@
-from collections.abc import Mapping
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Protocol
+
+from app.modules.api_key.interface import APIKeyInfo
 
 
 class APIKeyRealtimeEventType(StrEnum):
@@ -10,4 +11,4 @@ class APIKeyRealtimeEventType(StrEnum):
 
 
 class KeyPublisher(Protocol):
-    async def __call__(self, user_id: int, event: str, key: Mapping[str, Any]) -> None: ...
+    async def __call__(self, user_id: int, event: str, key: APIKeyInfo) -> None: ...

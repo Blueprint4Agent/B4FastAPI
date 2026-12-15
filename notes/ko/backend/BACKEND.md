@@ -67,7 +67,7 @@ src/backend/
       billing_account/
       billing_catalog/
       notifications/
-      events/
+      events.py
       registration/
       sign_in/
       oauth/
@@ -78,9 +78,10 @@ src/backend/
       developer_access/
       request_access/
       startup/
-      health/
+      health.py
       integration_health/
-      contracts/
+      principal.py
+      account_validation.py
     infrastructure/
       application/
         interface.py
@@ -127,7 +128,10 @@ src/backend/
       notifications.py
       billing.py
     routers/
-      error_contracts.py
+      account.py
+      api_key.py
+      billing.py
+      directory.py
       openapi.py
       observation.py
       sse.py
@@ -176,7 +180,7 @@ src/backend/
 4. `app/infrastructure/mail/provider.py`와 `app/infrastructure/celery/provider.py`가 인프라 설정으로 공용 전송 객체를 구성한다.
    알림 어댑터는 `MailTransport`와 `TaskPublisher` 인터페이스를 선언한다.
    모듈은 활성화 여부, 기본 URL, 브랜드명과 만료 시간만 받으며 SMTP나 브로커 설정을 읽지 않는다.
-5. `app/routers/error_contracts.py`에서 HTTP 오류 응답과 OpenAPI 모델을 정의한다.
+5. `app/routers/openapi.py`에서 HTTP 오류 응답과 OpenAPI 모델을 정의한다.
 6. 구독과 발행은 `app/infrastructure/realtime/`에서 처리하고 `app/routers/sse.py`에서 SSE 응답을 만든다.
 7. `app/workers/`는 워커 실행을, `app/modules/notification/infrastructure/`는 작업 구성과 메일 렌더링을 담당한다.
 8. router/usecase/module 전역에 `os.getenv(...)` 직접 사용 분산 금지
@@ -193,7 +197,7 @@ src/backend/
 1. SQLAlchemy 테이블과 쿼리는 모듈 인프라에 두고 Alembic에서 각 스키마를 명시적으로 등록한다. User는 사용자와 역할 변경 이력, Identity·Credential·API Key는 각자 로그인 수단·비밀번호·API 키 테이블을 담당한다. 사용자 삭제 시 외래 키 규칙으로 연관 데이터를 삭제한다.
 2. 프로필 사진 저장소는 사용자 테이블에서 필요한 컬럼만 직접 매핑한다. 사진 버전 비교와 커밋 여부가 불분명한 경우의 복구 절차를 유지한다. 다른 모듈의 리포지토리를 참조하지 않는다.
 3. 유즈케이스가 프로필과 비밀번호 유무, 로그인 수단을 조합한다. 개발용 초기 계정과 로그인 정보, 환영 알림은 같은 트랜잭션에 저장한다. 운영자 권한 변경 시 마지막 관리자 보호와 감사 기록을 유지한다.
-4. HTTP 스키마와 위치 데이터 고지는 `app/usecases/contracts/`에 둔다. 라우터는 공개 계약을 사용한다. 아키텍처 검사는 삭제된 서비스와 모델 패키지 참조를 차단한다.
+4. Pydantic 모델은 해당 라우터의 엔드포인트 위에 선언한다. 공용 HTTP 모델과 위치 데이터 고지는 `app/routers/`에 둔다. 아키텍처 검사는 삭제된 서비스와 모델 패키지 참조를 차단한다.
 
 - `app/routers/`
 1. HTTP 전송 계층만 담당 (요청 파싱, 응답 매핑, status/response 선언)
@@ -241,7 +245,7 @@ src/backend/
 2. 문의 변경과 알림함 기록은 한 트랜잭션에서 저장하고 커밋 후에만 실시간 이벤트를 발행한다.
 
 - `app/usecases/inbox/`와 `app/modules/inbox/`
-1. 알림함 라우터는 공개 유즈케이스와 `usecases/contracts/inbox.py`의 입출력만 사용한다.
+1. 알림함 라우터는 요청과 응답 타입을 직접 선언하고 공개 유즈케이스를 호출한다.
 2. `infrastructure/schema.py`는 기존 테이블을 매핑한다. 저장소는 소유자별로 삭제되지 않은 알림만 조회·변경하며 삭제 시 중복 방지 키를 보존한다.
 3. 가입과 문의는 기존 트랜잭션에 알림을 기록한다. 결제 웹훅은 중복을 확인해 저장하고 커밋된 새 알림만 실시간으로 알린다. 읽음과 삭제도 커밋 후에 발행한다.
 
@@ -249,7 +253,7 @@ src/backend/
 1. SSE 전달을 위한 실시간 전송 프리미티브
 2. 시스템 이벤트 스키마(`connected`, `ping`) + 브로커 fan-out(`publisher.py`) + 스트림 heartbeat 루프(`stream.py`) 구성
 3. 각 모듈의 `domain/events.py`에서 이벤트 이름을 정의한다.
-4. 이벤트 라우터는 인증된 계정을 `usecases/events`에 전달한다. 발행과 SSE 구독은 `infrastructure/realtime/provider.py`에서 공급하는 `EventBus`를 사용한다.
+4. 이벤트 라우터는 인증된 계정 ID를 `usecases/events.py`에 전달한다. 발행과 SSE 구독은 `infrastructure/realtime/provider.py`에서 공급하는 `EventBus`를 사용한다.
 
 - `app/deps.py`
 1. auth/session/API-key 컨텍스트 해석용 DI 진입점
@@ -305,16 +309,14 @@ flowchart TD
 
 ### 계정 요청 경계
 
-`routers/v1/<작업>.py`는 `usecases/<작업>`의 공개 함수와 `usecases/contracts`의
-입출력만 사용합니다. 가입, 비밀번호 로그인, OAuth, 세션 관리, 계정 복구, 내 계정, 사용자 조회, API 키 관리가
-각 경계입니다. `sign_in`, `oauth`, `session` 패키지의 `__init__.py`는 공개 입력과
-함수만 노출합니다. 실행 시 타입 선언에 따라 모듈을 자동으로 연결합니다. 세션 모듈이
+`routers/v1/<작업>.py`는 `usecases/<작업>`의 공개 함수에 검증한 필드 값을 전달합니다. 가입, 비밀번호 로그인, OAuth, 세션 관리, 계정 복구, 내 계정, 사용자 조회, API 키 관리가
+각 경계입니다. 유즈케이스의 `__init__.py`는 비워 둡니다. `from app.usecases.sign_in.login import login`처럼 기능 파일에서 공개 함수를 직접 가져옵니다. 입력 생성과 실행은 기능별 파일에서 담당합니다. 실행 시 타입 선언에 따라 모듈을 자동으로 연결합니다. 세션 모듈이
 세션 ID를 발급하며 갱신 정보 중 하나라도 쿠키를 사용하면 CSRF 검증을 요구합니다.
 인증 가드는 `request_access`, 개발 계정 초기화는 `startup`을 사용합니다.
 이 경계에서는 아래 기존 서비스 규칙 대신 유즈케이스가 흐름을 조율합니다.
 저장소, 서비스, 모듈, 앱 상태와 ORM을 라우터가 직접 참조하지 않습니다.
-Pydantic은 유즈케이스 결과에서 공개 필드만 읽습니다. 유즈케이스가 `@errors`로 선언한
-코드와 인증 의존성의 코드를 `@errors_from`으로 연결합니다. Swagger는
+FastAPI가 라우터의 `response_model`에 선언된 공개 필드만 응답에 포함합니다. 유즈케이스는 라우터와 Pydantic을 참조하지 않습니다.
+`responses=error_responses(action)`으로 오류를 선언합니다. 토큰과 API 키를 모두 허용하면 `auth="user"`, 토큰만 허용하면 `auth="session"`을 사용합니다. Swagger는
 `/docs/openapi.json`에서 상태별 예시를 보여 주고 생성용 `/openapi.json` 계약은 유지합니다.
 
 ## 0.3) 요청 처리 흐름
@@ -595,7 +597,7 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 ## 4) 예외 모델링 규칙 (필수)
 
 - 각 모듈의 `exceptions.py`에서 `app/common/exceptions.py`의 `DomainError`를 상속한다.
-- `routers/error_contracts.py`의 `HTTP_ERRORS`에서 각 코드의 HTTP 상태, 기본 메시지와 OpenAPI 그룹을 정의한다.
+- `routers/exception_handlers.py`의 `HTTP_ERRORS`에서 각 코드의 HTTP 상태, 기본 메시지와 OpenAPI 그룹을 정의한다.
 - 유즈케이스는 `@errors`로 공개 오류를 선언한다. Swagger는 이 선언과 인증 의존성의 오류를 함께 표시한다.
 - 전역 핸들러는 오류 코드로 응답을 직접 생성한다. 같은 코드로 메시지가 다른 경우에만 모듈에서 안전한 `public_message`를 지정한다. 미등록 코드는 내부 정보를 숨긴 500 응답으로 처리한다.
 
@@ -695,7 +697,7 @@ queued task가 retry와 실패 동작을 더 명확하게 만들 수 있다면 �
 
 - 라우터·모델 변경 시 루트 `make contract-export`로 제공자 기준 파일을 갱신합니다. 프론트가 새 API를 도입할 때 자식 PR에서 자체 기준 파일·출처·타입을 갱신하며, 사용하지 않는 추가 API 때문에 자식을 강제로 다시 생성하지 않습니다.
 - `make contract-check`는 내보내기 최신 여부와 고정 소비자 계약의 엄격한 추가 호환성을 검사합니다. 동작 계약은 `contracts/README.md`, 한국어는 `notes/ko/contracts/README.md`를 따릅니다.
-- `get_current_user` 사용 라우터는 `current_user_error_responses(...)`로 인증·API Key 오류와 도메인 오류를 병합합니다. 동일 상태 코드의 응답 모델을 덮어쓰지 않습니다.
+- `get_current_user` 사용 라우터는 `error_responses(..., auth="user")`로 인증·API Key 오류와 도메인 오류를 병합합니다. 동일 상태 코드의 응답 모델을 덮어쓰지 않습니다.
 - `app/routers/openapi.py`는 SSE 데이터 스키마와 기존 INTERNAL_ERROR 응답을 문서화합니다. SSE 본문은 문자열 스트림이며 JSON data 모델은 `x-sse-event-schema`로 연결합니다.
 - 오류 형식·쿠키·refresh 동작을 바꾸려면 문서 변경과 별도의 동작 호환성 검토가 필요합니다.
 

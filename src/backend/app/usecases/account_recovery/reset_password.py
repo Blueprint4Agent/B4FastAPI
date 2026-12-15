@@ -1,7 +1,9 @@
 from dataclasses import dataclass, field
 
-from app.common.transaction import transactional
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.common.transaction import Transactions, transactional
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
+from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.session.interface import SessionModule
 from app.modules.user.interface import UserChangeModule
@@ -41,3 +43,18 @@ class ResetPassword(BaseUseCase[Input, Output]):
 
     async def after_commit(self, data: Input, result: Output) -> None:
         await self._session.revoke_all(result.user_id)
+
+
+@errors("LOGIN_DISABLED", "EMAIL_DISABLED", "INVALID_TOKEN", "USER_NOT_FOUND")
+@inject
+async def reset(
+    *,
+    token: str,
+    password: str,
+    operation: ResetPassword,
+    transactions: Transactions,
+    access: AccessSettings,
+) -> None:
+    data = Input(token, password)
+    access.require_email()
+    await transactions.execute(operation, data)

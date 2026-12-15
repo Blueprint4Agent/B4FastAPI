@@ -8,10 +8,9 @@ from fastapi.testclient import TestClient
 
 from app.deps import get_current_user
 from app.main import register_exception_handlers
+from app.routers.account import UserResponse
 from app.routers.v1 import developer_access
-from app.usecases import developer_access as actions
-from app.usecases.contracts.account import UserResponse
-from app.usecases.contracts.developer_access import APIKeyResponse
+from app.routers.v1.developer_access import APIKeyResponse
 from tests.fixtures.api_contract_data import API_KEY_CREATE_PAYLOAD
 
 pytestmark = pytest.mark.api_test
@@ -30,22 +29,24 @@ def key_actions(monkeypatch):
         revoked_at=None,
     )
     monkeypatch.setattr(
-        actions,
+        developer_access,
         "create",
         AsyncMock(
-            side_effect=lambda data: SimpleNamespace(
-                api_key="sk_live_secret_for_test", key=key.model_copy(update={"name": data.name})
+            side_effect=lambda *, user_id, name, expires_at: SimpleNamespace(
+                api_key="sk_live_secret_for_test", key=key.model_copy(update={"name": name})
             )
         ),
     )
-    monkeypatch.setattr(actions, "list_keys", AsyncMock(return_value=SimpleNamespace(items=[key])))
-    monkeypatch.setattr(actions, "delete", AsyncMock(return_value=key))
     monkeypatch.setattr(
-        actions,
+        developer_access, "list_keys", AsyncMock(return_value=SimpleNamespace(items=[key]))
+    )
+    monkeypatch.setattr(developer_access, "delete", AsyncMock(return_value=key))
+    monkeypatch.setattr(
+        developer_access,
         "update_status",
         AsyncMock(
-            side_effect=lambda data: key.model_copy(
-                update={"revoked_at": None if data.enabled else datetime.now(UTC)}
+            side_effect=lambda *, user_id, key_id, enabled: key.model_copy(
+                update={"revoked_at": None if enabled else datetime.now(UTC)}
             )
         ),
     )
@@ -123,7 +124,7 @@ def test_api_key_routes_require_authentication(sample_user: UserResponse):
 
 
 def test_list_contract_does_not_expose_key_material():
-    from app.usecases.contracts.developer_access import APIKeysResponse
+    from app.routers.v1.developer_access import APIKeysResponse
 
     key = SimpleNamespace(
         id=1,

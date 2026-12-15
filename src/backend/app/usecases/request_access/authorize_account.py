@@ -1,8 +1,9 @@
 from dataclasses import dataclass
 
-from app.common.transaction import transactional
+from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.authorization.interface import AuthorizationModule
+from app.injection import inject
+from app.modules.authorization.interface import AccessSettings, AuthorizationModule
 from app.modules.identity.interface import IdentityModule
 
 
@@ -26,3 +27,15 @@ class AuthorizeAccount(BaseUseCase[Input, Output]):
         is_bootstrap = await self._identity.is_bootstrap(data.user_id)
         self._authorization.authorize_account(is_bootstrap=is_bootstrap)
         return Output()
+
+
+@inject
+async def authorize_account(
+    user_id: int,
+    *,
+    operation: AuthorizeAccount,
+    transactions: Transactions,
+    access: AccessSettings,
+) -> None:
+    if access.requires_bootstrap_check:
+        await transactions.execute(operation, Input(user_id))

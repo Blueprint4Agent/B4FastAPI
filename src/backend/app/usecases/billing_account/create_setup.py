@@ -1,7 +1,11 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.billing.interface import BillingModule, HostedSetup
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
+from app.modules.billing.interface import (
+    BillingModule,
+    HostedSetup,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,3 +25,11 @@ class CreateSetup(BaseUseCase[Input, Output]):
 
     async def execute(self, data: Input) -> Output:
         return Output(await self._billing.create_setup(data.user_id, data.request_id))
+
+
+@errors("BILLING_DISABLED", "BILLING_UNAVAILABLE", "BILLING_RECONCILIATION_REQUIRED")
+@inject
+async def create_setup(user_id: int, request_id: str, *, operation: CreateSetup) -> HostedSetup:
+    data = Input(user_id, request_id)
+    output = await operation.execute(data)
+    return output.result

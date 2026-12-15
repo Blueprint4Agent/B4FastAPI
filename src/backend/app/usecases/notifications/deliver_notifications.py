@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.injection import inject
 from app.modules.notification.interface import NotificationModule
 
 
@@ -21,3 +22,8 @@ class DeliverNotifications(BaseUseCase[Input, Output]):
     async def execute(self, data: Input) -> Output:
         await self._notification.deliver_pending()
         return Output()
+
+
+@inject
+async def deliver_notifications(*, operation: DeliverNotifications) -> None:
+    await operation.execute(Input())

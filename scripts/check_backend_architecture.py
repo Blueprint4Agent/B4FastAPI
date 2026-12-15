@@ -18,6 +18,7 @@ DB_MODULES = (
     "psycopg2",
     "databases",
 )
+SHARED_SCHEMAS = {"app.routers.account", "app.routers.billing", "app.routers.directory", "app.routers.api_key"}
 SCHEMA_BASES = {"pydantic.BaseModel", "pydantic.RootModel", "enum.Enum", "enum.StrEnum", "enum.IntEnum"}
 
 
@@ -70,7 +71,7 @@ ADAPTER_IMPORTS = {
 
 SESSION_WORKFLOWS = {"sign_in", "oauth", "session"}
 ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
-    "admin", "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog", "billing_account", "billing_subscription", "billing_invoices", "billing_portal", "billing_webhook",
+    "events", "admin", "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog", "billing_account", "billing_subscription", "billing_invoices", "billing_portal", "billing_webhook",
 }
 
 WORKFLOW_IMPORTS = {
@@ -95,11 +96,17 @@ def modular_import_allowed(module: str, target: str) -> bool:
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
     if any(within(target, prefix) for prefix in ("app.services", "app.models", "app.bindings", "app.bootstrap", "app.utils", "app.core", "app.common.providers")):
         return False
-    if within(module,"app.usecases") and not within(module,"app.usecases.contracts"):
+    if within(target, "app.usecases.contracts"):
+        return False
+    if module == "app.modules.api_key.domain.events" and target == "app.modules.api_key.interface.APIKeyInfo":
+        return True
+    if within(module,"app.usecases"):
+        if within(target, "pydantic") or within(target, "app.routers"):
+            return False
         if target in {"app.injection.inject", "app.common.transaction.Transactions"}:
-            return (len(parts)==3 and parts[2] not in SESSION_WORKFLOWS) or (
-                len(parts)==4 and parts[2] in SESSION_WORKFLOWS
-            )
+            return len(parts) == 4 or module in {"app.usecases.health", "app.usecases.events"}
+        if len(parts) == 4 and (target in WORKFLOW_IMPORTS or within(target, f"app.usecases.{parts[2]}")):
+            return True
         if target in {"app.modules.authorization.interface.AccessSettings", "app.modules.oauth.interface.OAuthSettings"}:
             return True
         if target in {
@@ -107,8 +114,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.usecases.developer_access": {"app.modules.api_key.domain.events.KeyPublisher"},
             "app.usecases.my_account": {"app.modules.session.domain.token.TokenCleanup"},
             "app.usecases.startup": {"app.infrastructure.application.interface.ApplicationInfo"},
-            "app.usecases.oauth.complete_login": {"app.modules.user.exceptions.OAuthSignupFailed"},
-        }.get(module, ()):
+        }.get(".".join(parts[:3]), ()):
             return True
     if module == "app.modules.admin.module" and target == "app.infrastructure.observability.interface.StatusProbe":
         return True
@@ -127,80 +133,74 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return False
     if module == "app.modules.billing.infrastructure.provider" and target == "app.common.logging.get_logger":
         return True
-    if module == "app.usecases.user_directory" and target == "app.modules.user.exceptions.DirectoryFailed":
+    if within(module, "app.usecases.user_directory") and target == "app.modules.user.exceptions.DirectoryFailed":
         return True
-    if module == "app.usecases.admin" and target in {
-        "app.usecases.integration_health.check_billing_connection",
+    if within(module, "app.usecases.admin") and target in {
+        "app.usecases.integration_health.check_billing_connection.check_billing_connection",
         "app.modules.admin.exceptions.StatusFailed", "app.modules.admin.exceptions.DemoFailed",
     }:
         return True
-    if module == "app.usecases.developer_access" and target in {
-        "app.modules.api_key.domain.events.APIKeyRealtimeEventType"
+    if within(module, "app.usecases.developer_access") and target in {
+        "app.modules.api_key.domain.events.APIKeyRealtimeEventType", "app.modules.api_key.interface.APIKeyInfo"
     }:
         return True
     if module == "app.usecases.health":
-        return target in {"app.infrastructure.observability.interface.DependencyProbe", "app.usecases.contracts.health.ReadinessResponse"}
+        return standard or target == "app.infrastructure.observability.interface.DependencyProbe"
     if module == "app.usecases.integration_health":
         return within(target, module)
     if module == "app.workers.billing":
         return standard or target in {
             "app.infrastructure.database.provider.dispose_db", "app.workers.app.celery_app",
             "app.common.logging.get_logger",
-            "app.usecases.billing_subscription.reconcile_subscriptions",
+            "app.usecases.billing_subscription.reconcile_subscriptions.reconcile_subscriptions",
         }
     if module == "app.deps" or (module.startswith("app.routers.v1.") and parts[3] in ACCOUNT_ROUTES):
         workflow = "request_access" if module == "app.deps" else parts[3]
-        if within(target, "app.usecases.contracts"):
-            return len(dependency) == 5 and dependency[3] in {"account", workflow}
+        if target == "app.routers.account.UserResponse":
+            return True
+        if module != "app.deps":
+            if within(target, "pydantic") or target in {"app.common.pagination.PageResponse", "app.common.events.RealtimeEvent", "app.routers.sse.sse_frames"}:
+                return True
+            if target == "app.usecases.account_validation.validate_password":
+                return workflow in {"account_recovery", "registration", "my_account"}
+            if target == "app.routers.profile_location.LOCATION_CODES":
+                return workflow == "my_account"
+            if any(within(target, group) for group in SHARED_SCHEMAS):
+                return True
         if within(target, "app.usecases"):
-            return target == f"app.usecases.{workflow}"
+            if workflow == "events":
+                return target == "app.usecases.events.stream_events"
+            return (
+                len(dependency) == 5 and dependency[2] == workflow
+                and dependency[-1].islower() and not dependency[-1].startswith("_")
+            )
         if workflow in {"inquiry", "admin"} and target == "app.deps.get_current_admin_user":
             return True
         if standard or within(target, "fastapi"):
             return True
         return target in {
             "app.routers.account_http.client_ip", "app.common.logging.get_logger",
-            "app.routers.observation.observe_service", "app.routers.error_contracts.AccountRoute",
-            "app.routers.error_contracts.authenticated_group", "app.routers.error_contracts.errors_from", "app.routers.account_http.preferred_language",
+            "app.routers.observation.observe_service", "app.routers.openapi.error_responses",
+            "app.routers.account_http.preferred_language",
             "app.routers.account_http.REFRESH_COOKIE_HEADERS", "app.routers.account_http.email_language", "app.routers.cookies.get_refresh_cookie_value",
             "app.routers.cookies.set_refresh_cookies", "app.routers.cookies.clear_refresh_cookies",
             "app.deps.get_current_user", "app.deps.get_current_directory_user",
             "app.deps.get_current_session_user",
         } or within(target, "app.routers.list_query")
     if module == "app.usecases.events":
-        return standard or target in {
-            "app.usecases.contracts.account.UserResponse",
-        }
-    if module == "app.usecases.contracts.events" and target in {
-        "app.common.events.RealtimeEvent", "app.modules.api_key.domain.events.APIKeyRealtimeEventType",
-        "app.modules.inbox.domain.events.InboxRealtimeEventType",
-    }:
-        return True
-    if module=="app.usecases.contracts.principal":
+        return standard
+    if module == "app.usecases.account_validation":
+        return target in {"app.modules.user.domain.policy.UserPolicy", "app.modules.credential.domain.policy.CredentialPolicy"}
+    if module == "app.usecases.principal":
         return standard or target in {"app.common.usecase.BaseOutput", "app.modules.user.interface.UserInfo"}
-    if within(module, "app.usecases.contracts"):
-        return standard or within(target,"pydantic") or within(target,"app.usecases.contracts") or target in {
-            "app.common.pagination.PageResponse", "app.usecases.contracts.profile_location.LOCATION_CODES",
-            "app.modules.user.domain.policy.UserPolicy", "app.modules.credential.domain.policy.CredentialPolicy",
-        }
     if within(module, "app.usecases"):
-        if module == "app.usecases.notifications":
-            return standard or within(target, module)
-        if len(parts) == 3 and parts[2] in SESSION_WORKFLOWS:
+        if len(parts) == 3:
             return within(target, module)
-        if len(parts) == 4 and parts[2] in SESSION_WORKFLOWS:
-            if target == "app.common.usecase.errors" or within(target, f"app.usecases.contracts.{parts[2]}"):
-                return True
-        if len(parts) == 3 and parts[2] in ACCOUNT_ROUTES | {"request_access", "startup"}:
-            if within(target,"app.usecases.contracts") and len(dependency)==5 and dependency[3] in {"account",parts[2]}:
-                return True
-            if within(target, module) or target in WORKFLOW_IMPORTS:
-                return True
         if within(module, "app.usecases.billing_invoices") and target in {
             "app.modules.billing.interface.InvoiceDetail", "app.modules.billing.interface.InvoicePage",
         }:
             return True
-        if module == "app.usecases.billing_portal.create_portal_session" and target == "app.modules.billing.interface.HostedSetup":
+        if module in {"app.usecases.billing_portal", "app.usecases.billing_portal.create_portal_session"} and target == "app.modules.billing.interface.HostedSetup":
             return True
         if within(module, "app.usecases.billing_subscription") and target in {
             "app.modules.billing.interface.HostedSetup", "app.modules.billing.interface.CheckoutStatus",
@@ -213,9 +213,9 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.modules.billing.interface.MethodPage", "app.modules.billing.interface.Profile",
         }:
             return True
-        if module == "app.usecases.billing_catalog.config" and target == "app.modules.billing.interface.BillingSettings":
+        if module in {"app.usecases.billing_catalog", "app.usecases.billing_catalog.config"} and target == "app.modules.billing.interface.BillingSettings":
             return True
-        if module == "app.usecases.billing_catalog.plans" and target == "app.modules.billing.interface.PlanCatalog":
+        if module in {"app.usecases.billing_catalog", "app.usecases.billing_catalog.plans"} and target == "app.modules.billing.interface.PlanCatalog":
             return True
         if within(module, "app.usecases.inquiry") and target in {
             "app.modules.inquiry.interface.InquiryChange", "app.usecases.inquiry.workflow.Output",
@@ -227,7 +227,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         }:
             return True
         # Only public, immutable result types used in these operations may cross the boundary.
-        if module in {"app.usecases.request_access.authenticate_api_key","app.usecases.request_access.authenticate_user","app.usecases.sign_in.login"} and target=="app.usecases.contracts.principal.Principal":
+        if module in {"app.usecases.request_access","app.usecases.request_access.authenticate_api_key","app.usecases.request_access.authenticate_user","app.usecases.sign_in.login"} and target=="app.usecases.principal.Principal":
             return True
         if module in {
             "app.usecases.developer_access.create_api_key", "app.usecases.developer_access.list_api_keys",
@@ -294,19 +294,26 @@ def main() -> int:
         refs = list(imports(tree, module, path.name == "__init__.py"))
         files[path] = (module, tree, refs)
 
+    actions = {
+        f"{module}.{node.name}"
+        for module, tree, _ in files.values() if within(module, "app.usecases")
+        for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not node.name.startswith("_")
+    }
+
     # Only public response contracts may expose Pydantic schemas to routers.
     schemas = set(SCHEMA_BASES)
     classes = {}
     exports = {}
     for module, tree, refs in files.values():
-        if not (within(module, "app.usecases.contracts") or module == "app.common.pagination"):
+        if not (module in SHARED_SCHEMAS or module == "app.common.pagination"):
             continue
         bindings = {
             local: target if not direct or local != target.split(".")[0] else local
             for _, target, local, direct in refs
         }
         for node, target, local, direct in refs:
-            if not direct and within(target, "app.usecases.contracts") and node in tree.body:
+            if not direct and any(within(target, group) for group in SHARED_SCHEMAS) and node in tree.body:
                 exports[f"{module}.{local}"] = target
         for node in tree.body:
             if isinstance(node, ast.ClassDef):
@@ -330,7 +337,7 @@ def main() -> int:
 
     errors = []
     for path, (module, tree, refs) in files.items():
-        if within(module, "app.core") or within(module, "app.common.providers"):
+        if within(module, "app.usecases.contracts") or within(module, "app.core") or within(module, "app.common.providers"):
             errors.append(f"{path.relative_to(ROOT)}: retired package")
         if within(module,"app.modules") and len(module.split("."))==3 and tree.body:
             errors.append(f"{path.relative_to(ROOT)}: module package entry points must stay empty")
@@ -358,15 +365,8 @@ def main() -> int:
                     "dotenv.load_dotenv", "dotenv.dotenv_values", "pydantic_settings.BaseSettings",
                 }:
                     errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: read environment only in configuration")
-        if module in {f"app.usecases.{name}" for name in SESSION_WORKFLOWS}:
-            for node in tree.body:
-                if not (isinstance(node, ast.ImportFrom) or (
-                    isinstance(node, ast.Assign) and all(
-                        isinstance(name, ast.Name) and name.id == "__all__" for name in node.targets
-                    ) and isinstance(node.value, (ast.List, ast.Tuple))
-                    and all(isinstance(item, ast.Constant) for item in node.value.elts)
-                )):
-                    errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: only re-export public actions and inputs")
+        if path.name == "__init__.py" and within(module, "app.usecases") and tree.body:
+            errors.append(f"{path.relative_to(ROOT)}: use case package initializers must stay empty")
         for node, target, local, direct in refs:
             reason = None
             if within(module, "app.common") and target.startswith("app.") and not within(target, "app.common"):
@@ -402,13 +402,21 @@ def main() -> int:
                 within(target, prefix) for prefix in ("app.routers", "app.main")
             ):
                 reason = "lower layers must not depend on routers or app.main"
+            if (router or module == "app.deps") and within(target, "app.usecases") and (
+                target not in actions and target not in {
+                    "app.usecases.account_validation.validate_password",
+                    "app.usecases.account_validation.EMAIL_PATTERN",
+                }
+            ):
+                reason = "import public actions directly from their use case files"
             if router and within(target, "app.infrastructure"):
                 reason = "routers must not import infrastructure directly"
             if router and any(within(target, prefix) for prefix in DB_MODULES):
                 reason = "routers must delegate database work to services"
             if (
                 router
-                and within(target, "app.usecases.contracts")
+                and any(within(target, group) for group in SHARED_SCHEMAS)
+                and target != "app.routers.account.EMAIL_PATTERN"
                 and (direct or target not in schemas)
             ):
                 reason = "routers may import model schemas/enums only, not ORM/repositories/modules"
@@ -418,11 +426,21 @@ def main() -> int:
                 )
         # Dynamic imports hide dependencies from this static contract.
         if router or lower or module == "app.deps":
+            validation_errors = {
+                statement for model in tree.body if isinstance(model, ast.ClassDef)
+                and any(qualified(base, bindings) == "pydantic.BaseModel" for base in model.bases)
+                for method in model.body if isinstance(method, ast.FunctionDef)
+                and any(isinstance(d, ast.Call) and qualified(d.func, bindings) in {
+                    "pydantic.field_validator", "pydantic.model_validator"
+                } for d in method.decorator_list)
+                for statement in ast.walk(method) if isinstance(statement, ast.Raise)
+                and isinstance(statement.exc, ast.Call) and qualified(statement.exc.func, bindings) == "ValueError"
+            } if router else set()
             for node in ast.walk(tree):
                 workflow_route = module.startswith("app.routers.v1.") and module.split(".")[3] in ACCOUNT_ROUTES
                 if workflow_route and isinstance(node, ast.Attribute) and node.attr == "state":
                     errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: route must not read infrastructure from app state")
-                if (workflow_route or module == "app.deps" or (within(module, "app.usecases") and not within(module, "app.usecases.contracts"))) and isinstance(node, (ast.Try, ast.TryStar, ast.Raise)):
+                if (workflow_route or module == "app.deps" or within(module, "app.usecases")) and isinstance(node, (ast.Try, ast.TryStar, ast.Raise)) and node not in validation_errors:
                     errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: modules own domain errors")
                 if isinstance(node, ast.Call) and qualified(node.func, bindings) in {
                     "__import__",

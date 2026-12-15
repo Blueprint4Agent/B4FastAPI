@@ -3,8 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from app.common.pagination import PageResponse
-
-from .account import UserRole
+from app.routers.account import UserRole
 
 
 class UserRoleStatsResponse(BaseModel):

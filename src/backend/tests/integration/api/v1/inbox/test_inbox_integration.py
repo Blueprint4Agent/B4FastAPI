@@ -24,19 +24,14 @@ pytestmark = pytest.mark.primary_data
 @pytest.mark.parametrize("provider", ["email", "google"])
 def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, provider):
     # Given: isolated persistence and a configured project identity.
-    from app.usecases import registration
+    from app.usecases.registration.register_user import signup
 
     monkeypatch.setattr(mail_config, "EMAIL_BRAND_NAME", "Acme")
 
     async def create_and_read():
         if provider == "email":
-            user = await registration.signup(
-                registration.SignupInput(
-                    language="en",
-                    email="brand@example.com",
-                    name="Example",
-                    password="Password123!",
-                )
+            user = await signup(
+                language="en", email="brand@example.com", name="Example", password="Password123!"
             )
         else:
             identities = container().resolve(IdentityModule)
@@ -164,7 +159,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
 
     import stripe
 
-    from app.usecases import billing_webhook
+    from app.usecases.billing_webhook.receive import receive
 
     client = integration_client
     email = "billing-inbox@example.com"
@@ -219,8 +214,8 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         async def chunks():
             yield b"fixture"
 
-        await billing_webhook.receive(chunks(), "fixture")
-        await billing_webhook.receive(chunks(), "fixture")
+        await receive(chunks(), "fixture")
+        await receive(chunks(), "fixture")
         async with get_db() as db:
             rows = (
                 await db.scalars(
@@ -233,7 +228,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         # Pending changes must never be reported as applied.
         payload["id"] = "evt_pending"
         obj["pending_update"] = {"expires_at": 123}
-        await billing_webhook.receive(chunks(), "fixture")
+        await receive(chunks(), "fixture")
         assert publish.await_count == 1
 
     asyncio.run(scenario())
@@ -242,7 +237,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
 def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
     integration_client, monkeypatch
 ):
-    from app.usecases import inbox
+    from app.usecases.inbox.deliver import deliver
 
     client = integration_client
     monkeypatch.setattr(
@@ -259,7 +254,7 @@ def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
     async def seed():
         async with get_db() as db:
             owner = await db.scalar(select(User).where(User.email == "delete-owner@example.com"))
-        await inbox.deliver(
+        await deliver(
             key="billing-fixture",
             user_id=owner.id,
             kind="plan_changed",
@@ -301,7 +296,7 @@ def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
             row = await db.get(InboxNotification, own)
             assert row.deleted_at is not None
             assert row.title == row.body == "" and row.action_path is None
-        assert not await inbox.deliver(
+        assert not await deliver(
             key="billing-fixture",
             user_id=owner_id,
             kind="plan_changed",
@@ -316,7 +311,8 @@ def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
 def test_inbox_rollback_does_not_publish(integration_client, monkeypatch):
     """Scenario: a failed summary after updating rows rolls back before realtime publication."""
     from app.modules.inbox.infrastructure.repository import SqlInboxRepository
-    from app.usecases import inbox
+    from app.usecases.inbox.get_summary import summary as summary_action
+    from app.usecases.inbox.read_all import read_all
 
     client = integration_client
     email = "rollback-inbox@example.com"
@@ -340,17 +336,17 @@ def test_inbox_rollback_does_not_publish(integration_client, monkeypatch):
                 AsyncMock(side_effect=RuntimeError("summary unavailable")),
             )
             with pytest.raises(RuntimeError, match="summary unavailable"):
-                await inbox.read_all(item.user_id, item.id)
+                await read_all(item.user_id, item.id)
         # Then: the read mark and publication are both absent.
         publish.assert_not_awaited()
-        assert (await inbox.summary(item.user_id)).unread_count == 1
+        assert (await summary_action(item.user_id)).unread_count == 1
 
     asyncio.run(scenario())
 
 
 def test_inbox_swagger_error_is_specific_to_read(integration_client):
     """Scenario: only reading an individual inbox item exposes INBOX_NOT_FOUND."""
-    from app.routers.error_contracts import swagger_schema
+    from app.routers.openapi import swagger_schema
 
     # Given / When: enrich the public schema for Swagger.
     paths = swagger_schema(integration_client.app)["paths"]

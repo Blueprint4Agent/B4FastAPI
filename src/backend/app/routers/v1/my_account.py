@@ -1,26 +1,113 @@
 from fastapi import APIRouter, Depends, Query, Request, Response, status
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.deps import get_current_session_user, get_current_user
+from app.routers.account import (
+    EMAIL_PATTERN,
+    KeyboardShortcuts,
+    ResetPasswordResponse,
+    UserResponse,
+)
 from app.routers.account_http import email_language, preferred_language
 from app.routers.cookies import clear_refresh_cookies
-from app.routers.error_contracts import AccountRoute, errors_from
-from app.usecases import my_account
-from app.usecases.contracts.account import ResetPasswordResponse, UserResponse
-from app.usecases.contracts.my_account import (
-    ChangePasswordForm,
-    DeleteAccountCodeResponse,
-    DeleteAccountForm,
-    UpdateProfileForm,
-    VerifyAccountCodeForm,
+from app.routers.openapi import error_responses
+from app.routers.profile_location import LOCATION_CODES
+from app.usecases.account_validation import validate_password
+from app.usecases.my_account.change_password import change_password as change_password_action
+from app.usecases.my_account.delete_account import delete_account
+from app.usecases.my_account.photo import delete_photo, read_photo, upload_photo
+from app.usecases.my_account.profile import update_profile
+from app.usecases.my_account.request_account_deletion_code import (
+    request_deletion_code as request_deletion_code_action,
 )
-
-router = APIRouter(route_class=AccountRoute)
-
-
-@router.get(
-    "/me",
-    response_model=UserResponse,
+from app.usecases.my_account.request_password_change_code import request_password_code
+from app.usecases.my_account.verify_account_deletion_code import (
+    verify_deletion_code as verify_deletion_code_action,
 )
+from app.usecases.my_account.verify_password_change_code import verify_password_code
+
+
+class DeleteAccountCodeResponse(BaseModel):
+    expires_in: int
+    retry_after: int
+
+
+class DeleteAccountForm(BaseModel):
+    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class UpdateProfileForm(BaseModel):
+    bio: str | None = Field(default=None, max_length=100)
+    location: str | None = Field(
+        default=None,
+        max_length=100,
+        description="Pinned country:region ID selected from the location catalog, or null.",
+    )
+
+    @field_validator("bio")
+    @classmethod
+    def normalize_profile_text(cls, value: str | None) -> str | None:
+        return value.strip() or None if value is not None else None
+
+    keyboard_shortcuts: KeyboardShortcuts | None = None
+    name: str | None = Field(default=None, min_length=2, max_length=50)
+    profile_image_url: str | None = Field(
+        default=None,
+        deprecated=True,
+        description="Use PUT/DELETE /auth/me/photo; legacy PATCH photo writes are rejected.",
+    )
+
+    @field_validator("location")
+    @classmethod
+    def validate_location(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        if value not in LOCATION_CODES:
+            raise ValueError("Select a supported country and region.")
+        return value
+
+    @field_validator("profile_image_url")
+    @classmethod
+    def validate_profile_image_url(cls, value: str | None) -> str | None:
+        raise ValueError("Use PUT/DELETE /auth/me/photo to change the profile photo.")
+
+    @model_validator(mode="after")
+    def validate_fields(self):
+        has_name = "name" in self.model_fields_set
+        has_profile_image_url = "profile_image_url" in self.model_fields_set
+        if (
+            not has_name
+            and not has_profile_image_url
+            and "keyboard_shortcuts" not in self.model_fields_set
+            and "bio" not in self.model_fields_set
+            and "location" not in self.model_fields_set
+        ):
+            raise ValueError("At least one field must be provided.")
+        if has_name and self.name is None:
+            raise ValueError("name cannot be null.")
+        return self
+
+
+class VerifyAccountCodeForm(BaseModel):
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class ChangePasswordForm(BaseModel):
+    code: str = Field(pattern=r"^[0-9]{6}$")
+    password: str = Field(min_length=8, max_length=24)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, value: str) -> str:
+        validate_password(value)
+        return value
+
+
+router = APIRouter()
+
+
+@router.get("/me", response_model=UserResponse, responses=error_responses(auth="user"))
 async def me(current_user: UserResponse = Depends(get_current_user)) -> UserResponse:
     return current_user
 
@@ -28,25 +115,30 @@ async def me(current_user: UserResponse = Depends(get_current_user)) -> UserResp
 @router.patch(
     "/me",
     response_model=UserResponse,
+    responses=error_responses(update_profile, auth="user"),
 )
-@errors_from(my_account.update_profile)
 async def update_me(
     form: UpdateProfileForm,
     current_user: UserResponse = Depends(get_current_user),
-) -> UserResponse:
-    return await my_account.update_profile(current_user.id, form)
+):
+    return await update_profile(current_user.id, form.model_dump(exclude_unset=True))
 
 
 @router.post(
     "/me/password/code",
     response_model=DeleteAccountCodeResponse,
+    responses=error_responses(
+        request_password_code,
+        auth="session",
+        include=(request_password_code, verify_password_code),
+        client_api_key=True,
+    ),
 )
-@errors_from(my_account.request_password_code)
 async def request_password_change_code(
     request: Request,
     current_user: UserResponse = Depends(get_current_session_user),
 ) -> DeleteAccountCodeResponse:
-    expires, retry = await my_account.request_password_code(
+    expires, retry = await request_password_code(
         current_user.id, email_language(request.headers.get("X-App-Language"))
     )
     return DeleteAccountCodeResponse(expires_in=expires, retry_after=retry)
@@ -55,41 +147,49 @@ async def request_password_change_code(
 @router.post(
     "/me/password/code/verify",
     response_model=ResetPasswordResponse,
+    responses=error_responses(
+        verify_password_code,
+        auth="session",
+        include=(request_password_code, verify_password_code),
+        client_api_key=True,
+    ),
 )
-@errors_from(my_account.verify_password_code)
 async def verify_password_change_code(
     form: VerifyAccountCodeForm,
     current_user: UserResponse = Depends(get_current_session_user),
 ) -> ResetPasswordResponse:
-    await my_account.verify_password_code(current_user.id, form.code)
+    await verify_password_code(current_user.id, form.code)
     return ResetPasswordResponse(message="Code verified.")
 
 
 @router.post(
     "/me/deletion-code/verify",
     response_model=ResetPasswordResponse,
+    responses=error_responses(verify_deletion_code_action, auth="session", client_api_key=True),
 )
-@errors_from(my_account.verify_deletion_code)
 async def verify_deletion_code(
     form: VerifyAccountCodeForm,
     current_user: UserResponse = Depends(get_current_session_user),
 ) -> ResetPasswordResponse:
-    await my_account.verify_deletion_code(current_user.id, form.code)
+    await verify_deletion_code_action(current_user.id, form.code)
     return ResetPasswordResponse(message="Code verified.")
 
 
 @router.post(
     "/me/password",
     response_model=ResetPasswordResponse,
+    responses=error_responses(
+        change_password_action,
+        auth="session",
+        include=(request_password_code, verify_password_code),
+        client_api_key=True,
+    ),
 )
-@errors_from(my_account.change_password)
 async def change_password(
     form: ChangePasswordForm,
     current_user: UserResponse = Depends(get_current_session_user),
 ) -> ResetPasswordResponse:
-    await my_account.change_password(
-        my_account.PasswordInput(current_user.id, form.code, form.password)
-    )
+    await change_password_action(user_id=current_user.id, code=form.code, password=form.password)
     return ResetPasswordResponse(message="Password changed.")
 
 
@@ -104,30 +204,38 @@ async def change_password(
             },
         }
     },
+    responses=error_responses(
+        upload_photo,
+        auth="user",
+        include=(read_photo, upload_photo),
+    ),
 )
-@errors_from(my_account.upload_photo)
 async def upload_profile_photo(
     request: Request,
     current_user: UserResponse = Depends(get_current_user),
-) -> UserResponse:
-    return await my_account.upload_photo(current_user.id, request.stream())
+):
+    return await upload_photo(current_user.id, request.stream())
 
 
 @router.get(
     "/me/photo",
     response_class=Response,
     responses={
+        **error_responses(
+            read_photo,
+            auth="user",
+            include=(read_photo, upload_photo),
+        ),
         status.HTTP_200_OK: {
             "content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}
         },
     },
 )
-@errors_from(my_account.read_photo)
 async def read_profile_photo(
     version: str | None = Query(default=None, max_length=32),
     current_user: UserResponse = Depends(get_current_user),
 ) -> Response:
-    data = await my_account.read_photo(current_user.id, version)
+    data = await read_photo(current_user.id, version)
     return Response(
         data,
         media_type="image/webp",
@@ -138,24 +246,28 @@ async def read_profile_photo(
 @router.delete(
     "/me/photo",
     response_model=UserResponse,
+    responses=error_responses(
+        delete_photo,
+        auth="user",
+        include=(read_photo, upload_photo),
+    ),
 )
-@errors_from(my_account.delete_photo)
 async def delete_profile_photo(
     current_user: UserResponse = Depends(get_current_user),
-) -> UserResponse:
-    return await my_account.delete_photo(current_user.id)
+):
+    return await delete_photo(current_user.id)
 
 
 @router.post(
     "/me/deletion-code",
     response_model=DeleteAccountCodeResponse,
+    responses=error_responses(request_deletion_code_action, auth="session"),
 )
-@errors_from(my_account.request_deletion_code)
 async def request_deletion_code(
     request: Request,
     current_user: UserResponse = Depends(get_current_session_user),
 ) -> DeleteAccountCodeResponse:
-    expires, retry = await my_account.request_deletion_code(
+    expires, retry = await request_deletion_code_action(
         current_user.id, preferred_language(request)
     )
     return DeleteAccountCodeResponse(expires_in=expires, retry_after=retry)
@@ -165,19 +277,18 @@ async def request_deletion_code(
     "/me",
     status_code=status.HTTP_204_NO_CONTENT,
     description="Permanently deletes the current account, credentials, OAuth identities and API keys. Requires bearer authentication, matching email confirmation and a single-use emailed code. Clears refresh cookies; all sessions stop authenticating.",
+    responses=error_responses(delete_account, auth="session"),
 )
-@errors_from(my_account.delete_account)
 async def delete_me(
     form: DeleteAccountForm,
     request: Request,
     response: Response,
     current_user: UserResponse = Depends(get_current_session_user),
 ) -> None:
-    data = my_account.DeleteInput(
-        current_user.id,
-        form.email,
-        form.code,
-        email_language(request.headers.get("accept-language")),
+    await delete_account(
+        user_id=current_user.id,
+        email=form.email,
+        code=form.code,
+        language=email_language(request.headers.get("accept-language")),
     )
-    await my_account.delete_account(data)
     clear_refresh_cookies(response)

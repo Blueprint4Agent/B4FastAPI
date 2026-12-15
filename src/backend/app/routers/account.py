@@ -4,9 +4,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.modules.user.domain.policy import UserPolicy
-
-EMAIL_PATTERN = UserPolicy.EMAIL_PATTERN
+from app.usecases.account_validation import EMAIL_PATTERN as EMAIL_PATTERN
 
 
 class UserRole(StrEnum):

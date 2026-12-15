@@ -12,7 +12,6 @@ from app.cli.manage_user_role import change_role, main
 from app.config.runtime import application_config, database_config
 from app.infrastructure.database.provider import get_db
 from app.modules.user.infrastructure.schema import User
-from app.usecases.contracts.account import UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 
@@ -34,15 +33,15 @@ def test_role_change_updates_authorization_and_protects_last_admin(integration_c
     endpoint = "/api/v1/auth/admin/user-role-stats"
     assert integration_client.get(endpoint, headers=headers).status_code == 403
     # When: the operator promotes the user; the original token gains admin access.
-    result = asyncio.run(change_role(" First@Example.com ", UserRole.ADMIN))
+    result = asyncio.run(change_role(" First@Example.com ", "admin"))
     assert result[1:] == ("user", "admin")
     assert integration_client.get(endpoint, headers=headers).status_code == 200
-    assert asyncio.run(change_role("first@example.com", UserRole.ADMIN))[1:] == ("admin", "admin")
+    assert asyncio.run(change_role("first@example.com", "admin"))[1:] == ("admin", "admin")
     with pytest.raises(ValueError, match="last active admin"):
-        asyncio.run(change_role("first@example.com", UserRole.USER))
+        asyncio.run(change_role("first@example.com", "user"))
     # Then: another admin allows revocation, effective even with the original token.
-    asyncio.run(change_role("second@example.com", UserRole.ADMIN))
-    asyncio.run(change_role("first@example.com", UserRole.USER))
+    asyncio.run(change_role("second@example.com", "admin"))
+    asyncio.run(change_role("first@example.com", "user"))
     assert integration_client.get(endpoint, headers=headers).status_code == 403
 
 
@@ -51,7 +50,7 @@ def test_role_change_rejects_missing_and_inactive_accounts(integration_client):
     """Scenario: role management never creates users or changes inactive accounts."""
     # Given: a missing account and an inactive account.
     with pytest.raises(ValueError, match="Active user not found"):
-        asyncio.run(change_role("missing@example.com", UserRole.ADMIN))
+        asyncio.run(change_role("missing@example.com", "admin"))
     integration_client.post(
         "/api/v1/auth/signup", json=build_signup_payload(email="inactive@example.com")
     )
@@ -65,7 +64,7 @@ def test_role_change_rejects_missing_and_inactive_accounts(integration_client):
     asyncio.run(deactivate())
     # When/Then: inactive accounts are rejected too.
     with pytest.raises(ValueError, match="Active user not found"):
-        asyncio.run(change_role("inactive@example.com", UserRole.ADMIN))
+        asyncio.run(change_role("inactive@example.com", "admin"))
 
 
 def test_role_change_rejects_disabled_login(monkeypatch):
@@ -73,7 +72,7 @@ def test_role_change_rejects_disabled_login(monkeypatch):
     # Given/When/Then: disabled login is rejected before database access.
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     with pytest.raises(ValueError, match="LOGIN_ENABLED=true"):
-        asyncio.run(change_role("demo@example.com", UserRole.USER))
+        asyncio.run(change_role("demo@example.com", "user"))
 
 
 @pytest.mark.parametrize("role", ["owner", "", "ADMIN"])

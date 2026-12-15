@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.injection import inject
 from app.modules.billing.interface import BillingModule
 
 
@@ -20,3 +21,9 @@ class InitializeBilling(BaseUseCase[Input, Output]):
 
     async def execute(self, data: Input) -> Output:
         return Output(await self._billing.initialize())
+
+
+@inject
+async def initialize_billing(*, operation: InitializeBilling) -> bool:
+    result = await operation.execute(Input())
+    return result.enabled

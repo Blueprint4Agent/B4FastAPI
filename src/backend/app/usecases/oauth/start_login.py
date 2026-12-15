@@ -28,12 +28,14 @@ class StartOAuthLogin(BaseUseCase[Input, Output]):
 @errors("LOGIN_DISABLED", "OAUTH_PROVIDER_CONFIG_INVALID", "OAUTH_PROVIDER_NOT_ENABLED")
 @inject
 async def start(
-    data: Input,
     *,
+    provider: str,
+    redirect_uri: str,
     operation: StartOAuthLogin,
     access: AccessSettings,
     settings: OAuthSettings,
 ) -> str:
+    data = Input(provider, redirect_uri)
     access.require_login()
     settings.require_provider(data.provider)
     result = await operation.execute(data)

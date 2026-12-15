@@ -5,9 +5,9 @@ from fastapi.testclient import TestClient
 from app.deps import get_current_user
 from app.infrastructure.realtime.events import build_realtime_event
 from app.main import register_exception_handlers
+from app.routers.account import UserResponse
 from app.routers.v1 import events
-from app.usecases.contracts.account import UserResponse
-from app.usecases.contracts.events import RealtimeStreamEvent
+from app.routers.v1.events import RealtimeStreamEvent
 
 pytestmark = pytest.mark.api_test
 

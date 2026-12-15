@@ -1,7 +1,11 @@
 from dataclasses import dataclass
 
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.billing.interface import BillingModule, HostedSetup
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
+from app.modules.billing.interface import (
+    BillingModule,
+    HostedSetup,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,3 +26,19 @@ class CreateCheckout(BaseUseCase[Input, Output]):
 
     async def execute(self, data: Input) -> Output:
         return Output(await self._billing.create_checkout(data.user_id, data.plan, data.currency))
+
+
+@errors(
+    "BILLING_DISABLED",
+    "BILLING_UNAVAILABLE",
+    "BILLING_RECONCILIATION_REQUIRED",
+    "BILLING_PLAN_UNAVAILABLE",
+    "BILLING_CHECKOUT_CONFLICT",
+)
+@inject
+async def create_checkout(
+    user_id: int, plan: str, currency: str, *, operation: CreateCheckout
+) -> HostedSetup:
+    data = Input(user_id, plan, currency)
+    output = await operation.execute(data)
+    return output.result

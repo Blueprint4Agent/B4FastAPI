@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.injection import inject
 from app.modules.notification.interface import NotificationModule
 
 
@@ -20,3 +21,9 @@ class RetryNotification(BaseUseCase[Input, Output]):
 
     async def execute(self, data: Input) -> Output:
         return Output(await self._notification.retry(data.key))
+
+
+@inject
+async def retry_notification(key: str, *, operation: RetryNotification) -> bool:
+    result = await operation.execute(Input(key))
+    return result.queued

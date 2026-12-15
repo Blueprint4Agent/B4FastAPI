@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.injection import inject
 from app.modules.notification.interface import NotificationModule
 
 
@@ -37,3 +38,21 @@ class QueueNotification(BaseUseCase[Input, Output]):
         if queued:
             await self._notification.wake_delivery()
         return Output()
+
+
+@inject
+async def queue_notification(
+    key: str,
+    kind: str,
+    *,
+    email: str,
+    name: str = "",
+    language: str = "en",
+    plan: str = "",
+    previous_key: str | None = None,
+    operation: QueueNotification,
+) -> None:
+    data = Input(
+        key, kind, email=email, name=name, language=language, plan=plan, previous_key=previous_key
+    )
+    await operation.execute(data)

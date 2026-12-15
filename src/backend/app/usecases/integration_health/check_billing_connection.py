@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.injection import inject
 from app.modules.billing.interface import BillingModule
 
 
@@ -21,3 +22,8 @@ class CheckBillingConnection(BaseUseCase[Input, Output]):
     async def execute(self, data: Input) -> Output:
         await self._billing.check_connection()
         return Output()
+
+
+@inject
+async def check_billing_connection(*, operation: CheckBillingConnection) -> None:
+    await operation.execute(Input())

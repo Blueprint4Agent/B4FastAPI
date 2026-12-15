@@ -10,13 +10,12 @@ from fastapi.testclient import TestClient
 
 from app.deps import get_current_user
 from app.infrastructure.realtime.events import build_realtime_event
-from app.main import create_app
+from app.main import ReadinessResponse, create_app
 from app.modules.profile_photo.exceptions import PhotoUpdateFailed
 from app.routers.exception_handlers import register_exception_handlers
 from app.routers.sse import encode_sse_event
-from app.usecases import my_account
-from app.usecases.contracts.events import RealtimeStreamEvent
-from app.usecases.contracts.health import ReadinessResponse
+from app.routers.v1 import my_account
+from app.routers.v1.events import RealtimeStreamEvent
 
 pytestmark = pytest.mark.api_test
 
@@ -339,3 +338,12 @@ def test_unknown_domain_error_is_sanitized(error_app):
         "error": "INTERNAL_ERROR",
         "message": "An unexpected error occurred.",
     }
+
+
+def test_login_declares_errors_on_fastapi_route(contract_app):
+    from fastapi.routing import APIRoute
+
+    route = next(route for route in contract_app.routes if route.path == "/api/v1/auth/login")
+    assert type(route) is APIRoute
+    examples = route.responses[401]["content"]["application/json"]["examples"]
+    assert "INVALID_CREDENTIALS" in examples

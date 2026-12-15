@@ -1,26 +1,18 @@
-from dataclasses import dataclass, field
-
-from app.common.usecase import BaseInput, errors
+from app.common.usecase import errors
 from app.injection import inject
 from app.modules.authorization.interface import AccessSettings
 from app.modules.session.interface import SessionModule
-from app.usecases.contracts.session import CsrfTokenResponse
-
-
-@dataclass(frozen=True, slots=True)
-class Input(BaseInput):
-    session_id: str | None = field(repr=False)
-    token: str | None = field(repr=False)
-    requested: bool
 
 
 @errors("LOGIN_DISABLED", "INVALID_TOKEN", "CSRF_INVALID")
 @inject
 async def bootstrap_csrf(
-    data: Input, *, access: AccessSettings, session: SessionModule
-) -> CsrfTokenResponse:
+    *,
+    session_id: str | None,
+    token: str | None,
+    requested: bool,
+    access: AccessSettings,
+    session: SessionModule,
+) -> str:
     access.require_login()
-    proof = await session.bootstrap_csrf(
-        data.session_id or "", data.token, requested=data.requested
-    )
-    return CsrfTokenResponse(csrf_token=proof)
+    return await session.bootstrap_csrf(session_id or "", token, requested=requested)

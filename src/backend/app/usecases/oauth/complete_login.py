@@ -90,14 +90,21 @@ def failure_destination(*, settings: OAuthSettings) -> str:
 
 @inject
 async def complete(
-    data: Input,
     *,
+    provider: str,
+    code: str,
+    state: str,
+    redirect_uri: str,
+    ip: str,
+    agent: str | None,
+    language: str,
     operation: CompleteOAuthLogin,
     transactions: Transactions,
     access: AccessSettings,
     settings: OAuthSettings,
     oauth: OAuthModule,
 ) -> Result:
+    data = Input(provider, code, state, redirect_uri, ip, agent, language)
     oauth.validate_callback(data.provider, data.code, data.state)
     access.require_login()
     settings.require_provider(data.provider)

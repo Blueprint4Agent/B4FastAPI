@@ -1,8 +1,10 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.common.transaction import transactional
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.common.transaction import Transactions, transactional
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
+from app.modules.authorization.interface import AccessSettings
 from app.modules.notification.interface import NotificationModule
 from app.modules.user.interface import UserModule
 from app.modules.verification.interface import VerificationModule
@@ -55,3 +57,18 @@ class VerifyEmail(BaseUseCase[Input, Output]):
 
     async def after_commit(self, data: Input, result: Output) -> None:
         await self._notification.welcome(result.email, result.name, data.language)
+
+
+@errors("LOGIN_DISABLED", "EMAIL_DISABLED", "INVALID_TOKEN", "USER_NOT_FOUND")
+@inject
+async def verify(
+    *,
+    token: str,
+    language: str,
+    operation: VerifyEmail,
+    transactions: Transactions,
+    access: AccessSettings,
+) -> Output:
+    data = Input(token, language)
+    access.require_email()
+    return await transactions.execute(operation, data)

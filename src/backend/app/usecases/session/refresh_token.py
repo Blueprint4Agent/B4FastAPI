@@ -6,7 +6,6 @@ from app.injection import inject
 from app.modules.authorization.interface import AccessSettings
 from app.modules.session.interface import SessionModule
 from app.modules.user.interface import UserModule
-from app.usecases.contracts.session import RefreshResponse
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,26 +46,20 @@ class RefreshToken(BaseUseCase[Input, Output]):
         return Output(access, renewal.refresh_token, renewal.remember_me, renewal.session_id)
 
 
-@dataclass(frozen=True, slots=True)
-class Result:
-    response: RefreshResponse = field(repr=False)
-    session_id: str = field(repr=False)
-    remember_me: bool
-
-
 @errors("LOGIN_DISABLED", "CSRF_INVALID", "INVALID_TOKEN", "USER_NOT_FOUND")
 @inject
 async def refresh(
-    data: Input,
     *,
+    session_id: str | None,
+    refresh_token: str | None,
+    user_id: int | None,
+    cookie_session_id: str | None,
+    cookie_token: str | None,
+    csrf: str | None,
     operation: RefreshToken,
     transactions: Transactions,
     access: AccessSettings,
-) -> Result:
+) -> Output:
+    data = Input(session_id, refresh_token, user_id, cookie_session_id, cookie_token, csrf)
     access.require_login()
-    result = await transactions.execute(operation, data)
-    return Result(
-        RefreshResponse.model_validate(result, from_attributes=True),
-        result.session_id,
-        result.remember_me,
-    )
+    return await transactions.execute(operation, data)

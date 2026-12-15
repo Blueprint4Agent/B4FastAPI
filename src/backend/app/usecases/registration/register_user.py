@@ -1,13 +1,15 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.common.transaction import transactional
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.common.transaction import Transactions, transactional
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
 from app.modules.inbox.interface import InboxModule
 from app.modules.notification.interface import NotificationModule
+from app.modules.user.exceptions import InvalidRegistration
 from app.modules.user.interface import UserModule
 from app.modules.verification.interface import VerificationModule
 
@@ -66,3 +68,20 @@ class RegisterUser(BaseUseCase[Input, Output]):
             await self._notification.request_verification(
                 data.email, data.name, token, data.language
             )
+
+
+@errors("LOGIN_DISABLED", "EMAIL_ALREADY_EXISTS", "SIGNUP_FAILED")
+@inject
+async def signup(
+    *,
+    email: str,
+    name: str,
+    password: str,
+    language: str,
+    operation: RegisterUser,
+    transactions: Transactions,
+    access: AccessSettings,
+) -> Output:
+    data = Input(email, name, password, language)
+    access.require_login()
+    return await transactions.execute(operation, data, integrity_error=InvalidRegistration)

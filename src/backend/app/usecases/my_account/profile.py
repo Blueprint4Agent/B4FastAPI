@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 
-from app.common.transaction import transactional
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.common.transaction import Transactions, transactional
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
+from app.injection import inject
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
 from app.modules.user.interface import AccountModule
@@ -39,3 +40,20 @@ class Profile(BaseUseCase[Input, Output]):
                 oauth_providers=await self._identities.connected_providers(data.user_id),
             )
         )
+
+
+@inject
+async def _profile(
+    user_id: int,
+    changes: dict | None = None,
+    *,
+    operation: Profile,
+    transactions: Transactions,
+) -> dict:
+    result = await transactions.execute(operation, Input(user_id, changes))
+    return result.result
+
+
+@errors("PROFILE_UPDATE_FAILED")
+async def update_profile(user_id: int, changes: dict) -> dict:
+    return await _profile(user_id, changes)

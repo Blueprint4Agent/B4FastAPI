@@ -77,7 +77,13 @@ assert "app.config.runtime" not in sys.modules
 
 
 def test_login_uses_only_declared_interfaces():
-    assert list(inspect.signature(login).parameters) == ["data"]
+    assert list(inspect.signature(login).parameters) == [
+        "email",
+        "password",
+        "remember_me",
+        "ip",
+        "user_agent",
+    ]
     assert all(Protocol in port.__bases__ for port in get_type_hints(Login.__init__).values())
     operation = container().resolve(Login)
     assert operation._credential is container().resolve(CredentialModule)

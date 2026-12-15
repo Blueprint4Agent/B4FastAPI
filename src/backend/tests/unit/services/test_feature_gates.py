@@ -13,7 +13,25 @@ from app.injection import container
 from app.main import create_app
 from app.modules.billing.domain.provider import PaymentProvider
 from app.modules.billing.exceptions import BillingDisabled
-from app.usecases import account_recovery, billing_subscription, oauth, registration, session
+from app.usecases.account_recovery.request_password_reset import request_reset
+from app.usecases.account_recovery.reset_password import reset
+from app.usecases.billing_subscription.checkout_status import checkout_status
+from app.usecases.billing_subscription.subscription import subscription
+from app.usecases.oauth.complete_login import complete
+from app.usecases.registration.register_user import signup
+from app.usecases.registration.resend_verification_email import resend
+from app.usecases.registration.verify_email import verify
+from app.usecases.session.refresh_token import refresh
+
+OAUTH_CALLBACK = dict(
+    provider="google",
+    code="code",
+    state="state",
+    redirect_uri="https://example.com/callback",
+    ip="127.0.0.1",
+    agent=None,
+    language="en",
+)
 
 payments = container().resolve(PaymentProvider)
 
@@ -39,13 +57,22 @@ def test_login_disabled_blocks_entry_operations(monkeypatch, operation):
 
     monkeypatch.setattr(redis_manager, "get_client", forbidden)
     operations = {
-        "signup": lambda: registration.signup(Mock()),
-        "refresh": lambda: session.refresh(Mock()),
-        "verify": lambda: registration.verify(Mock()),
-        "reset": lambda: account_recovery.reset(Mock()),
-        "forgot": lambda: account_recovery.request_reset(Mock()),
-        "resend": lambda: registration.resend(Mock()),
-        "oauth": lambda: oauth.complete(Mock(provider="google")),
+        "signup": lambda: signup(
+            email="user@example.com", name="Test", password="Password123!", language="en"
+        ),
+        "refresh": lambda: refresh(
+            session_id=None,
+            refresh_token=None,
+            user_id=None,
+            cookie_session_id=None,
+            cookie_token=None,
+            csrf=None,
+        ),
+        "verify": lambda: verify(token="token", language="en"),
+        "reset": lambda: reset(token="token", password="Password123!"),
+        "forgot": lambda: request_reset(email="user@example.com", language="en"),
+        "resend": lambda: resend(email="user@example.com", language="en"),
+        "oauth": lambda: complete(**OAUTH_CALLBACK),
     }
     # When/Then: all entry operations reject before side effects.
     with pytest.raises(DomainError) as error:
@@ -63,7 +90,7 @@ def test_email_disabled_preserves_verification_token(monkeypatch):
     monkeypatch.setattr(transactions, "execute", consume)
     # When/Then: direct verification cannot consume a token or change a user.
     with pytest.raises(DomainError) as error:
-        asyncio.run(registration.verify(registration.VerifyInput("token", "en")))
+        asyncio.run(verify(token="token", language="en"))
     assert error.value.code == "EMAIL_DISABLED"
     consume.assert_not_awaited()
 
@@ -82,7 +109,7 @@ def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
     )
     # When/Then: a previously issued callback cannot start a provider exchange.
     with pytest.raises(DomainError) as error:
-        asyncio.run(oauth.complete(Mock(provider="google")))
+        asyncio.run(complete(**OAUTH_CALLBACK))
     assert error.value.code == "OAUTH_PROVIDER_NOT_ENABLED"
     consume.assert_not_awaited()
     exchange.assert_not_awaited()
@@ -97,9 +124,7 @@ def test_billing_disabled_skips_provider(monkeypatch, operation):
     # When/Then: subscription reads and checkout returns reject without provider I/O.
     with pytest.raises(BillingDisabled) as error:
         asyncio.run(
-            billing_subscription.subscription(1)
-            if operation == "subscription"
-            else billing_subscription.checkout_status(1, "cs_fixture")
+            subscription(1) if operation == "subscription" else checkout_status(1, "cs_fixture")
         )
     assert error.value.code == "BILLING_DISABLED"
     provider.assert_not_called()
