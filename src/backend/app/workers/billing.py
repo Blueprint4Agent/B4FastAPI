@@ -3,7 +3,7 @@
 import asyncio
 
 from app.common.logging import get_logger
-from app.common.providers.database import dispose_db
+from app.infrastructure.database.provider import dispose_db
 from app.workers.app import celery_app
 
 logger = get_logger(__name__)

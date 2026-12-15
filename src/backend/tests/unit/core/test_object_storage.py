@@ -10,7 +10,6 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.common.providers.storage import object_storage_lifespan
 from app.infrastructure.object_storage.base import (
     ObjectStorage,
     StorageError,
@@ -19,6 +18,7 @@ from app.infrastructure.object_storage.base import (
 from app.infrastructure.object_storage.client import create_object_storage
 from app.infrastructure.object_storage.config import StorageConfig
 from app.infrastructure.object_storage.local import LocalObjectStorage
+from app.infrastructure.object_storage.provider import object_storage_lifespan
 from app.infrastructure.object_storage.s3 import S3ObjectStorage, create_s3_client
 
 
@@ -405,7 +405,8 @@ def test_failed_startup_probe_closes_client_and_aborts(monkeypatch, caplog):
         from unittest.mock import AsyncMock
 
         monkeypatch.setattr(
-            "app.common.providers.storage.create_object_storage", AsyncMock(return_value=storage)
+            "app.infrastructure.object_storage.provider.create_object_storage",
+            AsyncMock(return_value=storage),
         )
         app = FastAPI()
         with Stubber(client) as stub:

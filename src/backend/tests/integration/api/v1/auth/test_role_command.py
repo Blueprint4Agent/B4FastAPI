@@ -9,8 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 from app.cli.manage_user_role import change_role, main
-from app.common.providers.database import get_db
 from app.config.runtime import application_config, database_config
+from app.infrastructure.database.provider import get_db
 from app.modules.user.infrastructure.schema import User
 from app.usecases.contracts.account import UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload

@@ -7,11 +7,10 @@ from app.common.events import (
     RealtimeEvent,
     RealtimeEventType,
     StreamItem,
-    build_realtime_event,
-    user_channel,
 )
 from app.common.logging import get_logger
 from app.infrastructure.realtime.config import RealtimeConfig
+from app.infrastructure.realtime.events import build_realtime_event, user_channel
 from app.infrastructure.realtime.interface import EventBus
 
 logger = get_logger("app.infrastructure.realtime.stream")

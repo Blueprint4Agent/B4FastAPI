@@ -7,8 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
-import app.common.providers.database as database
-from app.common.providers.redis import redis_manager
+import app.infrastructure.database.provider as database
 from app.config.runtime import (
     application_config,
     billing_config,
@@ -17,6 +16,7 @@ from app.config.runtime import (
     redis_config,
     storage_config,
 )
+from app.infrastructure.redis.provider import redis_manager
 from app.injection import container
 from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
 from app.modules.credential.infrastructure.schema import Credential
@@ -109,8 +109,8 @@ def integration_client(tmp_path: Path, monkeypatch):
     object.__setattr__(database_config, "DATABASE_URL", test_db_url)
     object.__setattr__(application_config, "LOGIN_ENABLED", True)
     object.__setattr__(mail_config, "EMAIL_ENABLED", False)
-    monkeypatch.setattr("app.common.providers.mail.mail_transport.send", AsyncMock())
-    monkeypatch.setattr("app.common.providers.mail.mail_transport.initialize", AsyncMock())
+    monkeypatch.setattr("app.infrastructure.mail.provider.mail_transport.send", AsyncMock())
+    monkeypatch.setattr("app.infrastructure.mail.provider.mail_transport.initialize", AsyncMock())
 
     asyncio.run(database.dispose_db())
     asyncio.run(redis_manager.close())
@@ -139,7 +139,9 @@ def email_enabled_integration_client(tmp_path: Path, monkeypatch):
         published_mail.append((name, payload))
         return "test-mail-task"
 
-    monkeypatch.setattr("app.common.providers.celery.task_publisher.publish", capture_publish)
+    monkeypatch.setattr(
+        "app.infrastructure.celery.provider.task_publisher.publish", capture_publish
+    )
     original_database_url = database_config.DATABASE_URL
     original_email_enabled = mail_config.EMAIL_ENABLED
     original_login_enabled = application_config.LOGIN_ENABLED
@@ -148,8 +150,8 @@ def email_enabled_integration_client(tmp_path: Path, monkeypatch):
     object.__setattr__(database_config, "DATABASE_URL", test_db_url)
     object.__setattr__(application_config, "LOGIN_ENABLED", True)
     object.__setattr__(mail_config, "EMAIL_ENABLED", True)
-    monkeypatch.setattr("app.common.providers.mail.mail_transport.send", AsyncMock())
-    monkeypatch.setattr("app.common.providers.mail.mail_transport.initialize", AsyncMock())
+    monkeypatch.setattr("app.infrastructure.mail.provider.mail_transport.send", AsyncMock())
+    monkeypatch.setattr("app.infrastructure.mail.provider.mail_transport.initialize", AsyncMock())
 
     asyncio.run(database.dispose_db())
     asyncio.run(redis_manager.close())

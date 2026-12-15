@@ -2,8 +2,8 @@
 
 from collections.abc import AsyncGenerator, Awaitable, Callable
 
-from app.common.application import EventStream
 from app.common.events import StreamItem
+from app.infrastructure.realtime.interface import EventStream
 from app.injection import inject
 from app.usecases.contracts.account import UserResponse
 

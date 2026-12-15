@@ -42,12 +42,9 @@ src/backend/
       pagination.py
       transaction.py
       usecase.py
-      providers/
-        database.py
-        redis.py
-        mail.py
-        celery.py
-        storage.py
+      events.py
+      logging.py
+      observability.py
     modules/
       <domain>/
         __init__.py
@@ -85,29 +82,39 @@ src/backend/
       integration_health/
       contracts/
     infrastructure/
+      application/
+        interface.py
+        provider.py
       object_storage/
+        provider.py
       observability/
+        provider.py
         logging.py
         health.py
         tracing.py
       realtime/
+        provider.py
         publisher.py
         stream.py
       database/
+        provider.py
         base.py
         config.py
         session.py
         migrations.py
       redis/
+        provider.py
         config.py
         client.py
         interface.py
         hash_writer.py
       mail/
+        provider.py
         config.py
         interface.py
         smtp.py
       celery/
+        provider.py
         context.py
         config.py
         interface.py
@@ -144,13 +151,13 @@ src/backend/
 
 ## 0.1.1) Directory Responsibilities
 
-- `app/common/` holds shared contracts. Its `providers/` package supplies DB, Redis, mail and queue resources.
+- `app/common/` holds shared contracts. Each shared resource lives beside its implementation in `app/infrastructure/<resource>/provider.py`.
   Shared and module-specific `infrastructure/` directories own external library calls.
 - Leave module `__init__.py` files empty. Declare only contracts in `module.py` constructors.
   For example, credentials require `CredentialRepository` and `PasswordHasher`. Each implementation
   inherits its `Protocol` directly. No registration list is needed.
 - On first use, `app/injection.py` discovers implementations in module files, module infrastructure
-  and common providers. Zero-argument `provide_*` functions supply settings snapshots and resources
+  and `app/infrastructure/*/provider.py`. Zero-argument `provide_*` functions supply settings snapshots and resources
   by return type. At public entry points, `@inject` resolves keyword-only protocols and use cases.
   Missing, duplicate and circular dependencies are errors. Modules and workflows must never call the
   container or construct adapters.
@@ -169,7 +176,7 @@ src/backend/
 1. `app/main.py` owns the application lifespan.
 2. Readiness and admin status check database and Redis through `DependencyProbe`.
 3. `app/infrastructure/observability/` implements logging, metrics, tracing and probes.
-4. `app/common/providers/mail.py` and `app/common/providers/celery.py` bind shared transports to infrastructure settings.
+4. `app/infrastructure/mail/provider.py` and `app/infrastructure/celery/provider.py` bind shared transports to infrastructure settings.
    Notification adapters declare `MailTransport` and `TaskPublisher` contracts.
    The module receives only the enabled flag, base URL, brand and lifetimes. SMTP and broker settings stay private.
 5. `app/routers/errors/` defines HTTP error responses and OpenAPI models.
@@ -180,7 +187,7 @@ src/backend/
 - Shared resources and lifespan
 1. `app/infrastructure/database/` owns the ORM base, engine, session factory and migration runner.
 2. `app/infrastructure/redis/` opens one verified client lazily and releases failed connections.
-3. `app/common/providers/database.py` and `app/common/providers/redis.py` bind shared resources. Reuse them in adapters,
+3. `app/infrastructure/database/provider.py` and `app/infrastructure/redis/provider.py` bind shared resources. Reuse them in adapters,
    workers and commands. Sessions are separate per operation. Shared infrastructure cannot
    import modules, services, models or app.main.
 4. `app/main.py` orchestrates startup and cleanup. Close Redis even when database
@@ -246,7 +253,7 @@ src/backend/
 1. Realtime transport primitives for SSE delivery
 2. System event schema (`connected`, `ping`) + broker fan-out (`publisher.py`) + stream heartbeat loop (`stream.py`)
 3. Define event names in each module’s `domain/events.py`.
-4. The events router passes the authenticated account to `usecases/events`. Publishing and SSE use `EventBus` supplied by `common/providers/redis.py`.
+4. The events router passes the authenticated account to `usecases/events`. Publishing and SSE use `EventBus` supplied by `infrastructure/realtime/provider.py`.
 
 - `app/deps.py`
 1. Dependency injection entry points for auth/session/API-key context resolution
@@ -817,7 +824,7 @@ loggers. Existing error ownership, masking and LOG_LEVEL policies still apply.
 runtime settings or connecting to services. Root `make check` and change-scoped
 backend verification run it; GitHub Actions are manual-only, not required status gates.
 
-- Routers cannot import app.infrastructure.database, app.common.providers.database, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
+- Routers cannot import app.infrastructure.database, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
 - Routers import Pydantic and enum types from public workflow contracts. Contract re-exports must resolve to a recognized schema.
 - Core, modules, use cases and utilities cannot import app.routers or app.main.
 - Absolute and relative imports, aliases and nested imports are inspected.

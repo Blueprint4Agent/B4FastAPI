@@ -4,6 +4,7 @@ import inspect
 from collections.abc import Callable, Iterable
 from functools import cache, wraps
 from importlib import import_module
+from importlib.util import find_spec
 from pkgutil import iter_modules
 from types import ModuleType
 from typing import Protocol, TypeVar, get_type_hints
@@ -23,7 +24,13 @@ def _sources() -> Iterable[ModuleType]:
                 yield import_module(part.name)
             if part.name == owner.name + ".infrastructure":
                 yield from _files(part.name)
-    yield from _files("app.common.providers")
+    for package in iter_modules(
+        import_module("app.infrastructure").__path__, "app.infrastructure."
+    ):
+        if package.ispkg:
+            name = package.name + ".provider"
+            if find_spec(name) is not None:
+                yield import_module(name)
 
 
 def _files(package: str) -> Iterable[ModuleType]:

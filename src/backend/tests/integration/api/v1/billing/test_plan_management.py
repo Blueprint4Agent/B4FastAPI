@@ -9,8 +9,8 @@ from uuid import uuid4
 
 import pytest
 
-from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config
+from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.billing.infrastructure.schema import BillingCustomer
 from app.modules.billing.interface import BillingModule

@@ -92,7 +92,7 @@ in development for local emulators. TLS verification remains enabled.
 
 `infrastructure/object_storage/base.py` defines `ObjectStorage`, immutable `ObjectMetadata`
 (key, byte size, content type), `StoredObject`, and sanitized `StorageError` codes.
-Module adapters access `request_storage` from `app/common/providers/storage.py`. Non-HTTP
+Module adapters access `request_storage` from `app/infrastructure/object_storage/provider.py`. Non-HTTP
 workers can use `await create_object_storage(storage_config)` with `try/finally close()`.
 Do not instantiate provider SDKs in routers or models.
 

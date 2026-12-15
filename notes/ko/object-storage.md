@@ -46,7 +46,7 @@ Supabase는 `supabase`를 선택하고 Storage 설정에서 S3 엔드포인트·
 
 `infrastructure/object_storage/`에서 공통 `ObjectStorage`, `ObjectMetadata`, `StoredObject`,
 `StorageError`를 제공합니다. 앱 lifespan이 인스턴스를 생성/종료하며 후속 시작 단계
-실패 시에도 정리합니다. 모듈 어댑터는 `app/common/providers/storage.py`의 요청별 `request_storage`를 사용합니다.
+실패 시에도 정리합니다. 모듈 어댑터는 `app/infrastructure/object_storage/provider.py`의 요청별 `request_storage`를 사용합니다.
 워커는 `create_object_storage(storage_config)`와 `finally: close()`로 수명주기를 관리합니다.
 라우터/모델에서 SDK를 직접 호출하지 않습니다.
 

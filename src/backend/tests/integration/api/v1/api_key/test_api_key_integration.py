@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.common.providers.database import get_db
 from app.config.runtime import session_config
+from app.infrastructure.database.provider import get_db
 from app.modules.api_key.infrastructure.schema import APIKey
 from app.modules.user.infrastructure.schema import User
 from app.usecases import request_access
@@ -162,7 +162,7 @@ def test_key_events_follow_commit_and_exclude_secrets(integration_client, monkey
                 assert bool(stored.revoked_at) == bool(key["revoked_at"])
         events.append((event_type, key))
 
-    monkeypatch.setattr("app.common.providers.realtime.publish_user_notification", publish)
+    monkeypatch.setattr("app.infrastructure.realtime.provider.publish_user_notification", publish)
     path = "/api/v1/api-keys"
     result = client.post(path, headers=headers, json={"name": " event-key "})
     assert result.status_code == 200

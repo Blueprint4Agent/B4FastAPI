@@ -1,4 +1,4 @@
-from app.common.application import NotificationPublisher
+from app.infrastructure.realtime.interface import NotificationPublisher
 from app.modules.inbox.domain.events import InboxRealtimeEventType
 
 from ..domain.events import InboxPublisher

@@ -6,7 +6,7 @@ import getpass
 import json
 
 from app.common.logging import get_logger
-from app.common.providers.database import dispose_db
+from app.infrastructure.database.provider import dispose_db
 from app.modules.notification.exceptions import OutboxStorageError
 from app.usecases import notifications
 

@@ -2,8 +2,6 @@ from functools import cache
 from urllib.parse import urlsplit
 
 from app.config.runtime import celery_config, redis_config
-from app.infrastructure.realtime.interface import EventBus
-from app.infrastructure.realtime.redis import RedisEventBus
 from app.infrastructure.redis.client import RedisClient
 from app.infrastructure.redis.config import RedisConfig
 from app.infrastructure.redis.hash_writer import RedisHashWriter
@@ -31,9 +29,6 @@ def cache_connection() -> tuple[bool, str | None, int | None]:
 
 async def get_redis_client():
     return await redis_manager.get_client()
-
-
-event_bus: EventBus = RedisEventBus(get_redis_client)
 
 
 @cache

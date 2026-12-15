@@ -8,8 +8,8 @@ from celery.signals import worker_init
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError, model_validator
 
 from app.common.logging import get_logger
-from app.common.providers.mail import mail_transport
 from app.config.runtime import celery_config
+from app.infrastructure.mail.provider import mail_transport
 from app.infrastructure.observability.task_context import get_task_context
 from app.injection import inject
 from app.modules.notification.domain.mail import (

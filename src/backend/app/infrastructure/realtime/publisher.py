@@ -3,8 +3,8 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
-from app.common.events import build_realtime_event, user_channel
 from app.common.logging import get_logger
+from app.infrastructure.realtime.events import build_realtime_event, user_channel
 from app.infrastructure.realtime.interface import EventBus
 
 logger = get_logger("app.infrastructure.realtime.publisher")

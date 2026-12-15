@@ -11,8 +11,8 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
-from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config
+from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.billing.exceptions import WebhookInvalid
 from app.modules.billing.interface import BillingModule

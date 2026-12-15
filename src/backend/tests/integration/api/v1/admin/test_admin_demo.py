@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
-from app.common.providers.database import get_db
 from app.config.runtime import application_config
+from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.admin.domain.ports import DemoCache
 from app.modules.admin.infrastructure.cache import AdminDemoSnapshots
@@ -76,12 +76,12 @@ def test_public_demo_masks_identity_and_searches_only_aliases(integration_client
 def test_demo_server_status_redacts_hosts_without_mutating_admin(monkeypatch):
     """Scenario: shared real health evidence is copied before public redaction."""
     # Given: real admin status output from mocked dependency probes.
-    from app.common.health import DependencyCheck
+    from app.infrastructure.observability.interface import DependencyCheck
 
     monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
     asyncio.run(container().resolve(DemoCache).reset())
     monkeypatch.setattr(
-        "app.common.providers.health.check_dependencies",
+        "app.infrastructure.observability.provider.check_dependencies",
         AsyncMock(
             return_value={
                 "database": DependencyCheck(status="ok", latency_ms=4),
@@ -112,11 +112,11 @@ def test_demo_server_status_redacts_hosts_without_mutating_admin(monkeypatch):
 def test_demo_status_is_public_but_off_switch_precedes_probe(integration_client, monkeypatch):
     """Scenario: visitors can read only the enabled demo endpoint, never the private route."""
     # Given: the real status projection with safely replaced dependency probes.
-    from app.common.health import DependencyCheck
+    from app.infrastructure.observability.interface import DependencyCheck
 
     monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
     monkeypatch.setattr(
-        "app.common.providers.health.check_dependencies",
+        "app.infrastructure.observability.provider.check_dependencies",
         AsyncMock(
             return_value={
                 "database": DependencyCheck(status="ok", latency_ms=2),

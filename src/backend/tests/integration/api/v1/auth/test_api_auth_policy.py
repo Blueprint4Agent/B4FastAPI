@@ -86,11 +86,11 @@ def test_general_routes_accept_api_key_and_mixed_invalid_bearer_is_rejected(
     _, key, _ = credentials
 
     async def finite_stream(**kwargs):
-        from app.common.events import build_realtime_event
+        from app.infrastructure.realtime.events import build_realtime_event
 
         yield build_realtime_event("connected"), None
 
-    monkeypatch.setattr("app.common.providers.realtime.stream_user_events", finite_stream)
+    monkeypatch.setattr("app.infrastructure.realtime.provider.stream_user_events", finite_stream)
     # When/Then: the ordinary operations accept API-key authentication.
     client = integration_client
     assert client.get("/api/v1/auth/me", headers=key).status_code == 200

@@ -1,4 +1,3 @@
-from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
@@ -22,15 +21,4 @@ class RealtimeEvent(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
-def build_realtime_event(
-    event_type: RealtimeEventType | str,
-    payload: Mapping[str, Any] | None = None,
-) -> RealtimeEvent:
-    return RealtimeEvent(type=str(event_type), payload=dict(payload or {}))
-
-
 StreamItem = tuple[RealtimeEvent, int | None]
-
-
-def user_channel(user_id: int) -> str:
-    return f"realtime:user:{user_id}"

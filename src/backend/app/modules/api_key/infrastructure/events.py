@@ -1,7 +1,8 @@
 from collections.abc import Mapping
 from typing import Any
 
-from app.common.application import KeyPublisher, NotificationPublisher
+from app.infrastructure.realtime.interface import NotificationPublisher
+from app.modules.api_key.domain.events import KeyPublisher
 
 
 class RealtimeKeyPublisher(KeyPublisher):

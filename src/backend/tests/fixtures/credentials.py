@@ -1,6 +1,6 @@
 from sqlalchemy import select
 
-from app.common.providers.database import get_db
+from app.infrastructure.database.provider import get_db
 from app.modules.credential.infrastructure.schema import Credential
 
 

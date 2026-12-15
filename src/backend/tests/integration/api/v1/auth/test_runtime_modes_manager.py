@@ -5,9 +5,9 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.cli.manage_user_role import change_role
-from app.common.providers.database import get_db
 from app.config.application import ApplicationConfig
 from app.config.runtime import application_config, session_config
+from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.identity.infrastructure.schema import AuthIdentity
 from app.modules.session.domain.token import TokenProvider

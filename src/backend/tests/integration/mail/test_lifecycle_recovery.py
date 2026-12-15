@@ -9,8 +9,8 @@ import pytest
 from sqlalchemy import select, update
 
 from app.cli.manage_notifications import retry_notification
-from app.common.providers.database import get_db
 from app.config.runtime import billing_config, mail_config, session_config
+from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.notification.domain.mail import MailDelivery, MailQueue
 from app.modules.notification.domain.outbox import Notice

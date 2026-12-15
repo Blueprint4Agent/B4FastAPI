@@ -1,5 +1,5 @@
-from app.common.application import ApplicationInfo
 from app.config.runtime import application_config
+from app.infrastructure.application.interface import ApplicationInfo
 
 
 class PublicApplicationInfo(ApplicationInfo):

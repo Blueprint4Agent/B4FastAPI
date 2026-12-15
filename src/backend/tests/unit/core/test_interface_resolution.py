@@ -8,7 +8,7 @@ from typing import Protocol, get_type_hints
 
 import pytest
 
-from app.common.providers.storage import request_storage
+from app.infrastructure.object_storage.provider import request_storage
 from app.injection import Container, container
 from app.modules.credential.interface import CredentialModule
 from app.modules.profile_photo.domain.storage import PhotoStorage

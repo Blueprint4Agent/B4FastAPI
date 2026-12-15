@@ -90,7 +90,7 @@ SMTP를 호출하지 않고 실패 보관합니다. 실제 토큰 검증은 API�
 토큰 재발급·사용으로 TTL 전에 무효화된 링크까지 worker가 확인하지는 않습니다.
 
 워커는 실패 기록을 `MailFailureArchive`에 위임합니다. 알림 어댑터가 키와 JSON을 구성하고
-`common/providers/redis.py`에서 공급하는 동기식 `HashWriter`가 브로커 DB에 저장합니다.
+`infrastructure/redis/provider.py`에서 공급하는 동기식 `HashWriter`가 브로커 DB에 저장합니다.
 API 캐시가 메모리 모드여도 실패 기록은 같은 브로커 DB를 사용합니다.
 
 최종 실패는 Celery Redis의 `<CELERY_KEY_PREFIX>mail:failures` hash에 task ID를

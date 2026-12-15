@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.common.providers.database import get_db
 from app.config.runtime import session_config
+from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.identity.infrastructure.schema import AuthIdentity
 from app.modules.session.domain.token import TokenProvider

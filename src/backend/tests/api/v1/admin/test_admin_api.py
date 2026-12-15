@@ -4,7 +4,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.common.providers.storage import request_storage
 from app.config.runtime import (
     application_config,
     billing_config,
@@ -13,10 +12,12 @@ from app.config.runtime import (
     storage_config,
 )
 from app.deps import get_current_user
+from app.infrastructure.object_storage.provider import request_storage
 from app.infrastructure.observability import health
+from app.infrastructure.observability.interface import StatusProbe
 from app.injection import container
 from app.main import register_exception_handlers
-from app.modules.admin.domain.ports import DemoCache, StatusProbe
+from app.modules.admin.domain.ports import DemoCache
 from app.modules.billing.interface import BillingModule
 from app.routers.v1.admin import router
 from app.usecases import admin
@@ -43,10 +44,10 @@ def isolated_provider_checks(monkeypatch):
         return None
 
     monkeypatch.setattr(
-        "app.modules.admin.infrastructure.status.INTEGRATION_HEALTH", IntegrationHealth()
+        "app.infrastructure.observability.provider.INTEGRATION_HEALTH", IntegrationHealth()
     )
     monkeypatch.setattr(
-        "app.modules.admin.infrastructure.status.mail_transport.check_connection", healthy
+        "app.infrastructure.observability.provider.mail_transport.check_connection", healthy
     )
 
 
@@ -70,7 +71,7 @@ def test_status_role_contract(monkeypatch, role, expected):
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.common.providers.health.check_dependencies", healthy)
+    monkeypatch.setattr("app.infrastructure.observability.provider.check_dependencies", healthy)
     # When: the protected read endpoint is requested.
     response = TestClient(app).get("/api/v1/admin/status")
     # Then: the role guard and no-store successful response are enforced.
@@ -129,7 +130,7 @@ def test_environment_effective_flags(monkeypatch):
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.common.providers.health.check_dependencies", healthy)
+    monkeypatch.setattr("app.infrastructure.observability.provider.check_dependencies", healthy)
     # When: projecting the safe environment allowlist.
     result = asyncio.run(status())
     # Then: gates are effective and secrets never enter the schema.
@@ -147,7 +148,7 @@ def test_startup_evidence_is_not_inferred_from_enabled_flags(monkeypatch):
     from app.infrastructure.observability.startup_checks import STARTUP_CHECKS, record_startup_check
 
     # Given: no completed checks in a fresh process.
-    monkeypatch.setattr("app.modules.admin.infrastructure.status.STARTUP_CHECKS", {})
+    monkeypatch.setattr("app.infrastructure.observability.provider.STARTUP_CHECKS", {})
 
     async def healthy(*_):
         return {
@@ -155,12 +156,12 @@ def test_startup_evidence_is_not_inferred_from_enabled_flags(monkeypatch):
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.common.providers.health.check_dependencies", healthy)
+    monkeypatch.setattr("app.infrastructure.observability.provider.check_dependencies", healthy)
     # When / Then: unknown evidence remains unverified, regardless of configuration.
     result = asyncio.run(status())
     assert all(check.status == "unverified" for check in result.startup_checks.values())
     # Given: a completed SMTP handshake and configuration-only OAuth check.
-    monkeypatch.setattr("app.modules.admin.infrastructure.status.STARTUP_CHECKS", STARTUP_CHECKS)
+    monkeypatch.setattr("app.infrastructure.observability.provider.STARTUP_CHECKS", STARTUP_CHECKS)
     previous = STARTUP_CHECKS.copy()
     try:
         record_startup_check("email", "ok")
@@ -188,7 +189,7 @@ def test_database_address_excludes_credentials_and_options(monkeypatch):
             "postgresql+asyncpg://private-user:private-password@db.internal:5433/private-name?sslmode=require"
         ),
     )
-    monkeypatch.setattr("app.modules.admin.infrastructure.status.get_engine", lambda: engine)
+    monkeypatch.setattr("app.infrastructure.observability.provider.get_engine", lambda: engine)
     monkeypatch.setattr(redis_config, "REDIS_IN_MEMORY", False)
     monkeypatch.setattr(
         redis_config, "REDIS_URL", "redis://private-user:private-password@cache.internal:6380/2"
@@ -200,7 +201,7 @@ def test_database_address_excludes_credentials_and_options(monkeypatch):
             for name in ("database", "redis")
         }
 
-    monkeypatch.setattr("app.common.providers.health.check_dependencies", healthy)
+    monkeypatch.setattr("app.infrastructure.observability.provider.check_dependencies", healthy)
     # When: returning the safe status projection.
     result = asyncio.run(status())
     # Then: address metadata is separate from credentials/database name/query options.
@@ -286,7 +287,8 @@ def test_admin_billing_probe_is_gated_cached_and_sanitized(monkeypatch, enabled)
         name: health.DependencyCheck(status="ok", latency_ms=1) for name in ("database", "redis")
     }
     monkeypatch.setattr(
-        "app.common.providers.health.check_dependencies", AsyncMock(return_value=checks)
+        "app.infrastructure.observability.provider.check_dependencies",
+        AsyncMock(return_value=checks),
     )
 
     async def scenario():

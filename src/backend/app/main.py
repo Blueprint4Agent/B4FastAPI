@@ -12,11 +12,6 @@ from pydantic import BaseModel
 from starlette._utils import get_route_path
 
 from app.common.logging import get_logger
-from app.common.providers.database import dispose_db, init_db
-from app.common.providers.display import display_options
-from app.common.providers.mail import mail_transport
-from app.common.providers.redis import redis_manager
-from app.common.providers.storage import object_storage_lifespan, request_storage
 from app.config.runtime import (
     application_config,
     database_config,
@@ -26,6 +21,10 @@ from app.config.runtime import (
     storage_config,
 )
 from app.infrastructure.database.migrations import run_startup_schema_migrations
+from app.infrastructure.database.provider import dispose_db, init_db
+from app.infrastructure.mail.provider import mail_transport
+from app.infrastructure.object_storage.provider import object_storage_lifespan, request_storage
+from app.infrastructure.observability.display import display_options
 from app.infrastructure.observability.integration_health import INTEGRATION_HEALTH
 from app.infrastructure.observability.log_export import setup_log_export
 from app.infrastructure.observability.logging import configure_request_context_logging
@@ -48,6 +47,7 @@ from app.infrastructure.observability.startup_display import (
     startup_step,
 )
 from app.infrastructure.observability.tracing import setup_tracing
+from app.infrastructure.redis.provider import redis_manager
 from app.routers.error_contracts import swagger_schema
 from app.routers.exception_handlers import register_exception_handlers
 from app.routers.frontend import PrefixPathMiddleware, RuntimeStaticFiles, validate_frontend_path

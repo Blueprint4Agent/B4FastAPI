@@ -42,12 +42,9 @@ src/backend/
       pagination.py
       transaction.py
       usecase.py
-      providers/
-        database.py
-        redis.py
-        mail.py
-        celery.py
-        storage.py
+      events.py
+      logging.py
+      observability.py
     modules/
       <domain>/
         __init__.py
@@ -85,29 +82,39 @@ src/backend/
       integration_health/
       contracts/
     infrastructure/
+      application/
+        interface.py
+        provider.py
       object_storage/
+        provider.py
       observability/
+        provider.py
         logging.py
         health.py
         tracing.py
       realtime/
+        provider.py
         publisher.py
         stream.py
       database/
+        provider.py
         base.py
         config.py
         session.py
         migrations.py
       redis/
+        provider.py
         config.py
         client.py
         interface.py
         hash_writer.py
       mail/
+        provider.py
         config.py
         interface.py
         smtp.py
       celery/
+        provider.py
         context.py
         config.py
         interface.py
@@ -144,12 +151,12 @@ src/backend/
 
 ## 0.1.1) 디렉터리 책임
 
-- `app/common/`은 공통 계약을, `providers/`는 DB·Redis·메일·작업 큐 같은 공용 자원을 담당한다.
+- `app/common/`은 공통 계약을 담당한다. 공용 자원은 각 구현체 옆의 `app/infrastructure/<resource>/provider.py`에서 공급한다.
   `app/infrastructure/`와 모듈별 `infrastructure/`가 외부 라이브러리를 호출한다.
 - 모듈의 `__init__.py`는 비워 둔다. `module.py` 생성자에는 필요한 인터페이스만 선언한다.
   예를 들어 인증정보 모듈은 `CredentialRepository`, `PasswordHasher`를 선언한다.
   구현 클래스는 해당 `Protocol`을 직접 상속한다. 별도의 등록 코드가 필요 없다.
-- `app/injection.py`는 첫 실행 시 각 모듈의 `module.py`, `infrastructure/`와 공용 공급자에서
+- `app/injection.py`는 첫 실행 시 각 모듈의 `module.py`, `infrastructure/`와 `app/infrastructure/*/provider.py`에서
   구현 클래스를 찾는다. 설정 스냅샷과 공용 자원은 인자가 없는 `provide_*` 함수의 반환 타입으로 식별한다.
   `@inject`는 공개 함수의 키워드 전용 인터페이스와 유즈케이스를 자동으로 연결한다.
   중복, 누락, 순환 의존성은 오류다. 모듈과 유즈케이스는 컨테이너를 호출하거나 구현체를 조립하지 않는다.
@@ -166,7 +173,7 @@ src/backend/
 1. `app/main.py`에서 앱 생명주기를 관리한다.
 2. `usecases/health`와 관리자 상태 조회는 `DependencyProbe` 인터페이스로 DB와 Redis를 확인한다.
 3. `app/infrastructure/observability/`에서 로깅, 메트릭, 추적과 연결 검사를 구현한다.
-4. `app/common/providers/mail.py`와 `app/common/providers/celery.py`가 인프라 설정으로 공용 전송 객체를 구성한다.
+4. `app/infrastructure/mail/provider.py`와 `app/infrastructure/celery/provider.py`가 인프라 설정으로 공용 전송 객체를 구성한다.
    알림 어댑터는 `MailTransport`와 `TaskPublisher` 인터페이스를 선언한다.
    모듈은 활성화 여부, 기본 URL, 브랜드명과 만료 시간만 받으며 SMTP나 브로커 설정을 읽지 않는다.
 5. `app/routers/errors/`에서 HTTP 오류 응답과 OpenAPI 모델을 정의한다.
@@ -177,7 +184,7 @@ src/backend/
 - 공통 자원과 초기화
 1. `app/infrastructure/database/`는 ORM 기반 클래스, 엔진, 세션 팩토리와 마이그레이션 실행을 담당한다.
 2. `app/infrastructure/redis/`는 첫 요청에 연결을 검증하고 클라이언트 하나를 공유하며 실패한 연결을 닫는다.
-3. `app/common/providers/database.py`와 `app/common/providers/redis.py`에서 공통 자원을 연결한다. 어댑터, 워커, 명령은 공통 공급자를
+3. `app/infrastructure/database/provider.py`와 `app/infrastructure/redis/provider.py`에서 공통 자원을 연결한다. 어댑터, 워커, 명령은 공통 공급자를
    재사용하고 세션은 작업별로 분리한다. 공통 인프라는 모듈, 서비스, 모델, app.main을 참조하지 않는다.
 4. `app/main.py`는 앱 시작과 종료를 담당한다. DB 종료가 실패해도 Redis를 닫는다.
    개발용 초기 계정은 각 FastAPI 앱의 상태로 관리한다.
@@ -242,7 +249,7 @@ src/backend/
 1. SSE 전달을 위한 실시간 전송 프리미티브
 2. 시스템 이벤트 스키마(`connected`, `ping`) + 브로커 fan-out(`publisher.py`) + 스트림 heartbeat 루프(`stream.py`) 구성
 3. 각 모듈의 `domain/events.py`에서 이벤트 이름을 정의한다.
-4. 이벤트 라우터는 인증된 계정을 `usecases/events`에 전달한다. 발행과 SSE 구독은 `common/providers/redis.py`에서 공급하는 `EventBus`를 사용한다.
+4. 이벤트 라우터는 인증된 계정을 `usecases/events`에 전달한다. 발행과 SSE 구독은 `infrastructure/realtime/provider.py`에서 공급하는 `EventBus`를 사용한다.
 
 - `app/deps.py`
 1. auth/session/API-key 컨텍스트 해석용 DI 진입점

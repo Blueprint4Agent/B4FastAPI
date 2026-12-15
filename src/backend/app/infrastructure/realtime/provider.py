@@ -1,10 +1,13 @@
 from functools import partial
 
-from app.common.application import EventStream, NotificationPublisher
-from app.common.providers.redis import event_bus
 from app.config.runtime import realtime_config
+from app.infrastructure.realtime.interface import EventBus, EventStream, NotificationPublisher
 from app.infrastructure.realtime.publisher import publish_user_notification
+from app.infrastructure.realtime.redis import RedisEventBus
 from app.infrastructure.realtime.stream import stream_user_events
+from app.infrastructure.redis.provider import get_redis_client
+
+event_bus: EventBus = RedisEventBus(get_redis_client)
 
 
 def provide_notification_publisher() -> NotificationPublisher:

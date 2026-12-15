@@ -4,8 +4,8 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from sqlalchemy import text
 
-from app.common.providers import database
 from app.config.runtime import database_config
+from app.infrastructure.database import provider as database
 from app.infrastructure.database.config import DatabaseConfig
 from app.infrastructure.database.exceptions import DatabaseConfigurationError
 from app.infrastructure.redis import client as redis_adapter
@@ -78,3 +78,36 @@ def test_configuration_validation_and_redaction():
         RedisConfig(None, in_memory=False)
     assert "private" not in repr(DatabaseConfig.from_url("sqlite:///private"))
     assert "private" not in repr(RedisConfig("redis://private", in_memory=False))
+
+
+def test_discovered_providers_preserve_resource_lifetimes():
+    """Scenario: shared clients stay stable while storage follows the active request."""
+    from app.infrastructure.celery.interface import TaskPublisher
+    from app.infrastructure.celery.provider import task_publisher
+    from app.infrastructure.database.interface import OpenSession
+    from app.infrastructure.mail.interface import MailTransport
+    from app.infrastructure.mail.provider import mail_transport
+    from app.infrastructure.object_storage.base import ActiveStorage
+    from app.infrastructure.object_storage.provider import request_storage
+    from app.infrastructure.redis.interface import RedisSource
+    from app.infrastructure.redis.provider import get_redis_client
+    from app.injection import container
+
+    # Given: the application discovers shared resources without a registration list.
+    resources = container()
+    assert resources.resolve(OpenSession) is database.get_db
+    assert resources.resolve(RedisSource) is get_redis_client
+    assert resources.resolve(TaskPublisher) is task_publisher
+    assert resources.resolve(MailTransport) is mail_transport
+
+    # When: two requests have different storage clients.
+    for client in (Mock(), Mock()):
+        token = request_storage.set(client)
+        try:
+            assert resources.resolve(ActiveStorage).client is client
+        finally:
+            request_storage.reset(token)
+
+    # Then: neither client is retained outside the request.
+    with pytest.raises(RuntimeError, match="outside the application lifespan"):
+        resources.resolve(ActiveStorage)

@@ -1,8 +1,10 @@
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 
+from app.infrastructure.observability.interface import StatusProbe
+
 from .domain.policy import DemoPolicy, StatusReport
-from .domain.ports import DemoCache, DemoEnabled, StatusProbe, UserAlias
+from .domain.ports import DemoCache, DemoEnabled, UserAlias
 from .exceptions import StatusFailed
 from .interface import AdminModule
 

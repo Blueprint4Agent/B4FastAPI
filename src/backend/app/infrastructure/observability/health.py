@@ -5,8 +5,8 @@ from time import perf_counter
 
 from sqlalchemy import text
 
-from app.common.health import DependencyCheck
 from app.infrastructure.database.interface import OpenSession
+from app.infrastructure.observability.interface import DependencyCheck
 from app.infrastructure.redis.interface import RedisSource
 
 

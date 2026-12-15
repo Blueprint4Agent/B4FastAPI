@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
-from app.common.events import build_realtime_event
 from app.deps import get_current_user
+from app.infrastructure.realtime.events import build_realtime_event
 from app.main import create_app
 from app.routers.errors import AuthErrorCode, AuthException
 from app.routers.sse import encode_sse_event

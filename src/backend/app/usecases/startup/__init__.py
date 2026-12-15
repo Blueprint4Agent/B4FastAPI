@@ -1,5 +1,5 @@
-from app.common.application import ApplicationInfo
 from app.common.transaction import Transactions
+from app.infrastructure.application.interface import ApplicationInfo
 from app.injection import inject
 from app.modules.authorization.interface import AccessSettings
 from app.modules.oauth.interface import OAuthSettings

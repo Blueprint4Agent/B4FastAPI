@@ -60,11 +60,11 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
 
     def test_retired_packages_and_transport_boundaries(self):
         allowed = checker.modular_import_allowed
-        for target in ("app.core.error", "app.bootstrap.lifespan", "app.utils.cookies"):
+        for target in ("app.core.error", "app.bootstrap.lifespan", "app.utils.cookies", "app.common.providers.mail"):
             self.assertFalse(allowed("app.main", target))
         self.assertFalse(allowed("app.modules.profile_photo.infrastructure.image", "app.routers.errors.AuthException"))
         self.assertFalse(allowed("app.modules.inbox.infrastructure.events", "app.infrastructure.realtime.publisher.publish_user_notification"))
-        self.assertFalse(allowed("app.usecases.health", "app.common.providers.health.check_dependencies"))
+        self.assertFalse(allowed("app.usecases.health", "app.infrastructure.observability.provider.check_dependencies"))
 
     def test_billing_probe_boundaries(self):
         allowed = checker.modular_import_allowed
@@ -195,7 +195,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         adapter = "app.modules.notification.infrastructure.repository"
         self.assertFalse(allowed(adapter, "app.models.notification.Notification"))
         self.assertFalse(allowed(adapter, "app.modules.billing.repository.BillingRepository"))
-        self.assertFalse(allowed(adapter, "app.common.providers.database.get_db"))
+        self.assertFalse(allowed(adapter, "app.infrastructure.database.provider.get_db"))
 
     def test_notification_adapters_depend_only_on_transport_interfaces(self):
         allowed = checker.modular_import_allowed
@@ -205,8 +205,8 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertTrue(allowed(adapter, "app.infrastructure.redis.interface.HashWriter"))
         for target in (
             "app.infrastructure.redis.hash_writer.RedisHashWriter",
-            "app.infrastructure.mail.smtp.SMTPMailTransport", "app.common.providers.mail.mail_transport",
-            "app.infrastructure.celery.client.CeleryPublisher", "app.common.providers.celery.task_publisher",
+            "app.infrastructure.mail.smtp.SMTPMailTransport", "app.infrastructure.mail.provider.mail_transport",
+            "app.infrastructure.celery.client.CeleryPublisher", "app.infrastructure.celery.provider.task_publisher",
             "app.infrastructure.mail.config.MailConfig", "celery.Celery", "smtplib.SMTP", "redis.Redis",
         ):
             self.assertFalse(allowed(adapter, target), target)
@@ -294,14 +294,21 @@ class ModuleBoundaryTests(unittest.TestCase):
                 with patch.object(checker, "ROOT", root), patch.object(checker, "APP", app), redirect_stderr(StringIO()), redirect_stdout(StringIO()):
                     self.assertEqual(checker.main(), expected)
 
+    def test_shared_providers_stay_outside_domain_adapters(self):
+        allowed = checker.modular_import_allowed
+        self.assertTrue(allowed("app.modules.admin.module", "app.infrastructure.observability.interface.StatusProbe"))
+        for owner in ("app.modules.admin.infrastructure.status", "app.usecases.health", "app.routers.v1.admin"):
+            self.assertFalse(allowed(owner, "app.infrastructure.database.provider.get_engine"))
+        self.assertTrue(allowed("app.infrastructure.realtime.provider", "app.infrastructure.redis.provider.get_redis_client"))
+
     def test_resource_boundaries(self):
         for path, source in [
             ("common/usecase.py", "from app.modules.user import users"),
-            ("common/usecase.py", "from app.common.providers.mail import mail_transport"),
-            ("common/providers/mail.py", "from app.modules.notification.module import NotificationModuleImpl"),
+            ("common/usecase.py", "from app.infrastructure.mail.provider import mail_transport"),
+            ("infrastructure/mail/provider.py", "from app.modules.notification.module import NotificationModuleImpl"),
             ("infrastructure/database/session.py", "from app.models.user import User"),
-            ("infrastructure/redis/client.py", "from app.common.providers.database import get_db"),
-            ("routers/v1/example.py", "from app.common.providers.database import get_db"),
+            ("infrastructure/redis/client.py", "from app.infrastructure.database.provider import get_db"),
+            ("routers/v1/example.py", "from app.infrastructure.database.provider import get_db"),
             ("routers/v1/example.py", "from app.infrastructure.database.session import Database"),
             ("routers/v1/admin.py", "from app.infrastructure.object_storage.base import ObjectStorage"),
         ]:

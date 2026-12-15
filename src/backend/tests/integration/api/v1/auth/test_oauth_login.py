@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.common.providers.database import get_db
 from app.config.runtime import oauth_config, redis_config
+from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.identity.infrastructure.schema import AuthIdentity
 from app.modules.inbox.infrastructure.schema import InboxRow as InboxNotification

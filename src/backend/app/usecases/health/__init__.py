@@ -1,4 +1,4 @@
-from app.common.health import DependencyProbe
+from app.infrastructure.observability.interface import DependencyProbe
 from app.injection import inject
 from app.usecases.contracts.health import ReadinessResponse
 

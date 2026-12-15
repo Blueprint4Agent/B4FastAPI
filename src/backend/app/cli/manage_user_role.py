@@ -7,8 +7,8 @@ import os
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.common.providers.database import dispose_db
 from app.config.runtime import application_config
+from app.infrastructure.database.provider import dispose_db
 from app.usecases.contracts.account import UserRole
 from app.usecases.user_directory import set_operator_role
 

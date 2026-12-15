@@ -5,8 +5,8 @@ import pytest
 import stripe
 from sqlalchemy import delete
 
-from app.common.providers.database import get_db
 from app.config.runtime import billing_config
+from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.billing.repository import BillingRepository
 from app.modules.user.infrastructure.schema import User

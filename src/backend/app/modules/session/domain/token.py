@@ -1,3 +1,4 @@
+from collections.abc import Awaitable
 from typing import Protocol
 
 
@@ -16,3 +17,7 @@ class SessionIdGenerator(Protocol):
 class TokenProvider(AccessTokenIssuer, AccessTokenVerifier, SessionIdGenerator, Protocol):
     def issue(self, user_id: int, email: str) -> tuple[str, str]: ...
     def refresh_token(self) -> str: ...
+
+
+class TokenCleanup(Protocol):
+    async def __call__(self, operation: Awaitable[object], user_id: int) -> None: ...

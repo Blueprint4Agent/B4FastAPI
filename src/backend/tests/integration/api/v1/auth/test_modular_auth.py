@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.common.providers.database import get_db, transactions
 from app.config.runtime import attempts_config, mail_config, redis_config
+from app.infrastructure.database.provider import get_db, transactions
 from app.injection import container
 from app.modules.inbox.module import InboxModuleImpl
 from app.modules.notification.domain.mail import MailQueue

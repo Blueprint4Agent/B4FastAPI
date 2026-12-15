@@ -2,7 +2,7 @@
 
 import asyncio
 
-from app.common.providers.database import dispose_db
+from app.infrastructure.database.provider import dispose_db
 from app.workers.app import celery_app
 
 
