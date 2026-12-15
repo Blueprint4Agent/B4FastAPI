@@ -1,5 +1,7 @@
 from datetime import UTC
 
+from app.common.domain.email import Email
+
 from .interface import IdentityModule
 from .repository import IdentityRepository
 
@@ -33,10 +35,10 @@ class IdentityModuleImpl(IdentityModule):
         return await self._repository.demo_logins()
 
     async def register_email(self, user_id: int, email: str) -> None:
-        await self._repository.register_email(user_id, email)
+        await self._repository.register_email(user_id, Email(email).value)
 
     async def resolve_email(self, email: str) -> int | None:
-        return await self._repository.resolve("email", email)
+        return await self._repository.resolve("email", Email(email).value)
 
     async def record_login(
         self, user_id: int, email: str, ip: str, agent: str | None

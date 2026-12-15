@@ -26,6 +26,37 @@ def login(client, email="profile@example.com"):
     ]
 
 
+def test_signup_and_profile_use_the_same_nickname_rules(integration_client):
+    """Scenario: signup and patch normalize names and reject invalid writes."""
+    client = integration_client
+    email = "nickname@example.com"
+    # Given: invalid names fail before registration.
+    rejected = client.post(
+        "/api/v1/auth/signup", json=build_signup_payload(email=email, name="...")
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"][0]["loc"] == ["body", "name"]
+    # When: registration and editing share one normalization policy.
+    created = client.post(
+        "/api/v1/auth/signup", json=build_signup_payload(email=email, name="  John   Doe ")
+    )
+    assert created.json()["name"] == "John Doe"
+    token = client.post("/api/v1/auth/login", json=build_login_payload(email=email)).json()[
+        "access_token"
+    ]
+    headers = {"Authorization": f"Bearer {token}"}
+    updated = client.patch("/api/v1/auth/me", headers=headers, json={"name": "  최혁   01  "})
+    assert updated.json()["name"] == "최혁 01"
+    # Then: a rejected edit or an omitted name cannot overwrite the saved nickname.
+    invalid = client.patch("/api/v1/auth/me", headers=headers, json={"name": "최혁🔥"})
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"][0]["loc"] == ["body", "name"]
+    assert (
+        client.patch("/api/v1/auth/me", headers=headers, json={"bio": "Hi"}).json()["name"]
+        == "최혁 01"
+    )
+
+
 def test_profile_fields_are_private_bounded_and_patch_preserves_omissions(integration_client):
     """Scenario: own profile changes persist without exposing other accounts or private credentials."""
     client = integration_client
@@ -72,6 +103,11 @@ def test_password_change_requires_own_single_use_email_code(integration_client, 
     assert sender.call_args.kwargs["to_email"] == "profile@example.com"
     code = sender.call_args.kwargs["code"]
     assert client.post("/api/v1/auth/me/password/code", headers=headers).status_code == 429
+    invalid = client.post(
+        "/api/v1/auth/me/password/code/verify", headers=headers, json={"code": "１２３４５６"}
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"][0]["loc"] == ["body", "code"]
     body = {"code": code, "password": "NewPassword123!"}
     # When: another user or a deletion challenge tries to authorize the change.
     assert client.post("/api/v1/auth/me/password", headers=other, json=body).status_code == 400

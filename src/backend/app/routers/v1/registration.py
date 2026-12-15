@@ -1,25 +1,19 @@
 from fastapi import APIRouter
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from app.http.dependencies.language import PreferredLanguage
 from app.http.openapi import error_responses
+from app.routers.common.requests import EmailInput, NicknameInput, PasswordInput
 from app.routers.common.responses import UserResponse
-from app.usecases.account_validation import EMAIL_PATTERN, validate_password
 from app.usecases.registration.register_user import signup as signup_action
 from app.usecases.registration.resend_verification_email import resend
 from app.usecases.registration.verify_email import verify
 
 
 class SignupForm(BaseModel):
-    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
-    name: str = Field(min_length=2, max_length=50)
-    password: str = Field(min_length=8, max_length=24)
-
-    @field_validator("password")
-    @classmethod
-    def validate_password_strength(cls, value: str) -> str:
-        validate_password(value)
-        return value
+    email: EmailInput
+    name: NicknameInput
+    password: PasswordInput
 
 
 class VerifyEmailForm(BaseModel):
@@ -32,7 +26,7 @@ class VerifyEmailResponse(BaseModel):
 
 
 class ResendVerificationForm(BaseModel):
-    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
+    email: EmailInput
 
 
 class ResendVerificationResponse(BaseModel):

@@ -1,18 +1,18 @@
 from fastapi import APIRouter, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.http.dependencies.client import CurrentClient
 from app.http.dependencies.forms import PasswordForm
 from app.http.openapi import error_responses
 from app.http.responses.cookies import REFRESH_COOKIE_HEADERS, set_refresh_cookies
+from app.routers.common.requests import EmailInput, PasswordInput
 from app.routers.common.responses import UserResponse
-from app.usecases.account_validation import EMAIL_PATTERN
 from app.usecases.sign_in.login import login as login_action
 
 
 class LoginForm(BaseModel):
-    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
-    password: str = Field(min_length=8, max_length=24)
+    email: EmailInput
+    password: PasswordInput
     remember_me: bool = False
 
 

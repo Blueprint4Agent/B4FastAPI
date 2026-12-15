@@ -38,6 +38,8 @@ src/backend/
       runtime.py
       base_path.py
     common/
+      domain/
+        email.py
       exceptions.py
       transaction.py
       usecase.py
@@ -80,7 +82,6 @@ src/backend/
       health.py
       integration_health/
       principal.py
-      account_validation.py
     infrastructure/
       application/
         interface.py
@@ -210,6 +211,10 @@ src/backend/
 2. 프로필 사진 저장소는 사용자 테이블에서 필요한 컬럼만 직접 매핑한다. 사진 버전 비교와 커밋 여부가 불분명한 경우의 복구 절차를 유지한다. 다른 모듈의 리포지토리를 참조하지 않는다.
 3. 유즈케이스가 프로필과 비밀번호 유무, 로그인 수단을 조합한다. 개발용 초기 계정과 로그인 정보, 환영 알림은 같은 트랜잭션에 저장한다. 운영자 권한 변경 시 마지막 관리자 보호와 감사 기록을 유지한다.
 4. Pydantic 모델은 해당 라우터의 엔드포인트 위에 선언한다. 공용 HTTP 모델은 `app/routers/common/`에서 요청, 응답(`PageResponse` 포함), 공용 필드 타입으로 나눈다. 사용자 도메인에서 프로필 위치 코드 목록과 라이선스, 검증 정책을 관리한다. 아키텍처 검사는 삭제된 서비스와 모델 패키지 참조를 차단한다.
+
+단일 모듈에서만 사용하는 값 객체는 해당 모듈의 도메인에 둔다. Password는 `credential/domain/password.py`, Nickname은 `user/domain/nickname.py`에서 관리한다. 여러 모듈이 같은 규칙을 공유하는 값 객체만 `common/domain`에 둔다. User, Identity, Billing은 `common/domain`의 `Email` 값 객체를 공유한다. 결제 프로필 이메일은 결제사 호출 전에 검증한다. Credential은 가입, 로그인, 변경, 재설정 시 같은 `Password` 정책을 적용한다. 로그인 입력이 정책을 위반하면 해시 대조 전에 422를 반환한다. User는 가입과 프로필 수정 시 자체 Nickname 값 객체를 적용하고 프로필 지역을 검증한다. 라우터의 필드 메타데이터는 OpenAPI 문서에만 사용한다. HTTP 핸들러는 모듈이 거부한 입력값을 노출하지 않고 필드 오류를 422로 반환한다.
+
+HTTP 요청과 모듈 직접 호출에 같은 규칙을 적용한다. User는 RegionCode와 KeyboardShortcuts로 지역 코드와 플랫폼별 단축키 충돌을 검사한다. VerificationCode는 앞자리 0을 유지하며 ASCII 숫자 6개만 허용한다. InquirySubject와 InquiryBody는 앞뒤 공백 제거 후 길이를 검사한다. Billing은 결제사 연결 전에 Address를 검증한다. HTTP 모델은 요청 구조를 검사하고 OpenAPI에 제약을 표시한다.
 
 - `app/routers/`
 1. HTTP 전송 계층만 담당 (요청 파싱, 응답 매핑, status/response 선언)
@@ -406,7 +411,9 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
   Authorization 모듈에 전달한다. 역할 검사 전에 추가 조회 없이 ID를 비교하고
   소유자가 다르면 403 API_KEY_USER_MISMATCH를 반환한다.
 - API 키 발급, 목록 조회, 상태 변경, 삭제, 인증은 각각 별도 유즈케이스에서 처리한다.
-  NewAPIKey.issue에서 접두사와 공개할 길이를 적용한다. APIKeyGenerator 구현체인
+  NewAPIKey.issue는 키 생성 전에 APIKeyName으로 이름을 검증한다.
+  앞뒤 공백을 제거한 뒤 1~100자로 제한하고 대소문자, 기호, 내부 공백은 유지한다.
+  NewAPIKey.issue는 키 접두사와 공개 길이도 적용한다. APIKeyGenerator 구현체인
   SecureAPIKeyGenerator가 난수를 생성한다. 발급과 인증에는 APIKeyHasher 구현체인
   HMACAPIKeyHasher를 주입해 기존 비밀키로 HMAC-SHA256을 계산한다. 원문은 발급 응답에만 담는다.
 - AuthenticateAPIKey는 만료·비활성화 여부를 확인하면서 사용 횟수를 원자적으로 갱신한다.
@@ -447,7 +454,7 @@ API 키, OAuth 로그인, 이메일 회원가입, 인증·재발송, 비밀번�
   이 외부 작업의 실패로 DB가 롤백되지는 않는다.
 - 유즈케이스는 공개 동작을 조합한다. UserModule.get_by_id는 사용자의 존재 여부를 확인하고
   엔티티의 활성 상태 검증을 거쳐 UserInfo를 반환한다. 로그인은 비밀번호 확인 후 이메일 인증 상태를
-  판단하며 미등록·비활성 계정도 실패 횟수에 포함한다. 가입 정보와 새 비밀번호는 HTTP 경로 밖에서도
+  판단하며 미등록·비활성 계정도 실패 횟수에 포함한다. 가입 정보와 비밀번호는 HTTP 경로 밖에서도
   도메인 정책으로 검증한다.
 - 비밀번호 변경과 재설정에 잠금이 적용되는 조회 구현을 주입한다. 변경 시 같은 트랜잭션에서 기존 해시를 기준으로
   변경을 준비하고 인증 코드를 소비한 뒤 세션 갱신을 차단하고 변경을 실행한다.

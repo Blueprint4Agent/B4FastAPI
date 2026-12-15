@@ -1,5 +1,5 @@
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import stripe
@@ -41,6 +41,26 @@ def login(client, email="billing@example.com"):
     response = client.post("/api/v1/auth/login", json=build_login_payload(email=email))
     assert response.status_code == 200
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def test_invalid_billing_email_prevents_provider_access(integration_client, monkeypatch):
+    """Scenario: billing rejects an invalid address before opening a provider session."""
+    # Given: a signed-in user and an observable payment client constructor.
+    headers = login(integration_client)
+    factory = Mock()
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
+    monkeypatch.setattr(stripe, "StripeClient", factory)
+    # When: the profile contains an invalid email address.
+    response = integration_client.put(
+        "/api/v1/billing/profile",
+        headers=headers,
+        json={**SETUP_REQUEST, "email": "missing-domain", "name": "Example", "address": {}},
+    )
+    # Then: the module rejects the field without sending it to the provider.
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "email"]
+    assert "missing-domain" not in response.text
+    factory.assert_not_called()
 
 
 @pytest.mark.parametrize("auth_mode", ["bearer", "api_key"])

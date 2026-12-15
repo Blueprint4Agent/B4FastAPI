@@ -82,6 +82,11 @@ def test_profile_edit_returns_structured_address_and_rejects_owner_override(
             "postal_code": "06943",
         },
     }
+    invalid = client.put(
+        "/api/v1/billing/profile", headers=headers, json={**form, "address": {"country": "kr"}}
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"][0]["loc"] == ["body", "address", "country"]
     response = client.put("/api/v1/billing/profile", headers=headers, json=form)
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"

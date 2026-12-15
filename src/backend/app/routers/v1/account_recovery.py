@@ -1,16 +1,16 @@
 from fastapi import APIRouter
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from app.http.dependencies.language import PreferredLanguage
 from app.http.openapi import error_responses
+from app.routers.common.requests import EmailInput, PasswordInput
 from app.routers.common.responses import ResetPasswordResponse
 from app.usecases.account_recovery.request_password_reset import request_reset
 from app.usecases.account_recovery.reset_password import reset
-from app.usecases.account_validation import EMAIL_PATTERN, validate_password
 
 
 class ForgotPasswordForm(BaseModel):
-    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
+    email: EmailInput
 
 
 class ForgotPasswordResponse(BaseModel):
@@ -19,13 +19,7 @@ class ForgotPasswordResponse(BaseModel):
 
 class ResetPasswordForm(BaseModel):
     token: str = Field(min_length=16, max_length=512)
-    password: str = Field(min_length=8, max_length=24)
-
-    @field_validator("password")
-    @classmethod
-    def validate_password_strength(cls, value: str) -> str:
-        validate_password(value)
-        return value
+    password: PasswordInput
 
 
 router = APIRouter()

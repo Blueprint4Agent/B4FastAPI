@@ -181,12 +181,6 @@ def modular_import_allowed(module: str, target: str) -> bool:
         workflow = parts[3]
         if within(target, "pydantic") or target in {"app.common.events.RealtimeEvent", "app.http.responses.sse.sse_frames"}:
             return True
-        if target == "app.usecases.account_validation.EMAIL_PATTERN":
-            return workflow in {"account_recovery", "registration", "my_account", "sign_in"}
-        if target == "app.usecases.account_validation.validate_password":
-            return workflow in {"account_recovery", "registration", "my_account"}
-        if target == "app.usecases.account_validation.normalize_location":
-            return workflow == "my_account"
         if any(within(target, group) for group in SHARED_SCHEMAS):
             return True
         if within(target, "app.usecases"):
@@ -217,8 +211,6 @@ def modular_import_allowed(module: str, target: str) -> bool:
         } or within(target, "app.http.dependencies.query")
     if module == "app.usecases.events":
         return standard
-    if module == "app.usecases.account_validation":
-        return target in {"app.modules.user.domain.policy.UserPolicy", "app.modules.credential.domain.policy.CredentialPolicy"}
     if module == "app.usecases.principal":
         return standard or target in {"app.common.usecase.BaseOutput", "app.modules.user.interface.UserInfo"}
     if within(module, "app.usecases"):
@@ -279,7 +271,9 @@ def modular_import_allowed(module: str, target: str) -> bool:
     if standard:
         return True
     if layer == "exceptions":
-        return target == "app.common.exceptions.DomainError"
+        return target in {"app.common.exceptions.DomainError", "app.common.exceptions.InvalidField"}
+    if layer in {"module", "domain"} and within(target, "app.common.domain"):
+        return True
     if parts[3:] == ["infrastructure", "schema"] and target == "app.infrastructure.database.base.Base":
         return True
     if layer == "infrastructure" and (
@@ -344,6 +338,16 @@ def main() -> int:
             if not direct and any(within(target, group) for group in SHARED_SCHEMAS) and node in tree.body:
                 exports[f"{module}.{local}"] = target
         for node in tree.body:
+            if (
+                isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.Subscript)
+                and qualified(node.value.value, bindings) == "typing.Annotated"
+                and isinstance(node.value.slice, ast.Tuple) and len(node.value.slice.elts) == 2
+                and qualified(node.value.slice.elts[0], bindings) == "str"
+                and isinstance(node.value.slice.elts[1], ast.Call)
+                and qualified(node.value.slice.elts[1].func, bindings) == "pydantic.WithJsonSchema"
+            ):
+                schemas.add(f"{module}.{node.targets[0].id}")
             if isinstance(node, ast.ClassDef):
                 bindings[node.name] = f"{module}.{node.name}"
         for node in tree.body:
@@ -431,11 +435,7 @@ def main() -> int:
             ):
                 reason = "lower layers must not depend on routers or app.main"
             if (router or within(module, "app.http")) and within(target, "app.usecases") and (
-                target not in actions and not (module == AUTH_DEPS and target == "app.usecases.principal.Principal") and target not in {
-                    "app.usecases.account_validation.validate_password",
-                    "app.usecases.account_validation.EMAIL_PATTERN",
-                    "app.usecases.account_validation.normalize_location",
-                }
+                target not in actions and not (module == AUTH_DEPS and target == "app.usecases.principal.Principal")
             ):
                 reason = "import public actions directly from their use case files"
             if router and within(target, "app.infrastructure"):

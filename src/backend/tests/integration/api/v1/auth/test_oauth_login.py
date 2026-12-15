@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from io import BytesIO
 from unittest.mock import AsyncMock, Mock
 from urllib.parse import parse_qs, urlsplit
@@ -82,6 +83,29 @@ def google(**changes):
     profile = dict(sub="id-1", email="tester@example.com", name="Tester", email_verified=True)
     profile.update(changes)
     return [response({"access_token": "token"}), response(profile)]
+
+
+def test_new_oauth_account_uses_stable_fallback_for_invalid_name(integration_client, oauth):
+    """Scenario: a provider name never replaces an existing nickname."""
+    http, welcome = oauth
+
+    async def stored_name():
+        async with get_db() as db:
+            return await db.scalar(select(User.name).where(User.email == "tester@example.com"))
+
+    # Given: a provider name containing an emoji, then a different valid name.
+    http.side_effect = google(name="Tester🔥") + google(name="Updated")
+    # When: the new account is created.
+    callback(integration_client, start(integration_client))
+    nickname = asyncio.run(stored_name())
+    assert re.fullmatch(r"User-[0-9a-f]{8}", nickname)
+    welcome.assert_awaited_once_with(
+        to_email="tester@example.com", user_name=nickname, language="ko"
+    )
+    # Then: a later successful login keeps the same saved nickname.
+    result = callback(integration_client, start(integration_client))
+    assert all(key in result.cookies for key in refresh_cookie_names())
+    assert asyncio.run(stored_name()) == nickname
 
 
 def test_oauth_greeting_is_only_queued_for_new_identity(integration_client, oauth):

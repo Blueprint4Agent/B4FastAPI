@@ -3,6 +3,9 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict
 from datetime import UTC, datetime
 
+from app.common.domain.email import Email
+
+from .domain.address import Address
 from .domain.entity import PaymentRecord
 from .domain.policy import BillingPolicy
 from .domain.provider import PaymentProvider, PaymentSession
@@ -265,6 +268,8 @@ class BillingModuleImpl(BillingModule):
     async def update_profile(
         self, user_id: int, request_id: str, email: str, name: str, address: dict[str, str]
     ) -> Profile:
+        billing_email = Email(email)
+        billing_address = Address.from_mapping(address)
         async with self._provider() as client:
             customer_id = await self.customer_id(client, user_id)
             async with self._repository.locked(user_id, self._payments.livemode) as row:
@@ -273,9 +278,9 @@ class BillingModuleImpl(BillingModule):
                 await client.update_customer(
                     customer_id,
                     params={
-                        "email": email.strip(),
+                        "email": billing_email.value,
                         "name": name.strip(),
-                        "address": address,
+                        "address": asdict(billing_address),
                     },
                     idempotency_key=f"profile:{customer_id}:{request_id}",
                 )

@@ -61,7 +61,9 @@ class SqlUserRepository(UserRepository):
 
     async def create(self, registration: Registration | OAuthRegistration) -> User:
         row = Row(
-            email=registration.email, name=registration.name, is_verified=registration.verified
+            email=registration.email,
+            name=registration.name.value,
+            is_verified=registration.verified,
         )
         self._db.add(row)
         await self._db.flush()

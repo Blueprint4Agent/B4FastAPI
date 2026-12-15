@@ -3,13 +3,14 @@ from datetime import datetime
 
 from .key_generator import APIKeyGenerator
 from .key_hasher import APIKeyHasher
+from .name import APIKeyName
 from .policy import APIKeyPolicy
 
 
 @dataclass(frozen=True, slots=True)
 class NewAPIKey:
     user_id: int
-    name: str
+    name: APIKeyName
     key_prefix: str
     key_hash: str = field(repr=False)
     expires_at: datetime | None
@@ -23,10 +24,11 @@ class NewAPIKey:
         generator: APIKeyGenerator,
         hasher: APIKeyHasher,
     ) -> tuple[str, "NewAPIKey"]:
+        key_name = APIKeyName(name)
         raw = APIKeyPolicy.PREFIX + generator.generate(APIKeyPolicy.SECRET_BYTES)
         return raw, cls(
             user_id,
-            name.strip(),
+            key_name,
             raw[: APIKeyPolicy.VISIBLE_LENGTH],
             hasher.digest(raw),
             expires_at,

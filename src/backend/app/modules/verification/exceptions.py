@@ -1,4 +1,4 @@
-from app.common.exceptions import DomainError
+from app.common.exceptions import DomainError, InvalidField
 
 
 class InvalidPasswordCode(DomainError):
@@ -27,3 +27,7 @@ class PasswordCodeThrottled(DomainError):
 
 class DeletionCodeThrottled(DomainError):
     code = "ACCOUNT_DELETE_CODE_THROTTLED"
+
+
+class InvalidVerificationCode(InvalidField):
+    field = "code"

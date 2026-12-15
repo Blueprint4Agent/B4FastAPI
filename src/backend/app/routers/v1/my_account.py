@@ -1,15 +1,15 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response, status
-from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, WithJsonSchema, field_validator, model_validator
 
 from app.http.dependencies.authentication import CurrentUser, SessionUser
 from app.http.dependencies.language import AcceptLanguage, AppLanguage, PreferredLanguage
 from app.http.openapi import error_responses
 from app.http.responses.cookies import clear_refresh_cookies
+from app.routers.common.requests import EmailInput, NicknameInput, PasswordInput
 from app.routers.common.responses import ResetPasswordResponse, UserResponse
 from app.routers.common.types import KeyboardShortcuts
-from app.usecases.account_validation import EMAIL_PATTERN, normalize_location, validate_password
 from app.usecases.my_account.change_password import change_password as change_password_action
 from app.usecases.my_account.delete_account import delete_account
 from app.usecases.my_account.photo import delete_photo, read_photo, upload_photo
@@ -29,16 +29,18 @@ class DeleteAccountCodeResponse(BaseModel):
     retry_after: int
 
 
+VerificationCodeInput = Annotated[str, WithJsonSchema({"type": "string", "pattern": r"^[0-9]{6}$"})]
+
+
 class DeleteAccountForm(BaseModel):
-    email: str = Field(pattern=EMAIL_PATTERN, max_length=255)
-    code: str = Field(pattern=r"^[0-9]{6}$")
+    email: EmailInput
+    code: VerificationCodeInput
 
 
 class UpdateProfileForm(BaseModel):
     bio: str | None = Field(default=None, max_length=100)
-    location: Annotated[str | None, AfterValidator(normalize_location)] = Field(
+    location: Annotated[str, WithJsonSchema({"type": "string", "maxLength": 100})] | None = Field(
         default=None,
-        max_length=100,
         description="Pinned country:region ID selected from the location catalog, or null.",
     )
 
@@ -48,7 +50,7 @@ class UpdateProfileForm(BaseModel):
         return value.strip() or None if value is not None else None
 
     keyboard_shortcuts: KeyboardShortcuts | None = None
-    name: str | None = Field(default=None, min_length=2, max_length=50)
+    name: NicknameInput | None = None
     profile_image_url: str | None = Field(
         default=None,
         deprecated=True,
@@ -78,18 +80,12 @@ class UpdateProfileForm(BaseModel):
 
 
 class VerifyAccountCodeForm(BaseModel):
-    code: str = Field(pattern=r"^[0-9]{6}$")
+    code: VerificationCodeInput
 
 
 class ChangePasswordForm(BaseModel):
-    code: str = Field(pattern=r"^[0-9]{6}$")
-    password: str = Field(min_length=8, max_length=24)
-
-    @field_validator("password")
-    @classmethod
-    def validate_password_strength(cls, value: str) -> str:
-        validate_password(value)
-        return value
+    code: VerificationCodeInput
+    password: PasswordInput
 
 
 router = APIRouter()

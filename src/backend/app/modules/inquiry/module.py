@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 
 from .domain.entity import Thread
 from .domain.policy import InquiryPolicy
+from .domain.text import InquiryBody, InquirySubject
 from .exceptions import InquiryNotFound
 from .interface import InquiryChange, InquiryModule
 from .repository import InquiryRepository
@@ -34,11 +35,13 @@ class InquiryModuleImpl(InquiryModule):
         return await self._detail(thread)
 
     async def create(self, user_id: int, request_id: str, subject: str, body: str) -> InquiryChange:
+        title = InquirySubject(subject)
+        message = InquiryBody(body)
         prior = await self._repository.find_request(user_id, request_id)
         if prior:
             return InquiryChange(await self._detail(prior))
-        thread = await self._repository.create(user_id, request_id, subject)
-        await self._repository.add_message(thread.id, user_id, "user", request_id, body)
+        thread = await self._repository.create(user_id, request_id, title.value)
+        await self._repository.add_message(thread.id, user_id, "user", request_id, message.value)
         return InquiryChange(
             await self._detail(thread), "inquiry_received", notify_owner=True, notify_admins=True
         )
@@ -46,6 +49,7 @@ class InquiryModuleImpl(InquiryModule):
     async def reply(
         self, inquiry_id: int, user_id: int, role: str, request_id: str, body: str
     ) -> InquiryChange:
+        message = InquiryBody(body)
         owner = InquiryPolicy.owner_filter(user_id, role)
         thread = await self._get(inquiry_id, owner, for_change=True)
         if await self._repository.has_message(thread.id, request_id):
@@ -53,7 +57,7 @@ class InquiryModuleImpl(InquiryModule):
         InquiryPolicy.check_reply(thread, await self._repository.message_count(thread.id))
         admin = role == "admin"
         await self._repository.add_message(
-            thread.id, user_id, "admin" if admin else "user", request_id, body
+            thread.id, user_id, "admin" if admin else "user", request_id, message.value
         )
         thread = replace(thread, updated_at=datetime.now(UTC))
         await self._repository.save(thread)

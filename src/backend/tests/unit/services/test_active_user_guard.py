@@ -5,9 +5,11 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from app.modules.credential.domain.password import NewPassword
+from app.common.domain.email import InvalidEmail
+from app.modules.credential.domain.password import Password
+from app.modules.credential.exceptions import InvalidPassword
 from app.modules.user.domain.entity import User
-from app.modules.user.exceptions import EmailNotVerified, InvalidCredentials, InvalidRegistration
+from app.modules.user.exceptions import EmailNotVerified, InvalidCredentials
 from app.modules.user.infrastructure.repository import SqlUserRepository
 from app.modules.user.interface import UserInfo
 from app.modules.user.module import UserModuleImpl
@@ -62,14 +64,14 @@ def test_user_module_applies_login_policy_and_only_returns_public_info():
 
 def test_registration_and_password_policies_run_without_http():
     repository = AsyncMock(spec=UserRepository)
-    with pytest.raises(InvalidRegistration):
+    with pytest.raises(InvalidEmail):
         asyncio.run(
             UserModuleImpl(repository).create("invalid", "Example", verification_required=True)
         )
     repository.create.assert_not_awaited()
-    with pytest.raises(ValueError):
-        NewPassword("weakpassword")
-    assert NewPassword("A1!" + "x" * 21).value.endswith("x" * 21)
+    with pytest.raises(InvalidPassword):
+        Password("weakpassword")
+    assert Password("A1!" + "x" * 21).value.endswith("x" * 21)
 
 
 @pytest.mark.parametrize("dialect", ["sqlite", "postgresql"])

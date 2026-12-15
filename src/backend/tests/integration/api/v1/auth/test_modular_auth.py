@@ -51,6 +51,27 @@ def test_signup_rolls_back_before_mail(email_enabled_integration_client, monkeyp
     assert len(client.published_mail) == 1
 
 
+def test_login_transports_reject_weak_passwords(integration_client):
+    """Scenario: both login forms enforce the same credential policy as signup."""
+    # Given: a registered account and a password within the length limit.
+    client = integration_client
+    signup = build_signup_payload()
+    assert client.post("/api/v1/auth/signup", json=signup).status_code == 200
+    weak = "lowercase1!"
+    # When: both login transports receive a password without an uppercase letter.
+    responses = [
+        client.post(
+            "/api/v1/auth/login", json=build_login_payload(email=signup["email"], password=weak)
+        ),
+        client.post("/api/v1/auth/token", data={"username": signup["email"], "password": weak}),
+    ]
+    # Then: both return field errors without leaking the password.
+    for response in responses:
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == ["body", "password"]
+        assert weak not in response.text
+
+
 def test_login_transports_share_attempts(integration_client, monkeypatch):
     """Scenario: missing identity and bad password share the login attempt budget."""
     client = integration_client

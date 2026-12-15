@@ -11,11 +11,9 @@ from app.main import ACCOUNT_ROUTERS, register_exception_handlers
 from app.routers.common.responses import UserResponse
 from app.routers.v1 import my_account, oauth, registration, session, sign_in, user_directory
 from tests.fixtures.api_contract_data import (
-    AUTH_PASSWORD_POLICY_CASES,
     AUTH_REFRESH_REQUEST_PAYLOAD,
 )
 from tests.fixtures.payload_data import (
-    INVALID_EMAIL,
     VALID_PASSWORD,
     build_login_payload,
     build_signup_payload,
@@ -109,57 +107,6 @@ def test_signup_prefers_x_app_language_header(sample_user: UserResponse):
     )
     assert response.status_code == 200
     assert registration.signup_action.await_args.kwargs["language"] == "ko"
-
-
-def test_signup_validation_error_returns_422(sample_user: UserResponse):
-    """Scenario: signup rejects password that violates schema constraints."""
-    client = create_auth_test_client(sample_user)
-
-    # Given/When: weak password is submitted.
-    response = client.post("/api/v1/auth/signup", json=build_signup_payload(password="weakpass"))
-
-    # Then: request validation fails before service logic.
-    assert response.status_code == 422
-
-
-def test_signup_invalid_email_format_returns_422(sample_user: UserResponse):
-    """Scenario: signup rejects invalid email format."""
-    client = create_auth_test_client(sample_user)
-
-    # Given/When: malformed email is submitted.
-    response = client.post("/api/v1/auth/signup", json=build_signup_payload(email=INVALID_EMAIL))
-
-    # Then: request validation fails.
-    assert response.status_code == 422
-
-
-@pytest.mark.parametrize(
-    ("password", "expected_fragment"),
-    AUTH_PASSWORD_POLICY_CASES,
-)
-def test_signup_password_policy_validation_returns_422(
-    sample_user: UserResponse, password: str, expected_fragment: str
-):
-    """Scenario: signup enforces password policy branches."""
-    client = create_auth_test_client(sample_user)
-
-    # Given/When: policy-violating password is submitted.
-    response = client.post("/api/v1/auth/signup", json=build_signup_payload(password=password))
-
-    # Then: request is rejected with validation context.
-    assert response.status_code == 422
-    assert expected_fragment in str(response.json()).lower()
-
-
-def test_login_invalid_email_format_returns_422(sample_user: UserResponse):
-    """Scenario: login rejects malformed email payload."""
-    client = create_auth_test_client(sample_user)
-
-    # Given/When: login is attempted with malformed email.
-    response = client.post("/api/v1/auth/login", json=build_login_payload(email=INVALID_EMAIL))
-
-    # Then: request validation fails.
-    assert response.status_code == 422
 
 
 def test_oauth_providers_success(sample_user: UserResponse):
@@ -322,30 +269,6 @@ def test_admin_user_role_stats_requires_admin_role(sample_user: UserResponse):
     # Then: insufficient-role domain error is returned.
     assert response.status_code == 403
     assert response.json()["detail"]["error"] == "INSUFFICIENT_ROLE"
-
-
-@pytest.mark.parametrize(
-    "keys",
-    [
-        {"toggleSidebar": [], "openSettings": ["b"]},
-        {"toggleSidebar": ["shift"], "openSettings": ["b"]},
-        {"toggleSidebar": ["b"], "openSettings": ["b"]},
-        {"toggleSidebar": ["b"], "openSettings": [","], "openProfile": ["b"]},
-        {"toggleSidebar": ["b"], "openSettings": ["mod", "p"], "openProfile": ["ctrl", "p"]},
-        {"toggleSidebar": ["mod", "b"], "openSettings": ["ctrl", "b"]},
-        {"toggleSidebar": ["mod", "ctrl", "b"], "openSettings": [","]},
-        {"toggleSidebar": ["b"]},
-        {"toggleSidebar": ["b"], "openSettings": [","], "other": ["x"]},
-        {"toggleSidebar": ["x" * 33], "openSettings": [","]},
-    ],
-)
-def test_keyboard_shortcut_validation_stops_before_use_case(sample_user, keys):
-    """All invalid maps fail at the real router/schema boundary without a database."""
-    client = create_auth_test_client(sample_user, with_user_auth=True)
-    response = client.patch("/api/v1/auth/me", json={"keyboard_shortcuts": keys})
-    assert response.status_code == 422
-    assert response.json()["detail"]
-    my_account.update_profile.assert_not_awaited()
 
 
 def test_keyboard_shortcuts_reject_anonymous_updates(sample_user):

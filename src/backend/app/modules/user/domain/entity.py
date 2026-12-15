@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+from .nickname import Nickname
 from .policy import UserPolicy
 
 
@@ -38,7 +39,7 @@ class User:
 @dataclass(frozen=True, slots=True)
 class Registration:
     email: str
-    name: str
+    name: Nickname
     verification_required: bool
 
     @property
@@ -46,17 +47,17 @@ class Registration:
         return not self.verification_required
 
     def __post_init__(self) -> None:
-        UserPolicy.validate_registration(self.email, self.name)
+        UserPolicy.validate_registration(self.email)
 
 
 @dataclass(frozen=True, slots=True)
 class OAuthRegistration:
     email: str
-    name: str
+    name: Nickname
 
     @property
     def verified(self) -> bool:
         return True
 
     def __post_init__(self) -> None:
-        UserPolicy.validate_oauth_registration(self.email, self.name)
+        UserPolicy.validate_oauth_registration(self.email)

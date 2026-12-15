@@ -1,7 +1,10 @@
 from collections.abc import Awaitable, Callable
 
 from .domain.entity import OAuthRegistration, Registration, User
+from .domain.keyboard_shortcuts import KeyboardShortcuts
+from .domain.nickname import Nickname
 from .domain.policy import UserPolicy
+from .domain.region_code import RegionCode
 from .exceptions import DuplicateEmail, InvalidCredentials, ProfileUpdateFailed, UserNotFound
 from .interface import AccountModule, UserChangeModule, UserInfo, UserModule
 from .repository import AccountRepository, UserChangeRepository, UserRepository
@@ -36,7 +39,7 @@ class UserModuleImpl(UserModule):
         return await self._repository.active_admin_ids()
 
     async def create(self, email: str, name: str, *, verification_required: bool) -> UserInfo:
-        registration = Registration(email, name, verification_required)
+        registration = Registration(email, Nickname(name), verification_required)
         if await self._repository.exists_by_email(registration.email):
             raise DuplicateEmail()
         return _info(await self._repository.create(registration))
@@ -121,7 +124,7 @@ class UserModuleImpl(UserModule):
         if existing is not None:
             existing.ensure_active()
             return _info(existing), False
-        registration = OAuthRegistration(email, name)
+        registration = OAuthRegistration(email, UserPolicy.oauth_nickname(name))
         return _info(await self._repository.create(registration)), True
 
 
@@ -142,8 +145,16 @@ class AccountModuleImpl(AccountModule):
         return user
 
     async def update_profile(self, user_id: int, changes: dict) -> dict:
+        changes = changes.copy()
+        if "name" in changes:
+            changes["name"] = Nickname(changes["name"]).value
         if "location" in changes:
-            changes = {**changes, "location": UserPolicy.normalize_location(changes["location"])}
+            region = RegionCode.optional(changes["location"])
+            changes["location"] = region.value if region else None
+        if changes.get("keyboard_shortcuts") is not None:
+            changes["keyboard_shortcuts"] = KeyboardShortcuts(
+                changes["keyboard_shortcuts"]
+            ).as_dict()
         user = await self._repository.update_profile(user_id, changes)
         if user is None:
             raise ProfileUpdateFailed()

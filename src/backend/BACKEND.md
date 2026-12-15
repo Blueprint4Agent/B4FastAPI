@@ -38,6 +38,8 @@ src/backend/
       runtime.py
       base_path.py
     common/
+      domain/
+        email.py
       exceptions.py
       transaction.py
       usecase.py
@@ -80,7 +82,6 @@ src/backend/
       health.py
       integration_health/
       principal.py
-      account_validation.py
     infrastructure/
       application/
         interface.py
@@ -214,6 +215,10 @@ src/backend/
 2. Profile photo persistence maps only the required user columns locally. Keep revision checks and ambiguous write recovery. Do not import another module's repository.
 3. Use cases combine profile fields with password presence and provider names. Development bootstrap writes the account, login identity and welcome message in one transaction. Operator role changes retain the last-admin lock and audit.
 4. Declare Pydantic models above the endpoints that use them. Group shared HTTP models in `app/routers/common/` by requests, responses (including `PageResponse`) and shared field types. The user domain owns the profile location catalog, license and validation policy. The architecture check rejects imports from the retired services and models packages.
+
+Keep values used by one module in its domain, including `credential/domain/password.py` and `user/domain/nickname.py`. Reserve `common/domain` for values whose rules are shared by multiple modules. User, Identity and Billing validate addresses with the `Email` value in `common/domain` before registration, lookup or payment provider calls. Credential uses the same `Password` policy on signup, login, change and reset. A policy violation returns 422 before digest verification. User applies its Nickname value during signup and profile edits and validates profile locations. Router field metadata documents constraints for OpenAPI only. The HTTP handler returns a 422 field error without echoing rejected domain values.
+
+Domain values enforce input rules for direct module calls and HTTP requests. User validates RegionCode and KeyboardShortcuts, including conflicts after resolving platform modifiers. VerificationCode preserves leading zeros and accepts six ASCII digits. InquirySubject and InquiryBody trim input before checking length. Billing validates Address before opening a payment session. HTTP models describe these constraints for OpenAPI and handle request structure.
 
 - `app/routers/`
 1. HTTP transport layer only (request parsing, response mapping, status/response declarations)
@@ -419,7 +424,9 @@ specialization of the repository boundary. Other paths still follow the existing
   to the Authorization module. Different owners return 403 API_KEY_USER_MISMATCH.
   The comparison uses no storage and runs before role checks.
 - API key creation, listing, status changes, deletion and authentication each use
-  a transactional use case. NewAPIKey.issue applies the prefix and visible length.
+  a transactional use case. NewAPIKey.issue validates APIKeyName before generation.
+  Trim surrounding whitespace and require 1–100 characters. Preserve case, symbols and internal spaces.
+  NewAPIKey.issue also applies the key prefix and visible length.
   SecureAPIKeyGenerator supplies the random suffix through APIKeyGenerator.
   HMACAPIKeyHasher implements APIKeyHasher for issuance and authentication with
   the existing secret and HMAC-SHA256. Only creation returns the raw value.
@@ -464,7 +471,7 @@ specialization of the repository boundary. Other paths still follow the existing
 - Use cases orchestrate public operations. UserModule.get_by_id checks existence and
   calls the entity's active-state check before returning UserInfo. Login validates the
   password before checking email verification and counts missing/inactive accounts as failures.
-  Registration and NewPassword apply their domain policies even outside HTTP.
+  Registration and Password apply their domain policies even outside HTTP.
 - Password change and reset bind a protected user lookup. Change prepares a conditional update,
   consumes the code, revokes renewal and applies the update in the same transaction.
   If the database fails later, proof consumption and revocation are not reversed.

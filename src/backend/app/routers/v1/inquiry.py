@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Response
@@ -26,17 +27,18 @@ class InquiryStatus(StrEnum):
     CLOSED = "closed"
 
 
+InquiryBodyInput = Annotated[str, Field(json_schema_extra={"minLength": 1, "maxLength": 4000})]
+
+
 class InquiryCreate(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
     request_id: UUID
-    subject: str = Field(min_length=1, max_length=160)
-    body: str = Field(min_length=1, max_length=4000)
+    subject: str = Field(json_schema_extra={"minLength": 1, "maxLength": 160})
+    body: InquiryBodyInput
 
 
 class InquiryReply(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
     request_id: UUID
-    body: str = Field(min_length=1, max_length=4000)
+    body: InquiryBodyInput
 
 
 class InquiryStatusForm(BaseModel):

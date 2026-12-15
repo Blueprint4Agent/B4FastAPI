@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app.common.exceptions import DomainError
+from app.common.exceptions import DomainError, InvalidField
 from app.common.logging import get_logger
 from app.usecases.oauth.complete_login import failure_destination
 
@@ -221,6 +221,17 @@ def _internal_error() -> JSONResponse:
 
 
 def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(InvalidField)
+    async def invalid_field_handler(_request: Request, exc: InvalidField):
+        error = {
+            "type": "value_error",
+            "loc": ["body", exc.field, *exc.path],
+            "msg": exc.public_message,
+        }
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": [error]}
+        )
+
     @app.exception_handler(DomainError)
     async def domain_exception_handler(request: Request, exc: DomainError):
         spec = HTTP_ERRORS.get(exc.code)

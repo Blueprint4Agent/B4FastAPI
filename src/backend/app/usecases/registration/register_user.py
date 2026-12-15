@@ -54,10 +54,11 @@ class RegisterUser(BaseUseCase[Input, Output]):
 
     @transactional
     async def execute(self, data: Input) -> Output:
+        create_password = self._credential.prepare_create(data.password)
         user = await self._user.create(
             data.email, data.name, verification_required=self._verification_required
         )
-        await self._credential.create(user.id, data.password)
+        await create_password(user.id)
         await self._identity.register_email(user.id, user.email)
         await self._inbox.welcome(user.id)
         return Output(user.id, user.email, user.name, user.role, user.created_at, user.is_verified)

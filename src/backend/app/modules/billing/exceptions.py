@@ -1,4 +1,4 @@
-from app.common.exceptions import DomainError
+from app.common.exceptions import DomainError, InvalidField
 
 
 class BillingReviewRequired(DomainError):
@@ -55,3 +55,11 @@ class WebhookInvalid(BillingError):
 
 class WebhookUnavailable(BillingError):
     code = "BILLING_WEBHOOK_UNAVAILABLE"
+
+
+class InvalidAddress(InvalidField):
+    field = "address"
+
+    def __init__(self, component: str, message: str):
+        super().__init__(message)
+        self.path = (component,) if component else ()

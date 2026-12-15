@@ -46,7 +46,7 @@ class SqlAPIKeyRepository(APIKeyRepository):
         db = self._session()
         row = Row(
             user_id=key.user_id,
-            name=key.name,
+            name=key.name.value,
             key_prefix=key.key_prefix,
             key_hash=key.key_hash,
             expires_at=key.expires_at,

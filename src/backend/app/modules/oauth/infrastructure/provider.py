@@ -55,12 +55,14 @@ class HttpOAuthProvider(OAuthProviderClient):
         if not isinstance(profile, dict):
             raise IncompleteProfile()
         email = _text(profile.get("email")).lower()
-        name = _text(profile.get("name"))
+        # Preserve control characters for the user domain to reject.
+        raw_name = profile.get("name")
+        name = raw_name if isinstance(raw_name, str) else ""
         if provider == "google":
             return ProviderIdentity(
                 _text(profile.get("sub")),
                 email,
-                name or email,
+                name,
                 profile.get("email_verified") is True,
             )
 
@@ -81,7 +83,7 @@ class HttpOAuthProvider(OAuthProviderClient):
         )
         email = verified or email
         return ProviderIdentity(
-            _text(identifier), email, name or _text(profile.get("login")) or email, bool(verified)
+            _text(identifier), email, name or _text(profile.get("login")), bool(verified)
         )
 
     async def _request(

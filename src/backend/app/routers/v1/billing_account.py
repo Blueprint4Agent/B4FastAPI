@@ -7,7 +7,7 @@ from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.cache import no_store
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
-from app.routers.common.requests import BillingSetupForm
+from app.routers.common.requests import BillingSetupForm, EmailInput
 from app.routers.common.responses import BillingSetupResponse
 from app.usecases.billing_account.card_setup_status import (
     card_setup_status as card_setup_status_action,
@@ -47,18 +47,20 @@ class BillingPaymentMethodsResponse(BaseModel):
 
 
 class BillingAddress(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    country: str = Field(default="", pattern=r"^([A-Z]{2})?$", max_length=2)
-    city: str = Field(default="", max_length=100)
-    state: str = Field(default="", max_length=100)
-    line1: str = Field(default="", max_length=200)
-    line2: str = Field(default="", max_length=200)
-    postal_code: str = Field(default="", max_length=20)
+    model_config = ConfigDict(extra="forbid")
+    country: str = Field(
+        default="", json_schema_extra={"pattern": r"^([A-Z]{2})?$", "maxLength": 2}
+    )
+    city: str = Field(default="", json_schema_extra={"maxLength": 100})
+    state: str = Field(default="", json_schema_extra={"maxLength": 100})
+    line1: str = Field(default="", json_schema_extra={"maxLength": 200})
+    line2: str = Field(default="", json_schema_extra={"maxLength": 200})
+    postal_code: str = Field(default="", json_schema_extra={"maxLength": 20})
 
 
 class BillingProfileForm(BillingSetupForm):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    email: str = Field(pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$", max_length=255)
+    email: EmailInput
     name: str = Field(min_length=1, max_length=150)
     address: BillingAddress
 

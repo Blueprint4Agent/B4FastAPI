@@ -1,4 +1,4 @@
-from app.common.exceptions import DomainError
+from app.common.exceptions import DomainError, InvalidField
 
 
 class InquiryError(DomainError):
@@ -15,3 +15,11 @@ class InquiryClosed(InquiryError):
 
 class ThreadFull(InquiryError):
     code = "INQUIRY_THREAD_FULL"
+
+
+class InvalidInquirySubject(InvalidField):
+    field = "subject"
+
+
+class InvalidInquiryBody(InvalidField):
+    field = "body"

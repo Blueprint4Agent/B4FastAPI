@@ -30,10 +30,20 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.usecases.sign_in.login", "app.modules.user.users"))
         self.assertFalse(allowed("app.modules.user.infrastructure.accounts", "app.models.api_key.APIKey"))
 
-    def test_profile_route_uses_only_public_location_validation(self):
+    def test_account_routes_cannot_import_validation_policies(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.my_account"
-        self.assertTrue(allowed(route, "app.usecases.account_validation.normalize_location"))
+        self.assertFalse(allowed(route, "app.usecases.account_validation.normalize_location"))
+        self.assertFalse(allowed(route, "app.usecases.account_validation.EMAIL_PATTERN"))
+        self.assertTrue(allowed("app.modules.billing.module", "app.common.domain.email.Email"))
+        password = "app.modules.credential.domain.password.Password"
+        nickname = "app.modules.user.domain.nickname.Nickname"
+        self.assertTrue(allowed("app.modules.credential.domain.entity", password))
+        self.assertTrue(allowed("app.modules.user.domain.entity", nickname))
+        self.assertFalse(allowed("app.modules.user.module", password))
+        self.assertFalse(allowed("app.modules.credential.module", nickname))
+        self.assertFalse(allowed(route, password))
+        self.assertFalse(allowed(route, nickname))
         self.assertFalse(allowed(route, "app.modules.user.domain.profile_location.LOCATION_CODES"))
         self.assertFalse(allowed(route, "app.routers.profile_location.LOCATION_CODES"))
 

@@ -42,6 +42,24 @@ def _signup_and_login(client: TestClient, email: str, password: str) -> dict:
     return login_response.json()
 
 
+def test_api_key_name_validation(integration_client: TestClient):
+    """Scenario: invalid names are rejected before write and stored names are trimmed."""
+    # Given: an authenticated owner.
+    login = _signup_and_login(integration_client, "key-name@example.com", VALID_PASSWORD)
+    headers = {"Authorization": "Bearer " + login["access_token"]}
+    path = "/api/v1/api-keys"
+    # When: blank or oversized names are sent.
+    for name in ("   ", "a" * 101):
+        result = integration_client.post(path, headers=headers, json={"name": name})
+        assert result.status_code == 422
+        assert result.json()["detail"][0]["loc"] == ["body", "name"]
+    # Then: only the normalized valid label is persisted.
+    created = integration_client.post(path, headers=headers, json={"name": "  CI / QA #1  "})
+    assert created.json()["key"]["name"] == "CI / QA #1"
+    items = integration_client.get(path, headers=headers).json()["items"]
+    assert [item["name"] for item in items] == ["CI / QA #1"]
+
+
 def test_api_key_create_and_list_flow(integration_client: TestClient):
     """Scenario: authenticated user can create and list API keys."""
     # Given: an authenticated user.

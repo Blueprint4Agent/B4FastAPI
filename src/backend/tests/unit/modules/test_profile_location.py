@@ -29,7 +29,7 @@ def test_profile_location_patch(changes, expected):
     assert changes == original
 
 
-@pytest.mark.parametrize("value", ["US:11", " KR:11 ", 123])
+@pytest.mark.parametrize("value", ["US:11", " KR:11 ", " " * 101, 123])
 def test_invalid_profile_location_prevents_write(value):
     """Scenario: direct module calls cannot persist unsupported locations."""
     # Given: an account module with a recording repository.

@@ -1,3 +1,4 @@
+from .domain.code import VerificationCode
 from .domain.policy import EmailCodePolicy
 from .exceptions import (
     DeletionCodeThrottled,
@@ -25,28 +26,36 @@ class VerificationModuleImpl(VerificationModule):
         code, wait = await self._repository.issue_code(user_id, "password_change")
         if code is None:
             raise PasswordCodeThrottled(remaining_seconds=wait)
-        return code
+        return VerificationCode(code).value
 
     async def issue_deletion_code(self, user_id: int) -> str:
         code, wait = await self._repository.issue_code(user_id, "account_delete")
         if code is None:
             raise DeletionCodeThrottled(remaining_seconds=wait)
-        return code
+        return VerificationCode(code).value
 
     async def check_password_code(self, user_id: int, code: str) -> None:
-        if not await self._repository.verify_code(user_id, code, "password_change", consume=False):
+        if not await self._repository.verify_code(
+            user_id, VerificationCode(code).value, "password_change", consume=False
+        ):
             raise InvalidPasswordCode()
 
     async def check_deletion_code(self, user_id: int, code: str) -> None:
-        if not await self._repository.verify_code(user_id, code, "account_delete", consume=False):
+        if not await self._repository.verify_code(
+            user_id, VerificationCode(code).value, "account_delete", consume=False
+        ):
             raise InvalidDeletionCode()
 
     async def consume_password_code(self, user_id: int, code: str) -> None:
-        if not await self._repository.verify_code(user_id, code, "password_change", consume=True):
+        if not await self._repository.verify_code(
+            user_id, VerificationCode(code).value, "password_change", consume=True
+        ):
             raise InvalidPasswordCode()
 
     async def consume_deletion_code(self, user_id: int, code: str) -> None:
-        if not await self._repository.verify_code(user_id, code, "account_delete", consume=True):
+        if not await self._repository.verify_code(
+            user_id, VerificationCode(code).value, "account_delete", consume=True
+        ):
             raise InvalidDeletionCode()
 
     async def issue_reset(self, user_id: int) -> str:

@@ -12,6 +12,18 @@ class DomainError(Exception):
         self.details = details or None
 
 
+class InvalidField(DomainError, ValueError):
+    """A field policy failure with a safe message and no submitted value."""
+
+    code = "INVALID_FIELD"
+    field: str
+    path: tuple[str | int, ...] = ()
+
+    def __init__(self, message: str):
+        super().__init__()
+        self.public_message = message
+
+
 def operation_failure(failure: type[DomainError]):
     """Keep expected failures intact when an external operation fails unexpectedly."""
 

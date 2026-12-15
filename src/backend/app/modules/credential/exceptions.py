@@ -1,4 +1,4 @@
-from app.common.exceptions import DomainError
+from app.common.exceptions import DomainError, InvalidField
 
 
 class InvalidCredentials(DomainError):
@@ -9,9 +9,9 @@ class StaleCredential(DomainError):
     code = "PASSWORD_CHANGE_CODE_INVALID"
 
 
-class InvalidPassword(ValueError):
-    """Password policy violation usable by the HTTP form validator."""
-
-
 class MissingCredential(DomainError):
     code = "USER_NOT_FOUND"
+
+
+class InvalidPassword(InvalidField):
+    field = "password"

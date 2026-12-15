@@ -10,6 +10,8 @@ profile URL or arbitrary-user profile lookup.
 Profile owns name, managed photo, optional Bio (100 characters), optional country/region and read-only signup date. Country and city/region are chosen from linked dropdowns, never geolocation. Account owns current name (inline editing), email, connected sign-in providers, signup date, password
 change and deletion. Its profile action opens the standalone profile page.
 
+The `name` field is a non-unique nickname. Signup and edits require 2–50 Unicode code points after NFC normalization, trimming and collapsing spaces. Letters with combining marks, decimal digits, spaces and `_ - . '` are allowed. Include at least one letter or digit. Emoji, line breaks and controls are rejected. New OAuth accounts with an invalid provider name get `User-` followed by eight random hexadecimal digits. Returning logins preserve the saved name.
+
 GET/PATCH `/api/v1/auth/me` remains the source of truth. Bio is trimmed; blank/null clears it and omission preserves it. Location is a
 validated country:region catalog ID; null clears it and omission preserves it. Signup date, role and credential
 availability cannot be edited. `has_password` only indicates whether an existing
@@ -22,7 +24,7 @@ The managed photo endpoints and storage policy are unchanged.
 A bearer session requests POST `/api/v1/auth/me/password/code`. The service sends a
 six-digit code only to that account's registered email through the existing Celery
 mail task (`password_change`). POST `/api/v1/auth/me/password` accepts `{code, password}`.
-The new password uses the existing signup/reset strength policy. OAuth-only accounts
+Signup, login, change and reset use the same password strength policy. OAuth-only accounts
 manage passwords with their provider; this endpoint never creates email credentials.
 API keys alone cannot authorize either operation.
 
