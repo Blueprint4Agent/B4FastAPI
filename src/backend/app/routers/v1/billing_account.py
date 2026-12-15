@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.cache import no_store
@@ -47,20 +47,18 @@ class BillingPaymentMethodsResponse(BaseModel):
 
 
 class BillingAddress(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    country: str = Field(
-        default="", json_schema_extra={"pattern": r"^([A-Z]{2})?$", "maxLength": 2}
-    )
-    city: str = Field(default="", json_schema_extra={"maxLength": 100})
-    state: str = Field(default="", json_schema_extra={"maxLength": 100})
-    line1: str = Field(default="", json_schema_extra={"maxLength": 200})
-    line2: str = Field(default="", json_schema_extra={"maxLength": 200})
-    postal_code: str = Field(default="", json_schema_extra={"maxLength": 20})
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    country: str = Field(default="", pattern=r"^([A-Z]{2})?$", max_length=2)
+    city: str = Field(default="", max_length=100)
+    state: str = Field(default="", max_length=100)
+    line1: str = Field(default="", max_length=200)
+    line2: str = Field(default="", max_length=200)
+    postal_code: str = Field(default="", max_length=20)
 
 
 class BillingProfileForm(BillingSetupForm):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    email: EmailInput
+    email: Annotated[EmailInput, BeforeValidator(lambda v: v.strip() if isinstance(v, str) else v)]
     name: str = Field(min_length=1, max_length=150)
     address: BillingAddress
 

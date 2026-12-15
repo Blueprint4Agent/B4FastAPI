@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from app.common.domain.email import Email
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
 from app.injection import inject
 from app.modules.billing.interface import BillingModule, Profile
@@ -9,7 +10,7 @@ from app.modules.billing.interface import BillingModule, Profile
 class Input(BaseInput):
     user_id: int
     request_id: str
-    email: str
+    email: Email
     name: str
     address: dict[str, str]
 
@@ -41,12 +42,12 @@ class UpdateProfile(BaseUseCase[Input, Output]):
 async def update_profile(
     user_id: int,
     request_id: str,
-    email: str,
+    email: Email | str,
     name: str,
     address: dict[str, str],
     *,
     operation: UpdateProfile,
 ) -> Profile:
-    data = Input(user_id, request_id, email, name, address)
+    data = Input(user_id, request_id, Email.parse(email), name, address)
     output = await operation.execute(data)
     return output.result

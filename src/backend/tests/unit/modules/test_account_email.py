@@ -35,3 +35,17 @@ def test_email_preserves_case_and_accepts_the_length_limit():
     # Then: no implicit case conversion or disclosure in the repr.
     assert email.value == original
     assert original not in repr(email)
+
+
+def test_identity_forwards_same_validated_email_to_repository():
+    """Scenario: a validated address crosses the identity boundary unchanged."""
+    # Given: one already validated email address.
+    email = Email("CaseSensitive@example.com")
+    repository = AsyncMock(spec=IdentityRepository)
+    identity = IdentityModuleImpl(repository)
+    # When: resolving and registering it.
+    asyncio.run(identity.resolve_email(email))
+    asyncio.run(identity.register_email(1, email))
+    # Then: both calls pass the same value object to persistence.
+    assert repository.resolve_email.await_args.args[0] is email
+    assert repository.register_email.await_args.args[1] is email

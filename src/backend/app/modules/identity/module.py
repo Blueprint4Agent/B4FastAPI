@@ -34,11 +34,11 @@ class IdentityModuleImpl(IdentityModule):
     async def demo_logins(self) -> list[dict]:
         return await self._repository.demo_logins()
 
-    async def register_email(self, user_id: int, email: str) -> None:
-        await self._repository.register_email(user_id, Email(email).value)
+    async def register_email(self, user_id: int, email: Email) -> None:
+        await self._repository.register_email(user_id, Email.parse(email))
 
-    async def resolve_email(self, email: str) -> int | None:
-        return await self._repository.resolve("email", Email(email).value)
+    async def resolve_email(self, email: Email) -> int | None:
+        return await self._repository.resolve_email(Email.parse(email))
 
     async def record_login(
         self, user_id: int, email: str, ip: str, agent: str | None

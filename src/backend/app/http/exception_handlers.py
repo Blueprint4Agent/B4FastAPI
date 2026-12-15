@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.common.exceptions import DomainError, InvalidField
@@ -221,6 +222,18 @@ def _internal_error() -> JSONResponse:
 
 
 def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(RequestValidationError)
+    async def request_validation_handler(_request: Request, exc: RequestValidationError):
+        # Pydantic input and context may contain credentials or the entire request body.
+        errors = []
+        for error in exc.errors():
+            cause = error.get("ctx", {}).get("error")
+            message = cause.public_message if isinstance(cause, InvalidField) else error["msg"]
+            errors.append({"type": error["type"], "loc": error["loc"], "msg": message})
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": errors}
+        )
+
     @app.exception_handler(InvalidField)
     async def invalid_field_handler(_request: Request, exc: InvalidField):
         error = {

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Request, Response, status
 from pydantic import BaseModel
 
 from app.http.dependencies.client import CurrentClient
-from app.http.dependencies.forms import PasswordForm
+from app.http.dependencies.forms import PasswordForm, validate_password_form
 from app.http.openapi import error_responses
 from app.http.responses.cookies import REFRESH_COOKIE_HEADERS, set_refresh_cookies
 from app.routers.common.requests import EmailInput, PasswordInput
@@ -31,11 +31,7 @@ async def oauth_token_login(
     client: CurrentClient,
     form_data: PasswordForm,
 ):
-    form = LoginForm(
-        email=form_data.username,
-        password=form_data.password,
-        remember_me=False,
-    )
+    form = validate_password_form(LoginForm, form_data)
     return await login_action(
         email=form.email,
         password=form.password,

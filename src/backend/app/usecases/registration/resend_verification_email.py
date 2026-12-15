@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from app.common.domain.email import Email
 from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
 from app.injection import inject
@@ -12,7 +13,7 @@ from app.modules.verification.interface import VerificationModule
 
 @dataclass(frozen=True, slots=True)
 class Input(BaseInput):
-    email: str
+    email: Email
     language: str
 
 
@@ -56,13 +57,13 @@ class ResendVerificationEmail(BaseUseCase[Input, Output]):
 @inject
 async def resend(
     *,
-    email: str,
+    email: Email | str,
     language: str,
     operation: ResendVerificationEmail,
     transactions: Transactions,
     access: AccessSettings,
 ) -> None:
-    data = Input(email, language)
+    data = Input(Email.parse(email), language)
     access.require_login()
     if access.email:
         await transactions.execute(operation, data)

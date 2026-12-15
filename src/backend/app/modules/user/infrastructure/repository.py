@@ -1,6 +1,7 @@
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.domain.email import Email
 from app.infrastructure.database.interface import CurrentSession
 
 from ..domain.entity import OAuthRegistration, Registration, User
@@ -56,12 +57,12 @@ class SqlUserRepository(UserRepository):
             )
         )
 
-    async def exists_by_email(self, email: str) -> bool:
-        return await self._db.scalar(select(Row.id).where(Row.email == email)) is not None
+    async def exists_by_email(self, email: Email) -> bool:
+        return await self._db.scalar(select(Row.id).where(Row.email == email.value)) is not None
 
     async def create(self, registration: Registration | OAuthRegistration) -> User:
         row = Row(
-            email=registration.email,
+            email=registration.email.value,
             name=registration.name.value,
             is_verified=registration.verified,
         )
@@ -113,8 +114,8 @@ class SqlUserRepository(UserRepository):
         await self._db.delete(row)
         return photo
 
-    async def find_by_email(self, email: str) -> User | None:
-        row = await self._db.scalar(select(Row).where(Row.email == email))
+    async def find_by_email(self, email: Email) -> User | None:
+        row = await self._db.scalar(select(Row).where(Row.email == email.value))
         return snapshot(row) if row else None
 
 

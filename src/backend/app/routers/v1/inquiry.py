@@ -27,16 +27,20 @@ class InquiryStatus(StrEnum):
     CLOSED = "closed"
 
 
-InquiryBodyInput = Annotated[str, Field(json_schema_extra={"minLength": 1, "maxLength": 4000})]
+InquiryBodyInput = Annotated[str, Field(min_length=1, max_length=4000)]
 
 
 class InquiryCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     request_id: UUID
-    subject: str = Field(json_schema_extra={"minLength": 1, "maxLength": 160})
+    subject: str = Field(min_length=1, max_length=160)
     body: InquiryBodyInput
 
 
 class InquiryReply(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     request_id: UUID
     body: InquiryBodyInput
 

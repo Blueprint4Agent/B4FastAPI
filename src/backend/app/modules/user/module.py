@@ -1,5 +1,7 @@
 from collections.abc import Awaitable, Callable
 
+from app.common.domain.email import Email
+
 from .domain.entity import OAuthRegistration, Registration, User
 from .domain.keyboard_shortcuts import KeyboardShortcuts
 from .domain.nickname import Nickname
@@ -38,7 +40,7 @@ class UserModuleImpl(UserModule):
     async def active_admin_ids(self) -> tuple[int, ...]:
         return await self._repository.active_admin_ids()
 
-    async def create(self, email: str, name: str, *, verification_required: bool) -> UserInfo:
+    async def create(self, email: Email, name: str, *, verification_required: bool) -> UserInfo:
         registration = Registration(email, Nickname(name), verification_required)
         if await self._repository.exists_by_email(registration.email):
             raise DuplicateEmail()
@@ -94,7 +96,7 @@ class UserModuleImpl(UserModule):
         except InvalidCredentials as error:
             raise UserNotFound() from error
 
-    async def deletion_recipient(self, user_id: int, email: str | None = None) -> UserInfo:
+    async def deletion_recipient(self, user_id: int, email: Email | None = None) -> UserInfo:
         user = await self._repository.find_by_id(user_id)
         if user is None:
             raise UserNotFound()
@@ -102,7 +104,7 @@ class UserModuleImpl(UserModule):
         return _info(user)
 
     async def prepare_deletion(
-        self, user_id: int, email: str
+        self, user_id: int, email: Email
     ) -> Callable[[], Awaitable[dict | None]]:
         user = await self._repository.find_for_deletion(user_id)
         if user is None:
@@ -120,11 +122,12 @@ class UserModuleImpl(UserModule):
     ) -> tuple[UserInfo, bool]:
         if linked_id is not None:
             return await self.get_by_id(linked_id), False
-        existing = await self._repository.find_by_email(email)
+        address = UserPolicy.oauth_email(email)
+        existing = await self._repository.find_by_email(address)
         if existing is not None:
             existing.ensure_active()
             return _info(existing), False
-        registration = OAuthRegistration(email, UserPolicy.oauth_nickname(name))
+        registration = OAuthRegistration(address, UserPolicy.oauth_nickname(name))
         return _info(await self._repository.create(registration)), True
 
 

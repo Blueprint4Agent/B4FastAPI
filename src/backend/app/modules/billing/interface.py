@@ -2,6 +2,8 @@ from collections.abc import AsyncIterable
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from app.common.domain.email import Email
+
 
 @dataclass(frozen=True, slots=True)
 class BillingSettings:
@@ -193,7 +195,7 @@ class BillingModule(Protocol):
     ) -> MethodPage: ...
     async def profile(self, user_id: int) -> Profile: ...
     async def update_profile(
-        self, user_id: int, request_id: str, email: str, name: str, address: dict[str, str]
+        self, user_id: int, request_id: str, email: Email, name: str, address: dict[str, str]
     ) -> Profile: ...
     async def manage_method(
         self, user_id: int, method_id: str, request_id: str, action: str

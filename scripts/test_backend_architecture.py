@@ -47,6 +47,15 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed(route, "app.modules.user.domain.profile_location.LOCATION_CODES"))
         self.assertFalse(allowed(route, "app.routers.profile_location.LOCATION_CODES"))
 
+    def test_shared_email_can_cross_workflow_and_repository_boundaries(self):
+        allowed = checker.modular_import_allowed
+        email = "app.common.domain.email.Email"
+        self.assertTrue(allowed("app.usecases.sign_in.login", email))
+        self.assertTrue(allowed("app.modules.identity.repository", email))
+        self.assertTrue(allowed("app.modules.user.infrastructure.repository", email))
+        self.assertFalse(allowed("app.usecases.sign_in.login", "pydantic.EmailStr"))
+        self.assertFalse(allowed("app.routers.v1.sign_in", "app.modules.credential.domain.password.Password"))
+
     def test_usecase_package_stays_empty(self):
         for source, expected in (
             ("", 0),

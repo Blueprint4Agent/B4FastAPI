@@ -16,10 +16,6 @@ from .nickname import Nickname
 
 class UserPolicy:
     @staticmethod
-    def validate_registration(email: str) -> None:
-        Email(email)
-
-    @staticmethod
     def require_active(active: bool) -> None:
         if not active:
             raise InvalidCredentials()
@@ -34,10 +30,13 @@ class UserPolicy:
         return active and not verified
 
     @staticmethod
-    def require_confirmation(active: bool, email: str, confirmation: str | None) -> None:
+    def require_confirmation(active: bool, email: str, confirmation: Email | None) -> None:
         if not active:
             raise UserNotFound()
-        if confirmation is not None and email.casefold() != Email(confirmation).value.casefold():
+        if (
+            confirmation is not None
+            and email.casefold() != Email.parse(confirmation).value.casefold()
+        ):
             raise ConfirmationRequired()
 
     @staticmethod
@@ -46,9 +45,9 @@ class UserPolicy:
             raise LastAdminRequired()
 
     @staticmethod
-    def validate_oauth_registration(email: str) -> None:
+    def oauth_email(email: Email | str) -> Email:
         try:
-            Email(email)
+            return Email.parse(email)
         except InvalidEmail as exc:
             raise OAuthSignupFailed() from exc
 

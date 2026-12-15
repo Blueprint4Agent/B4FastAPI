@@ -1,7 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response, status
-from pydantic import BaseModel, Field, WithJsonSchema, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.http.dependencies.authentication import CurrentUser, SessionUser
 from app.http.dependencies.language import AcceptLanguage, AppLanguage, PreferredLanguage
@@ -29,7 +29,7 @@ class DeleteAccountCodeResponse(BaseModel):
     retry_after: int
 
 
-VerificationCodeInput = Annotated[str, WithJsonSchema({"type": "string", "pattern": r"^[0-9]{6}$"})]
+VerificationCodeInput = Annotated[str, Field(pattern=r"^[0-9]{6}$")]
 
 
 class DeleteAccountForm(BaseModel):
@@ -39,7 +39,7 @@ class DeleteAccountForm(BaseModel):
 
 class UpdateProfileForm(BaseModel):
     bio: str | None = Field(default=None, max_length=100)
-    location: Annotated[str, WithJsonSchema({"type": "string", "maxLength": 100})] | None = Field(
+    location: Annotated[str, Field(max_length=100)] | None = Field(
         default=None,
         description="Pinned country:region ID selected from the location catalog, or null.",
     )

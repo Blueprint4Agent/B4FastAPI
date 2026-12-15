@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from app.common.domain.email import Email
 from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
 from app.injection import inject
@@ -16,7 +17,7 @@ from app.modules.verification.interface import VerificationModule
 
 @dataclass(frozen=True, slots=True)
 class Input(BaseInput):
-    email: str
+    email: Email
     name: str
     password: str = field(repr=False)
     language: str
@@ -59,7 +60,7 @@ class RegisterUser(BaseUseCase[Input, Output]):
             data.email, data.name, verification_required=self._verification_required
         )
         await create_password(user.id)
-        await self._identity.register_email(user.id, user.email)
+        await self._identity.register_email(user.id, data.email)
         await self._inbox.welcome(user.id)
         return Output(user.id, user.email, user.name, user.role, user.created_at, user.is_verified)
 
@@ -67,7 +68,7 @@ class RegisterUser(BaseUseCase[Input, Output]):
         if not result.is_verified:
             token = await self._verification.issue(result.id)
             await self._notification.request_verification(
-                data.email, data.name, token, data.language
+                result.email, result.name, token, data.language
             )
 
 
@@ -75,7 +76,7 @@ class RegisterUser(BaseUseCase[Input, Output]):
 @inject
 async def signup(
     *,
-    email: str,
+    email: Email | str,
     name: str,
     password: str,
     language: str,
@@ -83,6 +84,6 @@ async def signup(
     transactions: Transactions,
     access: AccessSettings,
 ) -> Output:
-    data = Input(email, name, password, language)
+    data = Input(Email.parse(email), name, password, language)
     access.require_login()
     return await transactions.execute(operation, data, integrity_error=InvalidRegistration)

@@ -10,8 +10,8 @@ class UserRole(StrEnum):
     MANAGER = "manager"
 
 
-ShortcutKey = Annotated[str, Field(json_schema_extra={"minLength": 1, "maxLength": 32})]
-ShortcutKeys = Annotated[list[ShortcutKey], Field(json_schema_extra={"minItems": 1, "maxItems": 5})]
+ShortcutKey = Annotated[str, Field(min_length=1, max_length=32)]
+ShortcutKeys = Annotated[list[ShortcutKey], Field(min_length=1, max_length=5)]
 
 
 class KeyboardShortcuts(BaseModel):

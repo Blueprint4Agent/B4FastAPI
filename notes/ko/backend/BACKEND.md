@@ -212,7 +212,7 @@ src/backend/
 3. 유즈케이스가 프로필과 비밀번호 유무, 로그인 수단을 조합한다. 개발용 초기 계정과 로그인 정보, 환영 알림은 같은 트랜잭션에 저장한다. 운영자 권한 변경 시 마지막 관리자 보호와 감사 기록을 유지한다.
 4. Pydantic 모델은 해당 라우터의 엔드포인트 위에 선언한다. 공용 HTTP 모델은 `app/routers/common/`에서 요청, 응답(`PageResponse` 포함), 공용 필드 타입으로 나눈다. 사용자 도메인에서 프로필 위치 코드 목록과 라이선스, 검증 정책을 관리한다. 아키텍처 검사는 삭제된 서비스와 모델 패키지 참조를 차단한다.
 
-단일 모듈에서만 사용하는 값 객체는 해당 모듈의 도메인에 둔다. Password는 `credential/domain/password.py`, Nickname은 `user/domain/nickname.py`에서 관리한다. 여러 모듈이 같은 규칙을 공유하는 값 객체만 `common/domain`에 둔다. User, Identity, Billing은 `common/domain`의 `Email` 값 객체를 공유한다. 결제 프로필 이메일은 결제사 호출 전에 검증한다. Credential은 가입, 로그인, 변경, 재설정 시 같은 `Password` 정책을 적용한다. 로그인 입력이 정책을 위반하면 해시 대조 전에 422를 반환한다. User는 가입과 프로필 수정 시 자체 Nickname 값 객체를 적용하고 프로필 지역을 검증한다. 라우터의 필드 메타데이터는 OpenAPI 문서에만 사용한다. HTTP 핸들러는 모듈이 거부한 입력값을 노출하지 않고 필드 오류를 422로 반환한다.
+단일 모듈에서만 사용하는 값 객체는 해당 모듈의 도메인에 둔다. Password는 `credential/domain/password.py`, Nickname은 `user/domain/nickname.py`에서 관리한다. 여러 모듈이 같은 규칙을 공유하는 값 객체만 `common/domain`에 둔다. User, Identity, Billing은 `common/domain`의 `Email` 값 객체를 공유한다. 결제 프로필 이메일은 결제사 호출 전에 검증한다. Credential은 가입, 로그인, 변경, 재설정 시 같은 `Password` 정책을 적용한다. 로그인 입력이 정책을 위반하면 해시 대조 전에 422를 반환한다. User는 가입과 프로필 수정 시 자체 Nickname 값 객체를 적용하고 프로필 지역을 검증한다. Pydantic은 유즈케이스 호출 전에 길이, 배열 크기, 인증 코드 형식을 검사한다. EmailInput에서 생성한 Email을 계정·결제 유즈케이스와 모듈에 전달하고 이메일 저장소에서 SQL 문자열로 변환한다. 결제 이메일만 앞뒤 공백을 제거한다. HTTP 핸들러는 422 오류에 유형, 위치와 메시지만 담고 입력값과 예외 문맥은 제외한다.
 
 HTTP 요청과 모듈 직접 호출에 같은 규칙을 적용한다. User는 RegionCode와 KeyboardShortcuts로 지역 코드와 플랫폼별 단축키 충돌을 검사한다. VerificationCode는 앞자리 0을 유지하며 ASCII 숫자 6개만 허용한다. InquirySubject와 InquiryBody는 앞뒤 공백 제거 후 길이를 검사한다. Billing은 결제사 연결 전에 Address를 검증한다. HTTP 모델은 요청 구조를 검사하고 OpenAPI에 제약을 표시한다.
 

@@ -5,8 +5,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.common.domain.email import Email
 from app.config.runtime import application_config
-from app.http.dependencies.authentication import get_current_directory_user, get_current_user
+from app.http.dependencies.authentication import (
+    get_current_directory_user,
+    get_current_session_user,
+    get_current_user,
+)
 from app.main import ACCOUNT_ROUTERS, register_exception_handlers
 from app.routers.common.responses import UserResponse
 from app.routers.v1 import my_account, oauth, registration, session, sign_in, user_directory
@@ -92,6 +97,64 @@ def test_signup_success(sample_user: UserResponse):
     # Then: route returns success contract.
     assert response.status_code == 200
     assert response.json()["email"] == "tester@example.com"
+    assert registration.signup_action.await_args.kwargs["email"] == Email("tester@example.com")
+
+
+def test_signup_rejects_invalid_fields_before_action(sample_user):
+    """Scenario: request constraints run before application work and redact rejected values."""
+    # Given: a malformed address, password and normalized nickname.
+    client = create_auth_test_client(sample_user)
+    payload = build_signup_payload(email="not-an-email", name="  a ", password="Secret!")
+    # When: all three fields are invalid.
+    response = client.post("/api/v1/auth/signup", json=payload)
+    # Then: no submitted value or internal validation context is returned.
+    assert response.status_code == 422
+    errors = response.json()["detail"]
+    assert {item["loc"][-1] for item in errors} == {"email", "name", "password"}
+    assert all(set(item) == {"type", "loc", "msg"} for item in errors)
+    assert "Secret!" not in response.text and "not-an-email" not in response.text
+    registration.signup_action.assert_not_awaited()
+
+
+def test_both_login_formats_share_email_type_and_safe_validation(sample_user):
+    """Scenario: JSON and OAuth form requests have the same input contract."""
+    # Given: valid and invalid credentials for both transports.
+    client = create_auth_test_client(sample_user)
+    for path, encoding, field in (("login", "json", "email"), ("token", "data", "username")):
+        # When: short passwords and invalid emails are submitted.
+        action = sign_in.login_action
+        action.reset_mock()
+        request = {field: "no-domain", "password": "Bad123!"}
+        response = client.post(f"/api/v1/auth/{path}", **{encoding: request})
+        # Then: both requests stop before login and never echo credentials.
+        assert response.status_code == 422
+        assert {tuple(item["loc"]) for item in response.json()["detail"]} == {
+            ("body", "email"),
+            ("body", "password"),
+        }
+        assert "Bad123!" not in response.text
+        action.assert_not_awaited()
+        request = {field: sample_user.email, "password": VALID_PASSWORD}
+        assert client.post(f"/api/v1/auth/{path}", **{encoding: request}).status_code == 200
+        assert action.await_args.kwargs["email"] == Email(sample_user.email)
+
+
+def test_invalid_code_does_not_reach_password_change(sample_user, monkeypatch):
+    """Scenario: format checks reject code and password before the use case."""
+    # Given: a session-authenticated user.
+    client = create_auth_test_client(sample_user)
+    client.app.dependency_overrides[get_current_session_user] = lambda: sample_user
+    action = AsyncMock()
+    monkeypatch.setattr(my_account, "change_password_action", action)
+    # When: neither field meets the request contract.
+    response = client.post(
+        "/api/v1/auth/me/password", json={"code": "9x8765", "password": "short!"}
+    )
+    # Then: neither secret is returned.
+    assert response.status_code == 422
+    assert "9x8765" not in response.text and "short!" not in response.text
+    assert {item["loc"][-1] for item in response.json()["detail"]} == {"code", "password"}
+    action.assert_not_awaited()
 
 
 def test_signup_prefers_x_app_language_header(sample_user: UserResponse):
@@ -298,3 +361,27 @@ def test_login_contract_reads_nested_attributes_and_excludes_private_fields(samp
     data = LoginResponse.model_validate(result, from_attributes=True).model_dump()
     assert data["user"] == sample_user.model_dump()
     assert set(data) == {"user", "access_token", "refresh_token", "token_type"}
+
+
+def test_input_normalization_precedes_length_checks():
+    """Scenario: whitespace handling stays specific to the requesting workflow."""
+    from pydantic import ValidationError
+
+    from app.routers.v1.billing_account import BillingProfileForm
+    from tests.fixtures.billing_data import SETUP_REQUEST
+
+    # Given: padded fields and an address with intentional uppercase letters.
+    email = "  Person@Example.com "
+    name = "  " + "가" * 50 + "  "
+    # When: billing accepts trimmed addresses and registration preserves account identifiers.
+    billing = BillingProfileForm(
+        **SETUP_REQUEST, email=email, name="Test", address={"country": " KR "}
+    )
+    signup = registration.SignupForm(email=email.strip(), name=name, password=VALID_PASSWORD)
+    with pytest.raises(ValidationError):
+        registration.SignupForm(email=email, name=name, password=VALID_PASSWORD)
+    # Then: the model contains an Email, but its wire representation stays a string.
+    assert billing.email == signup.email == Email(email.strip())
+    assert billing.address.country == "KR"
+    assert signup.model_dump()["email"] == email.strip()
+    assert signup.name == name.strip()

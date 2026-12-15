@@ -4,6 +4,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.domain.email import Email
 from app.infrastructure.database.interface import CurrentSession
 
 from ..exceptions import IdentityConflict
@@ -35,8 +36,11 @@ class SqlIdentityRepository(IdentityRepository):
         rows = await self._db.execute(select(Row.user_id, Row.provider, Row.last_login_at))
         return [dict(row) for row in rows.mappings()]
 
-    async def register_email(self, user_id: int, email: str) -> None:
-        self._db.add(Row(user_id=user_id, provider="email", identifier=email))
+    async def register_email(self, user_id: int, email: Email) -> None:
+        self._db.add(Row(user_id=user_id, provider="email", identifier=email.value))
+
+    async def resolve_email(self, email: Email) -> int | None:
+        return await self.resolve("email", email.value)
 
     async def resolve(self, provider: str, identifier: str) -> int | None:
         return await self._db.scalar(

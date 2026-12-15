@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 
+from app.common.domain.email import Email
 from app.common.exceptions import operation_failure
 from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
@@ -21,7 +22,7 @@ from .clear_account_tokens import ClearAccountTokens, Input as ClearInput
 @dataclass(frozen=True, slots=True)
 class Input(BaseInput):
     user_id: int
-    email: str
+    email: Email
     code: str = field(repr=False)
     language: str
 
@@ -68,7 +69,7 @@ class DeleteAccount(BaseUseCase[Input, Output]):
 async def delete_account(
     *,
     user_id: int,
-    email: str,
+    email: Email | str,
     code: str,
     language: str,
     clear_account_tokens: ClearAccountTokens,
@@ -79,7 +80,7 @@ async def delete_account(
     notifications: NotificationModule,
     cleanup_deleted_tokens: TokenCleanup,
 ) -> None:
-    data = Input(user_id, email, code, language)
+    data = Input(user_id, Email.parse(email), code, language)
     access.require_email()
     result = await transactions.execute(operation, data)
     await photos.cleanup(result.photo)

@@ -114,6 +114,13 @@ def modular_import_allowed(module: str, target: str) -> bool:
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
     if any(within(target, prefix) for prefix in ("app.services", "app.models", "app.bindings", "app.bootstrap", "app.utils", "app.core", "app.common.providers")):
         return False
+    if target == "app.common.domain.email.Email" and (
+        (within(module, "app.usecases") and len(parts) == 4)
+        or (within(module, "app.modules") and len(parts) >= 4
+            and parts[2] in {"identity", "user", "billing"}
+            and parts[3] in {"interface", "repository", "infrastructure"})
+    ):
+        return True
     if within(target, "app.usecases.contracts"):
         return False
     if module == "app.modules.api_key.domain.events" and target == "app.modules.api_key.interface.APIKeyInfo":
@@ -179,6 +186,8 @@ def modular_import_allowed(module: str, target: str) -> bool:
         )
     if module.startswith("app.routers.v1.") and parts[3] in ACCOUNT_ROUTES:
         workflow = parts[3]
+        if target == "app.http.dependencies.forms.validate_password_form":
+            return workflow == "sign_in"
         if within(target, "pydantic") or target in {"app.common.events.RealtimeEvent", "app.http.responses.sse.sse_frames"}:
             return True
         if any(within(target, group) for group in SHARED_SCHEMAS):
@@ -342,10 +351,14 @@ def main() -> int:
                 isinstance(node, ast.Assign) and len(node.targets) == 1
                 and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.Subscript)
                 and qualified(node.value.value, bindings) == "typing.Annotated"
-                and isinstance(node.value.slice, ast.Tuple) and len(node.value.slice.elts) == 2
-                and qualified(node.value.slice.elts[0], bindings) == "str"
-                and isinstance(node.value.slice.elts[1], ast.Call)
-                and qualified(node.value.slice.elts[1].func, bindings) == "pydantic.WithJsonSchema"
+                and isinstance(node.value.slice, ast.Tuple) and len(node.value.slice.elts) >= 2
+                and qualified(node.value.slice.elts[0], bindings) in {"str", "app.common.domain.email.Email"}
+                and all(
+                    isinstance(meta, ast.Call) and qualified(meta.func, bindings) in {
+                        "pydantic.Field", "pydantic.BeforeValidator", "pydantic.PlainValidator", "pydantic.PlainSerializer"
+                    }
+                    for meta in node.value.slice.elts[1:]
+                )
             ):
                 schemas.add(f"{module}.{node.targets[0].id}")
             if isinstance(node, ast.ClassDef):

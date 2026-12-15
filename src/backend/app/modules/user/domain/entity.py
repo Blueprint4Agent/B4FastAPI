@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+from app.common.domain.email import Email
+
 from .nickname import Nickname
 from .policy import UserPolicy
 
@@ -22,7 +24,7 @@ class User:
     def can_verify_email(self) -> bool:
         return UserPolicy.can_verify_email(self.is_active, self.is_verified)
 
-    def confirm_deletion(self, email: str | None) -> None:
+    def confirm_deletion(self, email: Email | None) -> None:
         UserPolicy.require_confirmation(self.is_active, self.email, email)
 
     def ensure_successor(self, other_admin: bool) -> None:
@@ -38,7 +40,7 @@ class User:
 
 @dataclass(frozen=True, slots=True)
 class Registration:
-    email: str
+    email: Email
     name: Nickname
     verification_required: bool
 
@@ -47,17 +49,14 @@ class Registration:
         return not self.verification_required
 
     def __post_init__(self) -> None:
-        UserPolicy.validate_registration(self.email)
+        object.__setattr__(self, "email", Email.parse(self.email))
 
 
 @dataclass(frozen=True, slots=True)
 class OAuthRegistration:
-    email: str
+    email: Email
     name: Nickname
 
     @property
     def verified(self) -> bool:
         return True
-
-    def __post_init__(self) -> None:
-        UserPolicy.validate_oauth_registration(self.email)

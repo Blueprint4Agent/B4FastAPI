@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 
+from app.common.domain.email import Email
 from app.common.transaction import Transactions, transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
 from app.injection import inject
@@ -14,7 +15,7 @@ from app.usecases.principal import Principal
 
 @dataclass(frozen=True, slots=True)
 class Input(BaseInput):
-    email: str
+    email: Email
     password: str = field(repr=False)
     remember_me: bool
     ip: str
@@ -77,7 +78,7 @@ class Login(BaseUseCase[Input, Output]):
 @inject
 async def login(
     *,
-    email: str,
+    email: Email | str,
     password: str,
     remember_me: bool,
     ip: str,
@@ -86,6 +87,6 @@ async def login(
     transactions: Transactions,
     access: AccessSettings,
 ) -> Output:
-    data = Input(email, password, remember_me, ip, user_agent)
+    data = Input(Email.parse(email), password, remember_me, ip, user_agent)
     access.require_login()
     return await transactions.execute(operation, data)

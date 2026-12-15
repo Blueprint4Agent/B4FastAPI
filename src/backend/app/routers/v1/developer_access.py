@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.common.logging import get_logger
 from app.http.dependencies.authentication import CurrentUser
@@ -15,7 +15,9 @@ from app.usecases.developer_access.update_api_key_status import update_status
 
 
 class APIKeyCreateForm(BaseModel):
-    name: str = Field(json_schema_extra={"minLength": 1, "maxLength": 100})
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=100)
     expires_at: datetime | None = None
 
 
