@@ -20,7 +20,8 @@ from app.main import register_exception_handlers
 from app.modules.admin.demo.domain.ports import DemoCache
 from app.modules.billing.operations.interface import BillingOperationsModule
 from app.routers.common.types import UserRole
-from app.routers.v1.admin import AdminStatusResponse, router
+from app.routers.v1.admin.responses import AdminStatusResponse
+from app.routers.v1.router import admin_router
 from app.usecases.admin.status import GetStatus, Input as GetStatusInput
 from app.usecases.health.get_readiness import get_readiness
 
@@ -61,7 +62,7 @@ def test_status_role_contract(monkeypatch, role, expected):
 
     app = FastAPI()
     register_exception_handlers(app)
-    app.include_router(router, prefix="/api/v1/admin")
+    app.include_router(admin_router, prefix="/api/v1")
     from unittest.mock import AsyncMock
 
     app.state.object_storage = AsyncMock()
@@ -91,7 +92,7 @@ def test_status_requires_authentication():
     # Given: an endpoint without dependency overrides.
     app = FastAPI()
     register_exception_handlers(app)
-    app.include_router(router, prefix="/api/v1/admin")
+    app.include_router(admin_router, prefix="/api/v1")
     # When / Then: missing credentials are rejected.
     assert TestClient(app).get("/api/v1/admin/status").status_code == 401
 
@@ -279,7 +280,7 @@ def test_admin_billing_probe_is_gated_cached_and_sanitized(monkeypatch, enabled)
     from unittest.mock import AsyncMock
 
     billing = container().resolve(BillingOperationsModule)
-    from app.routers.v1.billing_catalog import BillingConfigResponse
+    from app.routers.v1.billing.catalog import BillingConfigResponse
 
     config = BillingConfigResponse(enabled=enabled, livemode=False)
     monkeypatch.setattr(billing, "config", lambda: config)
@@ -315,7 +316,7 @@ def test_status_errors_are_public_codes_without_probe_details(monkeypatch):
 
     app = FastAPI()
     register_exception_handlers(app)
-    app.include_router(router, prefix="/api/v1/admin")
+    app.include_router(admin_router, prefix="/api/v1")
     app.dependency_overrides[get_current_admin_user] = lambda: object()
     monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
     asyncio.run(container().resolve(DemoCache).reset())

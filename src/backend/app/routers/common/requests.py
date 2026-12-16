@@ -32,6 +32,9 @@ PasswordInput = Annotated[
 ]
 
 
-class BillingSetupForm(BaseModel):
+class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class BillingSetupForm(RequestModel):
     request_id: UUID = Field(description="Reuse this UUID when retrying the same setup request.")

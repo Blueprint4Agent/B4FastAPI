@@ -32,7 +32,12 @@ class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class ResetPasswordResponse(BaseModel):
+class VerificationCodeResponse(BaseModel):
+    expires_in: int
+    retry_after: int
+
+
+class MessageResponse(BaseModel):
     message: str
 
 

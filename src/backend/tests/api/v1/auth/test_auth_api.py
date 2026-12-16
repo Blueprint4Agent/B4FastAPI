@@ -12,9 +12,10 @@ from app.http.dependencies.authentication import (
     get_current_session_user,
     get_current_user,
 )
-from app.main import ACCOUNT_ROUTERS, register_exception_handlers
+from app.http.exception_handlers import register_exception_handlers
 from app.routers.common.responses import UserResponse
-from app.routers.v1 import my_account, oauth, registration, session, sign_in, user_directory
+from app.routers.v1.auth import admin, login, me, oauth, session, signup
+from app.routers.v1.router import auth_router
 from tests.fixtures.api_contract_data import (
     AUTH_REFRESH_REQUEST_PAYLOAD,
 )
@@ -36,9 +37,9 @@ def account_actions(monkeypatch, sample_user):
         access_token=f"access-token-for-{sample_user.id}",
         refresh_token="refresh-token-for-test",
     )
-    monkeypatch.setattr(registration.RegisterUser, "execute", AsyncMock(return_value=sample_user))
+    monkeypatch.setattr(signup.RegisterUser, "execute", AsyncMock(return_value=sample_user))
     monkeypatch.setattr(
-        sign_in.Login,
+        login.Login,
         "execute",
         AsyncMock(return_value=result),
     )
@@ -60,9 +61,9 @@ def account_actions(monkeypatch, sample_user):
             )
         ),
     )
-    monkeypatch.setattr(my_account.UpdateProfile, "execute", AsyncMock())
+    monkeypatch.setattr(me.UpdateProfile, "execute", AsyncMock())
     monkeypatch.setattr(
-        user_directory.GetRoleStats,
+        admin.GetRoleStats,
         "execute",
         AsyncMock(
             return_value=SimpleNamespace(stats=dict(total_users=51, active_users=51, admin_users=1))
@@ -73,8 +74,7 @@ def account_actions(monkeypatch, sample_user):
 def create_auth_test_client(user: UserResponse, with_user_auth: bool = False) -> TestClient:
     app = FastAPI()
     register_exception_handlers(app)
-    for router in ACCOUNT_ROUTERS:
-        app.include_router(router, prefix="/api/v1/auth")
+    app.include_router(auth_router, prefix="/api/v1")
     if with_user_auth:
         app.dependency_overrides[get_current_user] = lambda: user
     return TestClient(app)
@@ -83,8 +83,7 @@ def create_auth_test_client(user: UserResponse, with_user_auth: bool = False) ->
 def create_auth_admin_test_client(admin_user: UserResponse) -> TestClient:
     app = FastAPI()
     register_exception_handlers(app)
-    for router in ACCOUNT_ROUTERS:
-        app.include_router(router, prefix="/api/v1/auth")
+    app.include_router(auth_router, prefix="/api/v1")
     app.dependency_overrides[get_current_directory_user] = lambda: admin_user
     return TestClient(app)
 
@@ -99,7 +98,7 @@ def test_signup_success(sample_user: UserResponse):
     # Then: route returns success contract.
     assert response.status_code == 200
     assert response.json()["email"] == "tester@example.com"
-    assert registration.RegisterUser.execute.await_args.args[0].email == Email("tester@example.com")
+    assert signup.RegisterUser.execute.await_args.args[0].email == Email("tester@example.com")
 
 
 def test_signup_rejects_invalid_fields_before_action(sample_user):
@@ -115,7 +114,7 @@ def test_signup_rejects_invalid_fields_before_action(sample_user):
     assert {item["loc"][-1] for item in errors} == {"email", "name", "password"}
     assert all(set(item) == {"type", "loc", "msg"} for item in errors)
     assert "Secret!" not in response.text and "not-an-email" not in response.text
-    registration.RegisterUser.execute.assert_not_awaited()
+    signup.RegisterUser.execute.assert_not_awaited()
 
 
 def test_both_login_formats_share_email_type_and_safe_validation(sample_user):
@@ -124,7 +123,7 @@ def test_both_login_formats_share_email_type_and_safe_validation(sample_user):
     client = create_auth_test_client(sample_user)
     for path, encoding, field in (("login", "json", "email"), ("token", "data", "username")):
         # When: short passwords and invalid emails are submitted.
-        action = sign_in.Login.execute
+        action = login.Login.execute
         action.reset_mock()
         request = {field: "no-domain", "password": "Bad123!"}
         response = client.post(f"/api/v1/auth/{path}", **{encoding: request})
@@ -147,7 +146,7 @@ def test_invalid_code_does_not_reach_password_change(sample_user, monkeypatch):
     client = create_auth_test_client(sample_user)
     client.app.dependency_overrides[get_current_session_user] = lambda: sample_user
     action = AsyncMock()
-    monkeypatch.setattr(my_account.ChangePassword, "execute", action)
+    monkeypatch.setattr(me.ChangePassword, "execute", action)
     # When: neither field meets the request contract.
     response = client.post(
         "/api/v1/auth/me/password", json={"code": "9x8765", "password": "short!"}
@@ -171,7 +170,7 @@ def test_signup_prefers_x_app_language_header(sample_user: UserResponse):
         },
     )
     assert response.status_code == 200
-    assert registration.RegisterUser.execute.await_args.args[0].language == "ko"
+    assert signup.RegisterUser.execute.await_args.args[0].language == "ko"
 
 
 def test_oauth_providers_success(sample_user: UserResponse):
@@ -198,6 +197,13 @@ def test_login_uses_http_client_info(sample_user, monkeypatch, trusted):
             "ip": "untrusted",
             "user_agent": "fake",
         },
+    )
+    assert response.status_code == 422
+    assert {error["loc"][-1] for error in response.json()["detail"]} == {"ip", "user_agent"}
+    login.Login.execute.assert_not_awaited()
+    response = client.post(
+        "/api/v1/auth/login",
+        json=build_login_payload(email=sample_user.email),
         headers={
             "User-Agent": "test-browser",
             "X-Forwarded-For": "192.0.2.1, 192.0.2.2",
@@ -205,7 +211,7 @@ def test_login_uses_http_client_info(sample_user, monkeypatch, trusted):
         },
     )
     assert response.status_code == 200
-    arguments = sign_in.Login.execute.await_args.args[0]
+    arguments = login.Login.execute.await_args.args[0]
     assert arguments.ip == ("192.0.2.1" if trusted else "testclient")
     assert arguments.user_agent == "test-browser"
 
@@ -354,7 +360,7 @@ def test_keyboard_shortcuts_reject_anonymous_updates(sample_user):
 
 
 def test_login_contract_reads_nested_attributes_and_excludes_private_fields(sample_user):
-    from app.routers.v1.sign_in import LoginResponse
+    from app.routers.v1.auth.login import LoginResponse
 
     user = SimpleNamespace(**sample_user.model_dump(), password_hash="private", password="private")
     result = SimpleNamespace(
@@ -369,7 +375,7 @@ def test_input_normalization_precedes_length_checks():
     """Scenario: whitespace handling stays specific to the requesting workflow."""
     from pydantic import ValidationError
 
-    from app.routers.v1.billing_account import BillingProfileForm
+    from app.routers.v1.billing.account import BillingProfileForm
     from tests.fixtures.billing_data import SETUP_REQUEST
 
     # Given: padded fields and an address with intentional uppercase letters.
@@ -379,11 +385,50 @@ def test_input_normalization_precedes_length_checks():
     billing = BillingProfileForm(
         **SETUP_REQUEST, email=email, name="Test", address={"country": " KR "}
     )
-    signup = registration.SignupForm(email=email.strip(), name=name, password=VALID_PASSWORD)
+    form = signup.SignupForm(email=email.strip(), name=name, password=VALID_PASSWORD)
     with pytest.raises(ValidationError):
-        registration.SignupForm(email=email, name=name, password=VALID_PASSWORD)
+        signup.SignupForm(email=email, name=name, password=VALID_PASSWORD)
     # Then: the model contains an Email, but its wire representation stays a string.
-    assert billing.email == signup.email == Email(email.strip())
+    assert billing.email == form.email == Email(email.strip())
     assert billing.address.country == "KR"
-    assert signup.model_dump()["email"] == email.strip()
-    assert signup.name == name.strip()
+    assert form.model_dump()["email"] == email.strip()
+    assert form.name == name.strip()
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"name": None}, {"bio": "ok", "nmae": "typo"}, {"profile_image_url": None}]
+)
+def test_profile_patch_rejects_invalid_changes_before_execution(sample_user, body):
+    client = create_auth_test_client(sample_user, with_user_auth=True)
+    response = client.patch("/api/v1/auth/me", json=body)
+    assert response.status_code == 422
+    me.UpdateProfile.execute.assert_not_awaited()
+
+
+def test_profile_patch_preserves_explicit_clear_and_omits_absent_name(sample_user):
+    client = create_auth_test_client(sample_user, with_user_auth=True)
+    me.UpdateProfile.execute.return_value = sample_user
+    response = client.patch("/api/v1/auth/me", json={"bio": None})
+    assert response.status_code == 200
+    assert me.UpdateProfile.execute.await_args.args[0].changes == {"bio": None}
+
+
+def test_photo_query_validation_matches_documented_422(sample_user):
+    client = create_auth_test_client(sample_user, with_user_auth=True)
+    response = client.get("/api/v1/auth/me/photo", params={"version": "x" * 33})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "version"]
+
+
+def test_unknown_json_fields_do_not_reach_authentication(sample_user):
+    client = create_auth_test_client(sample_user)
+    for action, payload in (
+        ("signup", {**build_signup_payload(), "role": "admin"}),
+        ("refresh", {"unexpected": "private-value"}),
+    ):
+        response = client.post("/api/v1/auth/" + action, json=payload)
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["type"] == "extra_forbidden"
+        assert "private-value" not in response.text
+    signup.RegisterUser.execute.assert_not_awaited()
+    session.RefreshToken.execute.assert_not_awaited()

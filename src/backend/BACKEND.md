@@ -83,10 +83,15 @@ Keep local values in their owning domain and shared group values under the group
 Domain values enforce input rules for direct module calls and HTTP requests. Profile validates RegionCode and KeyboardShortcuts, including conflicts after resolving platform modifiers. VerificationCode preserves leading zeros and accepts six ASCII digits. InquirySubject and InquiryBody trim input before checking length. Billing validates Address before opening a payment session. HTTP models describe these constraints for OpenAPI and handle request structure.
 
 - `app/routers/`
+
+Mount the version prefix in `main.py`. Register endpoint routers in `routers/v1/router.py`
+under their public URL groups. Keep package initializers empty. Map each endpoint file
+to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker.
+
 1. HTTP transport layer only (request parsing, response mapping, status/response declarations)
 2. Decorate the handler with `@inject` below the route decorator. Declare a keyword-only
    use case, create its Input from the request and call `await operation.execute(data)`.
-   Keep request and response schemas local. Pass public error codes to
+   Keep request and response schemas local. Inherit JSON request models from `RequestModel` to reject unknown fields. Declare named response models for JSON acknowledgements. Pass public error codes to
    `error_responses` on the route. Do not add a forwarding action.
    HTTP dependencies and redirect destinations can use dedicated helpers.
 3. Must not contain domain business orchestration logic

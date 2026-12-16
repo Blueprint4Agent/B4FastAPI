@@ -11,6 +11,7 @@ from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQu
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
+from app.routers.common.requests import RequestModel
 from app.routers.common.responses import PageResponse
 from app.usecases.inquiry.change_status import ChangeStatus, Input as ChangeStatusInput
 from app.usecases.inquiry.create import CreateInquiry, Input as CreateInquiryInput
@@ -28,7 +29,7 @@ class InquiryStatus(StrEnum):
 InquiryBodyInput = Annotated[str, Field(min_length=1, max_length=4000)]
 
 
-class InquiryCreate(BaseModel):
+class InquiryCreate(RequestModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     request_id: UUID
@@ -36,14 +37,14 @@ class InquiryCreate(BaseModel):
     body: InquiryBodyInput
 
 
-class InquiryReply(BaseModel):
+class InquiryReply(RequestModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     request_id: UUID
     body: InquiryBodyInput
 
 
-class InquiryStatusForm(BaseModel):
+class InquiryStatusForm(RequestModel):
     status: InquiryStatus
 
 

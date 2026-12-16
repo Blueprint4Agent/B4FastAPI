@@ -9,7 +9,7 @@ from app.http.dependencies.cache import no_store
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
-from app.routers.common.requests import BillingSetupForm, EmailInput
+from app.routers.common.requests import BillingSetupForm, EmailInput, RequestModel
 from app.routers.common.responses import BillingSetupResponse
 from app.usecases.billing_account.card_setup_status import (
     CardSetupStatus,
@@ -51,8 +51,8 @@ class BillingPaymentMethodsResponse(BaseModel):
     next_cursor: str | None = None
 
 
-class BillingAddress(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+class BillingAddress(RequestModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     country: str = Field(default="", pattern=r"^([A-Z]{2})?$", max_length=2)
     city: str = Field(default="", max_length=100)
     state: str = Field(default="", max_length=100)
@@ -62,7 +62,7 @@ class BillingAddress(BaseModel):
 
 
 class BillingProfileForm(BillingSetupForm):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(str_strip_whitespace=True)
     email: Annotated[EmailInput, BeforeValidator(lambda v: v.strip() if isinstance(v, str) else v)]
     name: str = Field(min_length=1, max_length=150)
     address: BillingAddress

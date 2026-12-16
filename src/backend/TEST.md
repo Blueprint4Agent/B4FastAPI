@@ -261,9 +261,9 @@ Use existing paths so the planner can find coverage without a new registry:
   and any broad fallback. Static consumers/domain test paths select independent APIs;
   shared auth/permissions/ORM/migrations/config, unresolved imports or missing coverage
   keep the full backend suite. Test-only changes select the changed test files.
-- App entry-point narrowing recognizes only constant, appended include_router wiring
-  of newly added modules using the existing `from app.routers.v1 import ...` style.
-  Other startup/lifecycle/registration changes remain broad.
+- Keep the full suite for shared registration changes in `routers/v1/router.py` and
+  `main.py`. Test versioned endpoints with the same prefixes as the application.
+  Check that the complete OpenAPI snapshot is unchanged after URL-neutral file moves.
 
 ## Shared Contract Regression Checks
 

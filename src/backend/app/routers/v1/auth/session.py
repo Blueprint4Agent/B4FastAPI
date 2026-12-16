@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Body, Header, Request, Response, status
+from fastapi import APIRouter, Header, Request, Response, status
 from pydantic import BaseModel
 
 from app.http.dependencies.authentication import CurrentUser
@@ -12,6 +12,8 @@ from app.http.responses.cookies import (
     set_refresh_cookies,
 )
 from app.injection import inject
+from app.routers.common.requests import RequestModel
+from app.routers.common.responses import MessageResponse
 from app.usecases.session.bootstrap_csrf import BootstrapCsrf, Input as BootstrapCsrfInput
 from app.usecases.session.logout import Input as LogoutInput, Logout
 from app.usecases.session.refresh_token import Input as RefreshTokenInput, RefreshToken
@@ -19,6 +21,12 @@ from app.usecases.session.refresh_token import Input as RefreshTokenInput, Refre
 
 class CsrfTokenResponse(BaseModel):
     csrf_token: str
+
+
+class RefreshForm(RequestModel):
+    refresh_token: str | None = None
+    user_id: int | None = None
+    session_id: str | None = None
 
 
 class RefreshResponse(BaseModel):
@@ -32,6 +40,7 @@ router = APIRouter()
 
 @router.post(
     "/logout",
+    response_model=MessageResponse,
     description="Invalidates all refresh sessions for the authenticated user and expires both "
     "refresh cookies. Already-issued access tokens remain valid until their expiry.",
     responses={
@@ -49,10 +58,10 @@ router = APIRouter()
 @inject
 async def logout(
     response: Response, current_user: CurrentUser, *, operation: Logout
-) -> dict[str, str]:
+) -> MessageResponse:
     await operation.execute(LogoutInput(current_user.id))
     clear_refresh_cookies(response)
-    return {"message": "Successfully logged out."}
+    return MessageResponse(message="Successfully logged out.")
 
 
 @router.get(
@@ -116,18 +125,17 @@ async def refresh_token(
     cookies: CurrentRefreshCookies,
     request: Request,
     response: Response,
-    refresh_token: str | None = Body(default=None, embed=True),
-    user_id: int | None = Body(default=None, embed=True),
-    session_id: str | None = Body(default=None, embed=True),
+    form: RefreshForm | None = None,
     x_csrf_token: str | None = Header(default=None),
     *,
     operation: RefreshToken,
 ):
+    form = form or RefreshForm()
     result = await operation.execute(
         RefreshTokenInput(
-            session_id=session_id,
-            refresh_token=refresh_token,
-            user_id=user_id,
+            session_id=form.session_id,
+            refresh_token=form.refresh_token,
+            user_id=form.user_id,
             cookie_session_id=cookies.session_id,
             cookie_token=cookies.token,
             csrf=x_csrf_token,

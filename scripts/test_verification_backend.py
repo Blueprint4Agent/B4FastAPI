@@ -65,6 +65,13 @@ class BackendSelectionTests(unittest.TestCase):
             self.root, "HEAD", None, v.changed(self.root, "HEAD", None), v.content
         )
 
+    def test_shared_route_registration_retains_the_full_suite(self):
+        path = "app/routers/v1/router.py"
+        self.write(path, "from app.routers.v1 import catalog\n")
+        self.commit()
+        self.write(path, "from app.routers.v1 import catalog, events\n")
+        self.assertIsNone(self.impact())
+
     def response_router_fixture(self):
         self.write("app/infrastructure/database/provider.py", "def get_db(): pass\n")
         self.write(

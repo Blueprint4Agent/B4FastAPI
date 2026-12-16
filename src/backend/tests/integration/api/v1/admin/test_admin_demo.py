@@ -92,7 +92,7 @@ def test_demo_server_status_redacts_hosts_without_mutating_admin(monkeypatch):
     )
 
     async def run():
-        from app.routers.v1.admin import AdminStatusResponse
+        from app.routers.v1.admin.responses import AdminStatusResponse
 
         original = AdminStatusResponse.model_validate(
             (await container().resolve(GetStatus).execute(GetStatusInput())).result

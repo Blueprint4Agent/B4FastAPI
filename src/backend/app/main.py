@@ -52,26 +52,8 @@ from app.infrastructure.observability.startup_display import (
 from app.infrastructure.observability.tracing import setup_tracing
 from app.infrastructure.redis.provider import redis_manager
 from app.routers.common.responses import UserResponse
-from app.routers.v1 import (
-    account_recovery,
-    admin,
-    billing_account,
-    billing_catalog,
-    billing_invoices,
-    billing_portal,
-    billing_subscription,
-    billing_webhook,
-    developer_access,
-    events,
-    inbox,
-    inquiry,
-    my_account,
-    oauth,
-    registration,
-    session,
-    sign_in,
-    user_directory,
-)
+from app.routers.v1.events import RealtimeStreamEvent
+from app.routers.v1.router import router as v1_router
 from app.usecases.admin.demo_access import reset_demo_cache
 from app.usecases.health.get_readiness import get_readiness
 from app.usecases.startup.bootstrap import initialize
@@ -89,16 +71,6 @@ class ReadinessResponse(BaseModel):
 
 
 logger = get_logger("app.main")
-
-ACCOUNT_ROUTERS = (
-    registration.router,
-    sign_in.router,
-    oauth.router,
-    session.router,
-    my_account.router,
-    user_directory.router,
-    account_recovery.router,
-)
 
 
 class AppConfigResponse(BaseModel):
@@ -304,25 +276,13 @@ def create_app() -> FastAPI:
     setup_metrics(app)
     setup_tracing(app)
 
-    app.include_router(inbox.router, prefix="/api/v1/inbox", tags=["Inbox"])
-    app.include_router(inquiry.router, prefix="/api/v1/inquiries", tags=["Inquiries"])
-    app.include_router(admin.router, prefix="/api/v1/admin", tags=["Admin"])
-    for router in ACCOUNT_ROUTERS:
-        app.include_router(router, prefix="/api/v1/auth", tags=["Auth"])
-    app.include_router(developer_access.router, prefix="/api/v1/api-keys", tags=["API Keys"])
-    app.include_router(billing_webhook.router, prefix="/api/v1/billing", tags=["Billing"])
-    app.include_router(billing_account.router, prefix="/api/v1/billing", tags=["Billing"])
-    app.include_router(billing_subscription.router, prefix="/api/v1/billing", tags=["Billing"])
-    app.include_router(billing_catalog.router, prefix="/api/v1/billing", tags=["Billing"])
-    app.include_router(billing_invoices.router, prefix="/api/v1/billing", tags=["Billing"])
-    app.include_router(billing_portal.router, prefix="/api/v1/billing", tags=["Billing"])
-    app.include_router(events.router, prefix="/api/v1/events", tags=["Events"])
+    app.include_router(v1_router, prefix="/api/v1")
 
     mount_frontend(
         app, static_dist_dir, application_config.APP_BASE_PATH, application_config.APP_BASE_URL
     )
 
-    register_openapi_contracts(app, events.RealtimeStreamEvent)
+    register_openapi_contracts(app, RealtimeStreamEvent)
     return app
 
 

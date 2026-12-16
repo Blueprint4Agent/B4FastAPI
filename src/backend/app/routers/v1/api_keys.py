@@ -8,6 +8,7 @@ from app.http.dependencies.authentication import CurrentUser
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
+from app.routers.common.requests import RequestModel
 from app.routers.common.responses import APIKeyResponse
 from app.usecases.developer_access.create_api_key import CreateAPIKey, Input as CreateAPIKeyInput
 from app.usecases.developer_access.delete_api_key import DeleteAPIKey, Input as DeleteAPIKeyInput
@@ -18,7 +19,7 @@ from app.usecases.developer_access.update_api_key_status import (
 )
 
 
-class APIKeyCreateForm(BaseModel):
+class APIKeyCreateForm(RequestModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str = Field(min_length=1, max_length=100)
@@ -34,7 +35,7 @@ class APIKeysResponse(BaseModel):
     items: list[APIKeyResponse]
 
 
-class APIKeyStatusUpdateForm(BaseModel):
+class APIKeyStatusUpdateForm(RequestModel):
     enabled: bool
 
 

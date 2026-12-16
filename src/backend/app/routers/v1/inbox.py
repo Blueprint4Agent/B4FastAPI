@@ -8,6 +8,7 @@ from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQu
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
+from app.routers.common.requests import RequestModel
 from app.routers.common.responses import PageResponse
 from app.usecases.inbox.get_summary import GetSummary, Input as GetSummaryInput
 from app.usecases.inbox.list_items import Input as ListItemsInput, ListItems
@@ -36,11 +37,11 @@ class InboxPage(PageResponse[InboxItem]):
     summary: InboxSummary
 
 
-class InboxSelectionForm(BaseModel):
+class InboxSelectionForm(RequestModel):
     notification_ids: list[PositiveInt] = Field(min_length=1, max_length=100)
 
 
-class InboxReadAllForm(BaseModel):
+class InboxReadAllForm(RequestModel):
     through_id: int = Field(ge=0)
 
 

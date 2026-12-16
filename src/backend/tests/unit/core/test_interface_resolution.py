@@ -13,7 +13,7 @@ from app.injection import Container, container
 from app.modules.auth.credential.interface import CredentialModule
 from app.modules.user.account.interface import AccountChangeModule, AccountModule
 from app.modules.user.profile_photo.domain.storage import PhotoStorage
-from app.routers.v1.sign_in import login
+from app.routers.v1.auth.login import login
 from app.usecases.sign_in.login import Input as LoginInput, Login
 
 

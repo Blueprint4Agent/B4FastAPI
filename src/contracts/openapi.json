@@ -2,6 +2,7 @@
   "components": {
     "schemas": {
       "APIKeyCreateForm": {
+        "additionalProperties": false,
         "properties": {
           "expires_at": {
             "anyOf": [
@@ -218,6 +219,7 @@
         "type": "object"
       },
       "APIKeyStatusUpdateForm": {
+        "additionalProperties": false,
         "properties": {
           "enabled": {
             "title": "Enabled",
@@ -1812,6 +1814,19 @@
         "title": "BillingSubscriptionResponse",
         "type": "object"
       },
+      "BillingWebhookResponse": {
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "BillingWebhookResponse",
+        "type": "object"
+      },
       "Body_oauth_token_login_api_v1_auth_token_post": {
         "properties": {
           "client_id": {
@@ -1871,46 +1886,8 @@
         "title": "Body_oauth_token_login_api_v1_auth_token_post",
         "type": "object"
       },
-      "Body_refresh_token_api_v1_auth_refresh_post": {
-        "properties": {
-          "refresh_token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Refresh Token"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Id"
-          }
-        },
-        "title": "Body_refresh_token_api_v1_auth_refresh_post",
-        "type": "object"
-      },
       "ChangePasswordForm": {
+        "additionalProperties": false,
         "properties": {
           "code": {
             "pattern": "^[0-9]{6}$",
@@ -1997,25 +1974,8 @@
         "title": "CsrfTokenResponse",
         "type": "object"
       },
-      "DeleteAccountCodeResponse": {
-        "properties": {
-          "expires_in": {
-            "title": "Expires In",
-            "type": "integer"
-          },
-          "retry_after": {
-            "title": "Retry After",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "expires_in",
-          "retry_after"
-        ],
-        "title": "DeleteAccountCodeResponse",
-        "type": "object"
-      },
       "DeleteAccountForm": {
+        "additionalProperties": false,
         "properties": {
           "code": {
             "pattern": "^[0-9]{6}$",
@@ -2037,6 +1997,7 @@
         "type": "object"
       },
       "ForgotPasswordForm": {
+        "additionalProperties": false,
         "properties": {
           "email": {
             "maxLength": 255,
@@ -2049,19 +2010,6 @@
           "email"
         ],
         "title": "ForgotPasswordForm",
-        "type": "object"
-      },
-      "ForgotPasswordResponse": {
-        "properties": {
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "message"
-        ],
-        "title": "ForgotPasswordResponse",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -2269,6 +2217,7 @@
         "type": "object"
       },
       "InboxReadAllForm": {
+        "additionalProperties": false,
         "properties": {
           "through_id": {
             "minimum": 0.0,
@@ -2283,6 +2232,7 @@
         "type": "object"
       },
       "InboxSelectionForm": {
+        "additionalProperties": false,
         "properties": {
           "notification_ids": {
             "items": {
@@ -2320,6 +2270,7 @@
         "type": "object"
       },
       "InquiryCreate": {
+        "additionalProperties": false,
         "properties": {
           "body": {
             "maxLength": 4000,
@@ -2552,6 +2503,7 @@
         "type": "object"
       },
       "InquiryReply": {
+        "additionalProperties": false,
         "properties": {
           "body": {
             "maxLength": 4000,
@@ -2582,6 +2534,7 @@
         "type": "string"
       },
       "InquiryStatusForm": {
+        "additionalProperties": false,
         "properties": {
           "status": {
             "$ref": "#/components/schemas/InquiryStatus"
@@ -2700,6 +2653,7 @@
         "type": "object"
       },
       "LoginForm": {
+        "additionalProperties": false,
         "properties": {
           "email": {
             "maxLength": 255,
@@ -2751,6 +2705,19 @@
           "user"
         ],
         "title": "LoginResponse",
+        "type": "object"
+      },
+      "MessageResponse": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "MessageResponse",
         "type": "object"
       },
       "OAuthProvider": {
@@ -2921,6 +2888,46 @@
         ],
         "title": "RealtimeStreamEvent"
       },
+      "RefreshForm": {
+        "additionalProperties": false,
+        "properties": {
+          "refresh_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Token"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "title": "RefreshForm",
+        "type": "object"
+      },
       "RefreshResponse": {
         "properties": {
           "access_token": {
@@ -2945,6 +2952,7 @@
         "type": "object"
       },
       "ResendVerificationForm": {
+        "additionalProperties": false,
         "properties": {
           "email": {
             "maxLength": 255,
@@ -2959,20 +2967,8 @@
         "title": "ResendVerificationForm",
         "type": "object"
       },
-      "ResendVerificationResponse": {
-        "properties": {
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "message"
-        ],
-        "title": "ResendVerificationResponse",
-        "type": "object"
-      },
       "ResetPasswordForm": {
+        "additionalProperties": false,
         "properties": {
           "password": {
             "maxLength": 24,
@@ -2994,20 +2990,8 @@
         "title": "ResetPasswordForm",
         "type": "object"
       },
-      "ResetPasswordResponse": {
-        "properties": {
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "message"
-        ],
-        "title": "ResetPasswordResponse",
-        "type": "object"
-      },
       "SignupForm": {
+        "additionalProperties": false,
         "properties": {
           "email": {
             "maxLength": 255,
@@ -3068,6 +3052,8 @@
         "type": "object"
       },
       "UpdateProfileForm": {
+        "additionalProperties": false,
+        "minProperties": 1,
         "properties": {
           "bio": {
             "anyOf": [
@@ -3105,30 +3091,10 @@
             "title": "Location"
           },
           "name": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "minLength": 2,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "profile_image_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "deprecated": true,
-            "description": "Use PUT/DELETE /auth/me/photo; legacy PATCH photo writes are rejected.",
-            "title": "Profile Image Url"
+            "maxLength": 50,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
           }
         },
         "title": "UpdateProfileForm",
@@ -3304,7 +3270,26 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "VerificationCodeResponse": {
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "retry_after": {
+            "title": "Retry After",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expires_in",
+          "retry_after"
+        ],
+        "title": "VerificationCodeResponse",
+        "type": "object"
+      },
       "VerifyAccountCodeForm": {
+        "additionalProperties": false,
         "properties": {
           "code": {
             "pattern": "^[0-9]{6}$",
@@ -3319,6 +3304,7 @@
         "type": "object"
       },
       "VerifyEmailForm": {
+        "additionalProperties": false,
         "properties": {
           "token": {
             "maxLength": 512,
@@ -4548,7 +4534,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ForgotPasswordResponse"
+                  "$ref": "#/components/schemas/MessageResponse"
                 }
               }
             },
@@ -4716,11 +4702,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Logout Api V1 Auth Logout Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MessageResponse"
                 }
               }
             },
@@ -5173,7 +5155,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeleteAccountCodeResponse"
+                  "$ref": "#/components/schemas/VerificationCodeResponse"
                 }
               }
             },
@@ -5299,7 +5281,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResetPasswordResponse"
+                  "$ref": "#/components/schemas/MessageResponse"
                 }
               }
             },
@@ -5436,7 +5418,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResetPasswordResponse"
+                  "$ref": "#/components/schemas/MessageResponse"
                 }
               }
             },
@@ -5582,7 +5564,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeleteAccountCodeResponse"
+                  "$ref": "#/components/schemas/VerificationCodeResponse"
                 }
               }
             },
@@ -5728,7 +5710,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResetPasswordResponse"
+                  "$ref": "#/components/schemas/MessageResponse"
                 }
               }
             },
@@ -5919,6 +5901,12 @@
           "404": {
             "content": {
               "application/json": {
+                "example": {
+                  "detail": {
+                    "error": "USER_NOT_FOUND",
+                    "message": "User not found."
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/AuthErrorResponse"
                 }
@@ -5942,38 +5930,6 @@
             },
             "description": "Conflict"
           },
-          "413": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "detail": {
-                    "error": "PROFILE_PHOTO_TOO_LARGE",
-                    "message": "Profile image exceeds the upload limit."
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            },
-            "description": "Content Too Large"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "detail": {
-                    "error": "PROFILE_PHOTO_INVALID",
-                    "message": "Invalid profile image."
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
           "500": {
             "content": {
               "application/json": {
@@ -5996,22 +5952,6 @@
               }
             },
             "description": "Internal Server Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "detail": {
-                    "error": "PROFILE_PHOTO_UNAVAILABLE",
-                    "message": "Profile image storage is unavailable."
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
           }
         },
         "security": [
@@ -6106,76 +6046,25 @@
             },
             "description": "Not Found"
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "detail": {
-                    "error": "PROFILE_PHOTO_CONFLICT",
-                    "message": "Profile image changed; refresh and try again."
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "example": {
-                  "detail": {
-                    "error": "PROFILE_PHOTO_TOO_LARGE",
-                    "message": "Profile image exceeds the upload limit."
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
-                }
-              }
-            },
-            "description": "Content Too Large"
-          },
           "422": {
             "content": {
               "application/json": {
-                "example": {
-                  "detail": {
-                    "error": "PROFILE_PHOTO_INVALID",
-                    "message": "Invalid profile image."
-                  }
-                },
                 "schema": {
-                  "$ref": "#/components/schemas/AuthErrorResponse"
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Validation Error"
           },
           "500": {
             "content": {
               "application/json": {
-                "example": {
-                  "detail": {
-                    "error": "PROFILE_UPDATE_FAILED",
-                    "message": "Failed to update profile."
-                  }
-                },
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/AuthErrorResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/InternalErrorResponse"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/InternalErrorResponse"
                 }
               }
             },
-            "description": "Internal Server Error"
+            "description": "Unexpected server error"
           },
           "503": {
             "content": {
@@ -6270,6 +6159,12 @@
           "404": {
             "content": {
               "application/json": {
+                "example": {
+                  "detail": {
+                    "error": "USER_NOT_FOUND",
+                    "message": "User not found."
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/AuthErrorResponse"
                 }
@@ -6700,7 +6595,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Body_refresh_token_api_v1_auth_refresh_post"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshForm"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Form"
               }
             }
           }
@@ -6817,7 +6720,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResendVerificationResponse"
+                  "$ref": "#/components/schemas/MessageResponse"
                 }
               }
             },
@@ -6884,7 +6787,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResetPasswordResponse"
+                  "$ref": "#/components/schemas/MessageResponse"
                 }
               }
             },
@@ -10280,11 +10183,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Billing Webhook Api V1 Billing Webhook Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/BillingWebhookResponse"
                 }
               }
             },

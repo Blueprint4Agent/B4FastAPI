@@ -42,6 +42,13 @@ pass the same behavioral scenarios; publishing this file alone is insufficient.
 - Domain errors use `{ "detail": { "error": "CODE", "message": "...", "details": {} } }`;
   `details` may be absent/null. A status shared by Auth and API Key errors is an
   `anyOf` of their response models, not an overwritten response declaration.
+- JSON requests reject unknown fields. A profile PATCH requires at least one field.
+  Omit an unchanged name. An explicit null name and legacy photo keys are invalid.
+  Clearing a nullable field still requires sending null. Refresh accepts a missing body.
+- Authentication acknowledgements use `MessageResponse` and code requests use
+  `VerificationCodeResponse`. The webhook returns `BillingWebhookResponse`.
+- Photo GET query validation returns an array in `detail`. PUT image validation
+  returns an auth error object. DELETE does not declare upload validation errors.
 - Request validation uses HTTP 422 and FastAPI's `HTTPValidationError` shape.
 - Unexpected errors before a response starts use HTTP 500 with
   `{ "error": "INTERNAL_ERROR", "message": "An unexpected error occurred." }`.

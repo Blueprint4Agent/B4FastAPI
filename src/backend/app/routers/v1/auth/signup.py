@@ -4,8 +4,8 @@ from pydantic import BaseModel, Field
 from app.http.dependencies.language import PreferredLanguage
 from app.http.openapi import error_responses
 from app.injection import inject
-from app.routers.common.requests import EmailInput, NicknameInput, PasswordInput
-from app.routers.common.responses import UserResponse
+from app.routers.common.requests import EmailInput, NicknameInput, PasswordInput, RequestModel
+from app.routers.common.responses import MessageResponse, UserResponse
 from app.usecases.registration.register_user import Input as RegisterUserInput, RegisterUser
 from app.usecases.registration.resend_verification_email import (
     Input as ResendVerificationEmailInput,
@@ -14,13 +14,13 @@ from app.usecases.registration.resend_verification_email import (
 from app.usecases.registration.verify_email import Input as VerifyEmailInput, VerifyEmail
 
 
-class SignupForm(BaseModel):
+class SignupForm(RequestModel):
     email: EmailInput
     name: NicknameInput
     password: PasswordInput
 
 
-class VerifyEmailForm(BaseModel):
+class VerifyEmailForm(RequestModel):
     token: str = Field(min_length=16, max_length=512)
 
 
@@ -29,12 +29,8 @@ class VerifyEmailResponse(BaseModel):
     user: UserResponse
 
 
-class ResendVerificationForm(BaseModel):
+class ResendVerificationForm(RequestModel):
     email: EmailInput
-
-
-class ResendVerificationResponse(BaseModel):
-    message: str
 
 
 router = APIRouter()
@@ -71,14 +67,14 @@ async def verify_email(
 
 @router.post(
     "/resend-verification",
-    response_model=ResendVerificationResponse,
+    response_model=MessageResponse,
     responses=error_responses("LOGIN_DISABLED"),
 )
 @inject
 async def resend_verification_email(
     language: PreferredLanguage, form: ResendVerificationForm, *, operation: ResendVerificationEmail
-) -> ResendVerificationResponse:
+) -> MessageResponse:
     await operation.execute(ResendVerificationEmailInput(email=form.email, language=language))
-    return ResendVerificationResponse(
+    return MessageResponse(
         message="If an unverified account exists, a verification email has been sent.",
     )

@@ -21,7 +21,7 @@ from app.http.responses.sse import encode_sse_event
 from app.infrastructure.realtime.events import build_realtime_event
 from app.main import ReadinessResponse, create_app
 from app.modules.user.profile.exceptions import ProfileUpdateFailed
-from app.routers.v1 import my_account
+from app.routers.v1.auth import me
 from app.routers.v1.events import RealtimeStreamEvent
 
 pytestmark = pytest.mark.api_test
@@ -30,6 +30,26 @@ pytestmark = pytest.mark.api_test
 @pytest.fixture
 def contract_app():
     return create_app()
+
+
+def test_v1_route_groups_are_mounted_once(contract_app):
+    """Verify the HTTP groups, including the two distinct admin prefixes."""
+    operations = [
+        (method, route.path)
+        for route in contract_app.routes
+        if route.path.startswith("/api/v1/")
+        for method in route.methods
+    ]
+    assert len(operations) == len(set(operations))
+    assert {
+        ("POST", "/api/v1/auth/login"),
+        ("POST", "/api/v1/auth/signup"),
+        ("GET", "/api/v1/auth/admin/users"),
+        ("GET", "/api/v1/admin/status"),
+        ("GET", "/api/v1/billing/plans"),
+        ("GET", "/api/v1/api-keys"),
+        ("GET", "/api/v1/inquiries"),
+    } <= set(operations)
 
 
 def test_openapi_references_resolve_and_generation_is_cached(contract_app):
@@ -136,7 +156,7 @@ def test_domain_and_unexpected_errors_preserve_both_envelopes(
             RuntimeError("test failure"),
         ]
     )
-    monkeypatch.setattr(my_account.UpdateProfile, "execute", failure)
+    monkeypatch.setattr(me.UpdateProfile, "execute", failure)
     contract_app.dependency_overrides[get_current_user] = lambda: sample_user
     client = TestClient(contract_app, raise_server_exceptions=False)
     # When: domain and unexpected failures occur on the same endpoint.
@@ -227,12 +247,59 @@ def test_sse_data_matches_typed_event_contract(event_type):
     assert json.loads(data)["id"] == event.id
 
 
-@pytest.mark.parametrize("method", ["get", "put", "delete"])
-def test_photo_error_descriptions_are_stable_across_python_versions(contract_app, method):
-    """Scenario: Python 3.12 and 3.13 export the same profile-photo error contract."""
-    responses = contract_app.openapi()["paths"]["/api/v1/auth/me/photo"][method]["responses"]
-    assert responses["413"]["description"] == "Content Too Large"
-    assert responses["422"]["description"] == "Unprocessable Content"
+def test_photo_errors_match_each_transport(contract_app):
+    """Query failures and invalid uploads have different 422 envelopes."""
+    for schema in (contract_app.openapi(), swagger_schema(contract_app)):
+        photo = schema["paths"]["/api/v1/auth/me/photo"]
+        read = photo["get"]["responses"]
+        upload = photo["put"]["responses"]
+        delete = photo["delete"]["responses"]
+        assert read["422"]["content"]["application/json"]["schema"]["$ref"].endswith(
+            "/HTTPValidationError"
+        )
+        assert upload["422"]["content"]["application/json"]["schema"]["$ref"].endswith(
+            "/AuthErrorResponse"
+        )
+        assert upload["413"]["description"] == "Content Too Large"
+        assert upload["422"]["description"] == "Unprocessable Content"
+        assert "413" not in read and "413" not in delete and "422" not in delete
+
+
+def test_json_requests_reject_unknown_fields_and_document_patch(contract_app):
+    """All JSON bodies, including optional refresh, use a closed request model."""
+    spec = contract_app.openapi()
+    schemas = spec["components"]["schemas"]
+    for methods in spec["paths"].values():
+        for operation in methods.values():
+            content = operation.get("requestBody", {}).get("content", {})
+            if "application/json" not in content:
+                continue
+            body = content["application/json"]["schema"]
+            for variant in body.get("anyOf", [body]):
+                if variant.get("type") != "null":
+                    name = variant["$ref"].split("/")[-1]
+                    assert schemas[name]["additionalProperties"] is False, name
+    patch = schemas["UpdateProfileForm"]
+    assert patch["minProperties"] == 1
+    assert patch["properties"]["name"]["type"] == "string"
+    assert "name" not in patch.get("required", [])
+    assert "profile_image_url" not in patch["properties"]
+
+
+def test_named_acknowledgements(contract_app):
+    """The generated client can rely on the actual response field names."""
+    paths = contract_app.openapi()["paths"]
+    for path, model in (
+        ("auth/logout", "MessageResponse"),
+        ("auth/reset-password", "MessageResponse"),
+        ("auth/forgot-password", "MessageResponse"),
+        ("auth/resend-verification", "MessageResponse"),
+        ("auth/me/password/code", "VerificationCodeResponse"),
+        ("auth/me/deletion-code", "VerificationCodeResponse"),
+        ("billing/webhook", "BillingWebhookResponse"),
+    ):
+        response = paths["/api/v1/" + path]["post"]["responses"]["200"]
+        assert response["content"]["application/json"]["schema"]["$ref"].endswith("/" + model)
 
 
 def test_workflow_and_nested_authentication_errors_are_documented(contract_app):

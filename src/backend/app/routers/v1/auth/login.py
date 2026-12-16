@@ -6,12 +6,12 @@ from app.http.dependencies.forms import PasswordForm, validate_password_form
 from app.http.openapi import error_responses
 from app.http.responses.cookies import REFRESH_COOKIE_HEADERS, set_refresh_cookies
 from app.injection import inject
-from app.routers.common.requests import EmailInput, PasswordInput
+from app.routers.common.requests import EmailInput, PasswordInput, RequestModel
 from app.routers.common.responses import UserResponse
 from app.usecases.sign_in.login import Input as LoginInput, Login
 
 
-class LoginForm(BaseModel):
+class LoginForm(RequestModel):
     email: EmailInput
     password: PasswordInput
     remember_me: bool = False

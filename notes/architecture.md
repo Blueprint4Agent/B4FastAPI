@@ -13,6 +13,13 @@ A module must never use another module's repository. Call its public interface f
 
 ## HTTP entry points
 
+The app mounts [the v1 router](../src/backend/app/routers/v1/router.py) at
+`/api/v1`. Group files by URL prefix. For example, `auth/login.py` declares
+`/login` and calls the sign-in workflow. The directory endpoints under
+`/auth/admin` use directory permissions. The separate `/admin` group owns
+administrator status and demo endpoints. Python filenames use underscores for
+hyphenated URL segments such as `api-keys`.
+
 The router owns its Pydantic form, response schema and public error examples.
 Use cases do not declare HTTP errors. OpenAPI derives authentication errors from the
 FastAPI dependency tree, including nested admin and directory checks.
@@ -43,7 +50,7 @@ flowchart LR
     Signup --> Inbox
 ```
 
-1. [Registration](../src/backend/app/routers/v1/registration.py) defines the HTTP request.
+1. [Registration](../src/backend/app/routers/v1/auth/signup.py) defines the HTTP request.
    Pydantic checks field constraints. `EmailInput` creates the shared immutable `Email`.
    Validation failures return 422 without the submitted input or exception context.
 2. [Signup](../src/backend/app/usecases/registration/register_user.py) accepts typed input,

@@ -70,10 +70,30 @@ ADAPTER_IMPORTS = {
 }
 
 
-SESSION_WORKFLOWS = {"sign_in", "oauth", "session"}
-ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
-    "events", "admin", "registration", "my_account", "account_recovery", "user_directory", "developer_access", "inbox", "inquiry", "billing_catalog", "billing_account", "billing_subscription", "billing_invoices", "billing_portal", "billing_webhook",
+# URL organization and use-case ownership are independent.
+ROUTE_WORKFLOWS = {
+    "admin.demo": "admin",
+    "admin.status": "admin",
+    "api_keys": "developer_access",
+    "auth.admin": "user_directory",
+    "auth.login": "sign_in",
+    "auth.me": "my_account",
+    "auth.oauth": "oauth",
+    "auth.recovery": "account_recovery",
+    "auth.session": "session",
+    "auth.signup": "registration",
+    "billing.account": "billing_account",
+    "billing.catalog": "billing_catalog",
+    "billing.invoices": "billing_invoices",
+    "billing.portal": "billing_portal",
+    "billing.subscription": "billing_subscription",
+    "billing.webhook": "billing_webhook",
+    "events": "events",
+    "inbox": "inbox",
+    "inquiries": "inquiry",
 }
+V1 = "app.routers.v1."
+
 
 WORKFLOW_IMPORTS = {
     "app.common.exceptions.operation_failure",
@@ -225,8 +245,18 @@ def modular_import_allowed(module: str, target: str) -> bool:
             within(target, "app.usecases.request_access") and len(dependency) == 5
             and dependency[-1].islower() and not dependency[-1].startswith("_")
         )
-    if module.startswith("app.routers.v1.") and parts[3] in ACCOUNT_ROUTES:
-        workflow = parts[3]
+    if module == V1 + "router":
+        return target == "fastapi.APIRouter" or (
+            target.startswith(V1) and target.removeprefix(V1) in ROUTE_WORKFLOWS
+        )
+    if module.startswith(V1):
+        workflow = ROUTE_WORKFLOWS.get(module.removeprefix(V1))
+        if module == V1 + "admin.responses":
+            return standard or within(target, "pydantic")
+        if not workflow:
+            return False
+        if target == V1 + "admin.responses.AdminStatusResponse":
+            return workflow == "admin"
         if target == "app.injection.inject":
             return True
         if target == "app.http.dependencies.forms.validate_password_form":
@@ -262,7 +292,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.http.responses.cookies.REFRESH_COOKIE_NAME", "app.http.responses.cookies.REFRESH_SID_COOKIE_NAME",
             "app.http.responses.cookies.set_refresh_cookies", "app.http.responses.cookies.clear_refresh_cookies",
         } or within(target, "app.http.dependencies.query") or (
-            module.startswith("app.routers.v1.billing_") and within(target, "app.http.dependencies.billing")
+            module.startswith("app.routers.v1.billing.") and within(target, "app.http.dependencies.billing")
         )
     if module == "app.usecases.request_access.principal":
         return standard or target in {"app.common.usecase.BaseOutput", "app.modules.user.account.interface.UserInfo"}
@@ -377,7 +407,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
 
 
 def payment_adapter_leak(module: str, node: ast.AST) -> bool:
-    if not module.startswith(("app.modules.billing.", "app.routers.v1.billing_",
+    if not module.startswith(("app.modules.billing.", "app.routers.v1.billing.",
                               "app.usecases.billing_", "app.http.dependencies.billing")):
         return False
     if ".infrastructure." in module:
@@ -475,7 +505,7 @@ def main() -> int:
     for path, (module, tree, refs) in files.items():
         if within(module, "app.usecases.contracts") or within(module, "app.core") or within(module, "app.common.providers"):
             errors.append(f"{path.relative_to(ROOT)}: retired package")
-        if within(module,"app.modules") and path.name == "__init__.py" and tree.body:
+        if (within(module, "app.modules") or within(module, "app.routers.v1")) and path.name == "__init__.py" and tree.body:
             errors.append(f"{path.relative_to(ROOT)}: module package entry points must stay empty")
         if within(module, "app.modules") and path.name != "__init__.py":
             parts = module.split(".")
@@ -567,7 +597,7 @@ def main() -> int:
         if router or within(module, "app.http") or lower:
             validation_errors = {
                 statement for model in tree.body if isinstance(model, ast.ClassDef)
-                and any(qualified(base, bindings) == "pydantic.BaseModel" for base in model.bases)
+                and any(qualified(base, bindings) in {"pydantic.BaseModel", "app.routers.common.requests.RequestModel"} for base in model.bases)
                 for method in model.body if isinstance(method, ast.FunctionDef)
                 and any(isinstance(d, ast.Call) and qualified(d.func, bindings) in {
                     "pydantic.field_validator", "pydantic.model_validator"
@@ -576,7 +606,7 @@ def main() -> int:
                 and isinstance(statement.exc, ast.Call) and qualified(statement.exc.func, bindings) == "ValueError"
             } if router else set()
             for node in ast.walk(tree):
-                workflow_route = module.startswith("app.routers.v1.") and module.split(".")[3] in ACCOUNT_ROUTES
+                workflow_route = module.startswith(V1)
                 if workflow_route and isinstance(node, ast.Attribute) and node.attr == "state":
                     errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: route must not read infrastructure from app state")
                 if (workflow_route or module == AUTH_DEPS or within(module, "app.usecases")) and isinstance(node, (ast.Try, ast.TryStar, ast.Raise)) and node not in validation_errors:

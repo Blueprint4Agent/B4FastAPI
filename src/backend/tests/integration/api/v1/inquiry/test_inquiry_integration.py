@@ -10,7 +10,7 @@ from app.injection import container
 from app.modules.inquiry.infrastructure.schema import InquiryMessageRow, InquiryRow
 from app.modules.notification.inbox.module import InboxModuleImpl
 from app.modules.user.common.infrastructure.schema import User
-from app.routers.v1.inquiry import InquiryCreate
+from app.routers.v1.inquiries import InquiryCreate
 from app.usecases.inquiry.create import CreateInquiry, Input as CreateInquiryInput
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
