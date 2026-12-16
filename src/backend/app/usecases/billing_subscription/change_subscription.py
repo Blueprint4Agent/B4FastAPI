@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.billing.interface import (
-    BillingModule,
+    BillingSubscriptionModule,
     SubscriptionInfo,
 )
 
@@ -21,7 +21,7 @@ class Output(BaseOutput):
 
 
 class ChangeSubscription(BaseUseCase[Input, Output]):
-    def __init__(self, billing: BillingModule):
+    def __init__(self, billing: BillingSubscriptionModule):
         self._billing = billing
 
     async def execute(self, data: Input) -> Output:

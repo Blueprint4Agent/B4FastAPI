@@ -3,6 +3,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
+from app.common.domain.directory import AccountSummary, DirectoryPage, DirectoryUser, LoginRecord
+from app.modules.admin.interface import AdminStatus
+
 from ..exceptions import DemoDisabled
 
 
@@ -20,15 +23,17 @@ class DemoPolicy:
             raise DemoDisabled()
 
     @staticmethod
-    def public_status(status: dict) -> dict:
+    def public_status(status: AdminStatus) -> AdminStatus:
         return {
             **status,
             "connections": [{**row, "host": None, "port": None} for row in status["connections"]],
         }
 
     @staticmethod
-    def mask(accounts: list[dict], logins: list[dict], alias: Callable[[int], str]) -> list[dict]:
-        by_user: dict[int, list[dict]] = {}
+    def mask(
+        accounts: list[AccountSummary], logins: list[LoginRecord], alias: Callable[[int], str]
+    ) -> list[DirectoryUser]:
+        by_user: dict[int, list[LoginRecord]] = {}
         for login in logins:
             by_user.setdefault(login["user_id"], []).append(login)
         items = []
@@ -55,13 +60,13 @@ class DemoPolicy:
 
     @staticmethod
     def page(
-        items: list[dict],
+        items: list[DirectoryUser],
         page: int,
         page_size: int,
         search: str,
         role: str | None,
         is_active: bool | None,
-    ) -> dict:
+    ) -> DirectoryPage:
         summary = dict(
             total_users=len(items),
             active_users=sum(item["is_active"] for item in items),
@@ -94,7 +99,7 @@ class StatusPolicy:
     configured: bool
     providers: Callable[[], list[str]]
 
-    def report(self, observed: dict, *, enabled: bool, live: bool) -> dict:
+    def report(self, observed: dict, *, enabled: bool, live: bool) -> AdminStatus:
         in_memory = observed["in_memory"]
         connections = observed["connections"]
         checks = observed["integration_checks"]
@@ -133,4 +138,4 @@ class StatusPolicy:
 class StatusReport(Protocol):
     @property
     def email(self) -> bool: ...
-    def report(self, observed: dict, *, enabled: bool, live: bool) -> dict: ...
+    def report(self, observed: dict, *, enabled: bool, live: bool) -> AdminStatus: ...

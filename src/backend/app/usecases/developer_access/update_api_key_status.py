@@ -2,7 +2,6 @@ from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
-from app.modules.api_key.domain.events import APIKeyRealtimeEventType, KeyPublisher
 from app.modules.api_key.interface import APIKeyInfo, APIKeyModule
 
 
@@ -19,13 +18,12 @@ class Output(BaseOutput):
 
 
 class UpdateAPIKeyStatus(BaseUseCase[Input, Output]):
-    def __init__(self, keys: APIKeyModule, publish_key: KeyPublisher):
+    def __init__(self, keys: APIKeyModule):
         self._keys = keys
-        self._publish_key = publish_key
 
     @transactional
     async def execute(self, data: Input) -> Output:
         return Output(await self._keys.set_enabled(data.user_id, data.key_id, data.enabled))
 
     async def after_commit(self, data: Input, result: Output) -> None:
-        await self._publish_key(data.user_id, APIKeyRealtimeEventType.STATUS_UPDATED, result.key)
+        await self._keys.publish_status_updated(data.user_id, result.key)

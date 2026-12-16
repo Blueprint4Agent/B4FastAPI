@@ -7,7 +7,7 @@ import pytest
 
 from app.config.runtime import billing_config
 from app.injection import container
-from app.modules.billing.interface import BillingModule
+from app.modules.billing.interface import BillingCatalogModule
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
 from tests.integration.api.v1.billing.test_plan_management import (
@@ -180,7 +180,7 @@ def test_card_setup_owner_mode_and_server_confirmation(integration_client, nativ
 
 def test_optional_public_key_and_mode_validation(monkeypatch):
 
-    billing = container().resolve(BillingModule)
+    billing = container().resolve(BillingCatalogModule)
 
     monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "")
     assert billing.config().publishable_key is None

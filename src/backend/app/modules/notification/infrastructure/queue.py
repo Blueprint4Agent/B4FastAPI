@@ -5,7 +5,8 @@ from app.common.logging import get_logger, mask_email
 from app.config.runtime import verification_config
 from app.infrastructure.celery.interface import TaskPublisher
 
-from ..domain.mail import MAIL_TASK_NAME, MailKind, MailOptionsSource, MailQueue
+from ..domain.mail import MailOptionsSource, MailQueue
+from ..interface import MAIL_TASK_NAME, MailKind
 
 logger = get_logger(__name__)
 

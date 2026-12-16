@@ -113,10 +113,39 @@ def test_module_constructors_only_require_protocols():
         if not item.ispkg:
             continue
         module = import_module(f"{item.name}.module")
-        for implementation in vars(module).values():
-            if not inspect.isclass(implementation) or implementation.__module__ != module.__name__:
-                continue
-            hints = get_type_hints(implementation.__init__)
-            for name, param in inspect.signature(implementation).parameters.items():
-                if param.kind not in {param.VAR_POSITIONAL, param.VAR_KEYWORD}:
-                    assert Protocol in hints[name].__bases__, (implementation, name)
+        sources = [module]
+        if hasattr(module, "__path__"):
+            sources = [
+                import_module(part.name)
+                for part in iter_modules(module.__path__, module.__name__ + ".")
+            ]
+        for source in sources:
+            _assert_protocol_dependencies(source)
+
+
+def _assert_protocol_dependencies(module):
+    for implementation in vars(module).values():
+        if not inspect.isclass(implementation) or implementation.__module__ != module.__name__:
+            continue
+        hints = get_type_hints(implementation.__init__)
+        for name, param in inspect.signature(implementation).parameters.items():
+            if param.kind not in {param.VAR_POSITIONAL, param.VAR_KEYWORD}:
+                assert Protocol in hints[name].__bases__, (implementation, name)
+
+
+def test_billing_workflows_resolve_separate_contracts():
+    from app.modules.billing import interface
+
+    contracts = (
+        interface.BillingAccountModule,
+        interface.BillingCatalogModule,
+        interface.BillingSubscriptionModule,
+        interface.BillingCheckoutModule,
+        interface.BillingInvoiceModule,
+        interface.BillingPortalModule,
+        interface.BillingWebhookModule,
+    )
+    implementations = [container().resolve(contract) for contract in contracts]
+    assert len({type(instance) for instance in implementations}) == len(contracts)
+    for contract, implementation in zip(contracts, implementations, strict=True):
+        assert contract in type(implementation).__bases__

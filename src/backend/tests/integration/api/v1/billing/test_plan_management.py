@@ -13,7 +13,7 @@ from app.config.runtime import billing_config, mail_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.billing.infrastructure.schema import BillingCustomer
-from app.modules.billing.interface import BillingModule
+from app.modules.billing.interface import BillingSubscriptionModule
 from app.modules.notification.domain.mail import MailQueue
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
@@ -956,7 +956,7 @@ def test_reconciliation_selects_only_stale_mapped_customers_in_order(
     """Scenario: the scheduled batch repairs the oldest test-mode snapshots first."""
     from datetime import timedelta
 
-    billing = container().resolve(BillingModule)
+    billing = container().resolve(BillingSubscriptionModule)
     from app.modules.user.infrastructure.schema import User
     from app.usecases.billing_subscription.reconcile_subscriptions import reconcile_subscriptions
 

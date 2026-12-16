@@ -1,6 +1,8 @@
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 
+from app.common.health import DependencyCheck, DependencyProbe, StatusProbe
 from app.common.observability import OperationObserver
 from app.infrastructure.database.interface import OpenSession
 from app.infrastructure.database.provider import get_engine
@@ -8,7 +10,6 @@ from app.infrastructure.mail.provider import mail_transport
 from app.infrastructure.object_storage.provider import request_storage, storage_connection
 from app.infrastructure.observability.health import check_dependencies
 from app.infrastructure.observability.integration_health import INTEGRATION_HEALTH
-from app.infrastructure.observability.interface import DependencyCheck, DependencyProbe, StatusProbe
 from app.infrastructure.observability.service import observe_service
 from app.infrastructure.observability.startup_checks import STARTUP_CHECKS, StartupCheck
 from app.infrastructure.redis.interface import RedisSource
@@ -64,14 +65,14 @@ class SystemProbe(StatusProbe):
                     host=engine.url.host,
                     port=engine.url.port
                     or {"postgresql": 5432, "mysql": 3306, "mariadb": 3306}.get(dialect),
-                    **checks["database"].model_dump(),
+                    **asdict(checks["database"]),
                 ),
                 dict(
                     id="cache",
                     technology="memory" if in_memory else "redis",
                     host=cache_host,
                     port=cache_port,
-                    **checks["redis"].model_dump(),
+                    **asdict(checks["redis"]),
                 ),
                 dict(
                     id="object_storage",

@@ -1,7 +1,9 @@
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 
-from app.infrastructure.observability.interface import StatusProbe
+from app.common.domain.directory import AccountSummary, DirectoryPage, DirectoryUser, LoginRecord
+from app.common.health import StatusProbe
+from app.modules.admin.interface import AdminStatus
 
 from .domain.policy import DemoPolicy, StatusReport
 from .domain.ports import DemoCache, DemoEnabled, UserAlias
@@ -29,7 +31,7 @@ class AdminModuleImpl(AdminModule):
 
     async def status(
         self, *, enabled: bool, live: bool, billing_probe: Callable[[], Awaitable[None]]
-    ) -> dict:
+    ) -> AdminStatus:
         try:
             observed = await self._probe.read(
                 email_enabled=self._policy.email,
@@ -40,29 +42,31 @@ class AdminModuleImpl(AdminModule):
         except Exception:
             raise StatusFailed() from None
 
-    async def demo_status(self, load: Callable[[], Awaitable[dict]]) -> dict:
+    async def demo_status(self, load: Callable[[], Awaitable[AdminStatus]]) -> AdminStatus:
         self.require_demo()
 
-        async def public_status() -> dict:
+        async def public_status() -> AdminStatus:
             return DemoPolicy.public_status(await load())
 
         result = await self._cache.get("status", public_status)
         self.require_demo()
         return deepcopy(result)
 
-    def mask_users(self, accounts: list[dict], logins: list[dict]) -> list[dict]:
+    def mask_users(
+        self, accounts: list[AccountSummary], logins: list[LoginRecord]
+    ) -> list[DirectoryUser]:
         return DemoPolicy.mask(accounts, logins, self._alias)
 
     async def demo_users(
         self,
-        load: Callable[[], Awaitable[list[dict]]],
+        load: Callable[[], Awaitable[list[DirectoryUser]]],
         *,
         page: int,
         page_size: int,
         search: str,
         role: str | None,
         is_active: bool | None,
-    ) -> dict:
+    ) -> DirectoryPage:
         self.require_demo()
         items = await self._cache.get("users", load)
         self.require_demo()

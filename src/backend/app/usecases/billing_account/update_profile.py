@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from app.common.domain.email import Email
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.billing.interface import BillingModule, Profile
+from app.modules.billing.interface import AddressFields, BillingAccountModule, Profile
 
 
 @dataclass(frozen=True, slots=True)
@@ -11,7 +11,7 @@ class Input(BaseInput):
     request_id: str
     email: Email
     name: str
-    address: dict[str, str]
+    address: AddressFields
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "email", Email.parse(self.email))
@@ -23,7 +23,7 @@ class Output(BaseOutput):
 
 
 class UpdateProfile(BaseUseCase[Input, Output]):
-    def __init__(self, billing: BillingModule):
+    def __init__(self, billing: BillingAccountModule):
         self._billing = billing
 
     async def execute(self, data: Input) -> Output:

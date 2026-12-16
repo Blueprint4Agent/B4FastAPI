@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from app.common.domain.directory import DirectoryUser
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.admin.interface import AdminModule
@@ -14,7 +15,7 @@ class Input(BaseInput):
 
 @dataclass(frozen=True, slots=True)
 class Output(BaseOutput):
-    result: list[dict]
+    result: list[DirectoryUser]
 
 
 class LoadDemoUsers(BaseUseCase[Input, Output]):

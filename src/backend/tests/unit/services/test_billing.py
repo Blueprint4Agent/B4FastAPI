@@ -10,7 +10,7 @@ import stripe
 from app.config.runtime import billing_config
 from app.injection import container
 from app.modules.billing.exceptions import BillingError
-from app.modules.billing.interface import BillingModule
+from app.modules.billing.interface import BillingCatalogModule, BillingSubscriptionModule
 from app.modules.billing.repository import BillingRepository
 from app.usecases.billing_account.create_setup import CreateSetup, Input as CreateSetupInput
 from app.usecases.billing_account.list_payment_methods import (
@@ -20,7 +20,7 @@ from app.usecases.billing_account.list_payment_methods import (
 from app.usecases.billing_account.setup_status import Input as SetupStatusInput, SetupStatus
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
 
-billing = container().resolve(BillingModule)
+billing = container().resolve(BillingCatalogModule)
 billing_repository = container().resolve(BillingRepository)
 
 
@@ -254,7 +254,7 @@ def test_reconciliation_is_bounded_and_isolates_failed_refreshes(monkeypatch):
     candidates = AsyncMock(return_value=[11, 12, 13])
     sync = AsyncMock(side_effect=[RuntimeError("provider unavailable"), None, None])
     monkeypatch.setattr(billing_repository, "list_reconciliation_user_ids", candidates)
-    monkeypatch.setattr(billing, "sync_subscription", sync)
+    monkeypatch.setattr(container().resolve(BillingSubscriptionModule), "sync_subscription", sync)
     monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
     assert asyncio.run(reconcile_subscriptions()) == ()
     candidates.assert_not_awaited()

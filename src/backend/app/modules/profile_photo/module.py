@@ -2,6 +2,8 @@ import logging
 from collections.abc import AsyncIterable
 from uuid import uuid4
 
+from app.common.domain.photo import PhotoReference
+
 from .domain.storage import PhotoEncoder, PhotoStorage
 from .exceptions import (
     PhotoConflict,
@@ -25,11 +27,11 @@ class ProfilePhotoModuleImpl(ProfilePhotoModule):
         self._storage = storage
         self._encoder = encoder
 
-    async def cleanup(self, reference: dict | None) -> None:
+    async def cleanup(self, reference: PhotoReference | None) -> None:
         if reference:
             await self._storage.cleanup(reference)
 
-    async def _compensate(self, user_id: int, reference: dict) -> None:
+    async def _compensate(self, user_id: int, reference: PhotoReference) -> None:
         # Commit errors can be ambiguous: never delete a key without checking DB truth.
         try:
             current = await self._repository.get(user_id)

@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from app.config.runtime import billing_config, mail_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
-from app.modules.billing.interface import BillingModule
+from app.modules.billing.interface import BillingSubscriptionModule
 from app.modules.identity.interface import IdentityModule
 from app.modules.inbox.domain.message import Message
 from app.modules.inbox.infrastructure.repository import SqlInboxRepository
@@ -197,9 +197,13 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
     async def context(self):
         yield provider
 
-    monkeypatch.setattr("app.modules.billing.module.BillingModuleImpl._provider", context)
+    monkeypatch.setattr(
+        "app.modules.billing.module.webhook.BillingWebhookModuleImpl._provider", context
+    )
 
-    monkeypatch.setattr(container().resolve(BillingModule), "sync_subscription", AsyncMock())
+    monkeypatch.setattr(
+        container().resolve(BillingSubscriptionModule), "sync_subscription", AsyncMock()
+    )
     publish = AsyncMock()
     monkeypatch.setattr("app.infrastructure.realtime.provider.publish_user_notification", publish)
 

@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from sqlalchemy import JSON, Boolean, DateTime, Integer, Text, column, select, table, update
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.common.domain.photo import PhotoReference
 from app.infrastructure.database.interface import OpenSession
 
 from ..exceptions import PhotoOwnerMissing
@@ -40,7 +41,11 @@ class SqlPhotoRepository(PhotoRepository):
             raise PhotoPersistenceError("Profile photo persistence failed") from error
 
     async def replace(
-        self, user_id: int, expected_url: str | None, url: str | None, reference: dict | None
+        self,
+        user_id: int,
+        expected_url: str | None,
+        url: str | None,
+        reference: PhotoReference | None,
     ) -> bool:
         try:
             async with self._db() as db:

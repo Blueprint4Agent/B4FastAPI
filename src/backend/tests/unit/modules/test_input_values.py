@@ -5,7 +5,7 @@ import pytest
 
 from app.modules.billing.domain.address import Address
 from app.modules.billing.exceptions import InvalidAddress
-from app.modules.billing.module import BillingModuleImpl
+from app.modules.billing.module.account import BillingAccountModuleImpl
 from app.modules.inquiry.domain.text import InquiryBody, InquirySubject
 from app.modules.inquiry.exceptions import InvalidInquiryBody, InvalidInquirySubject
 from app.modules.inquiry.module import InquiryModuleImpl
@@ -95,7 +95,7 @@ def test_invalid_address_prevents_payment_provider_access(address):
     """Scenario: the billing module enforces the address format without HTTP."""
     # Given: a provider and repository with recorded calls.
     repository, provider = Mock(), Mock()
-    module = BillingModuleImpl(repository, provider)
+    module = BillingAccountModuleImpl(repository, provider)
     # When: the caller submits invalid fields.
     with pytest.raises(InvalidAddress):
         asyncio.run(module.update_profile(1, "request", "a@b.com", "Example", address))

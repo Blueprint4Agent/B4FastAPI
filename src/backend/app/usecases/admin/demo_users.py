@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from app.common.domain.directory import DirectoryPage, DirectoryUser
 from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.admin.exceptions import DemoFailed
@@ -19,7 +20,7 @@ class Input(BaseInput):
 
 @dataclass(frozen=True, slots=True)
 class Output(BaseOutput):
-    result: dict
+    result: DirectoryPage
 
 
 class ListDemoUsers(BaseUseCase[Input, Output]):
@@ -27,7 +28,7 @@ class ListDemoUsers(BaseUseCase[Input, Output]):
         self._admin = admin
         self._users = users
 
-    async def _load(self) -> list[dict]:
+    async def _load(self) -> list[DirectoryUser]:
         output = await self._users.execute(LoadInput())
         return output.result
 

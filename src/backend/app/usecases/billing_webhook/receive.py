@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.authorization.interface import AccessSettings
-from app.modules.billing.interface import BillingModule
+from app.modules.billing.interface import BillingWebhookModule
 from app.modules.inbox.interface import InboxModule
 from app.modules.notification.interface import NotificationModule
 from app.modules.user.interface import AccountModule
@@ -23,7 +23,7 @@ class Output(BaseOutput):
 class ReceiveWebhook(BaseUseCase[Input, Output]):
     def __init__(
         self,
-        billing: BillingModule,
+        billing: BillingWebhookModule,
         accounts: AccountModule,
         inbox: InboxModule,
         mail: NotificationModule,

@@ -1,7 +1,8 @@
 from functools import partial
 
+from app.common.events import EventStream
 from app.config.runtime import realtime_config
-from app.infrastructure.realtime.interface import EventBus, EventStream, NotificationPublisher
+from app.infrastructure.realtime.interface import EventBus, NotificationPublisher
 from app.infrastructure.realtime.publisher import publish_user_notification
 from app.infrastructure.realtime.redis import RedisEventBus
 from app.infrastructure.realtime.stream import stream_user_events

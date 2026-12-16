@@ -4,6 +4,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.domain.directory import LoginRecord
 from app.common.domain.email import Email
 from app.infrastructure.database.interface import CurrentSession
 
@@ -32,7 +33,7 @@ class SqlIdentityRepository(IdentityRepository):
         self._db.add(Row(user_id=user_id, provider="bootstrap", identifier=email))
         await self._db.flush()
 
-    async def demo_logins(self) -> list[dict]:
+    async def demo_logins(self) -> list[LoginRecord]:
         rows = await self._db.execute(select(Row.user_id, Row.provider, Row.last_login_at))
         return [dict(row) for row in rows.mappings()]
 

@@ -1,19 +1,11 @@
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TypedDict
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.credential.interface import CredentialModule
 from app.modules.identity.interface import IdentityModule
-from app.modules.user.interface import AccountModule
-
-
-class ProfileChanges(TypedDict, total=False):
-    name: str
-    bio: str | None
-    location: str | None
-    keyboard_shortcuts: dict[str, list[str]] | None
+from app.modules.user.interface import AccountModule, ProfileChanges, ProfileInfo
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +43,7 @@ class ProfileReader:
         self._identities = identities
         self._credentials = credentials
 
-    async def _output(self, user_id: int, profile: dict) -> Output:
+    async def _output(self, user_id: int, profile: ProfileInfo) -> Output:
         return Output(
             **profile,
             has_password=await self._credentials.has_password(user_id),
@@ -69,5 +61,5 @@ class GetProfile(ProfileReader, BaseUseCase[GetProfileInput, Output]):
 class UpdateProfile(ProfileReader, BaseUseCase[Input, Output]):
     @transactional
     async def execute(self, data: Input) -> Output:
-        profile = await self._accounts.update_profile(data.user_id, dict(data.changes))
+        profile = await self._accounts.update_profile(data.user_id, data.changes)
         return await self._output(data.user_id, profile)

@@ -36,7 +36,7 @@ def test_invalid_name_stops_key_creation(name):
     repository = AsyncMock(spec=APIKeyRepository)
     generator = Mock(spec=APIKeyGenerator)
     hasher = Mock(spec=APIKeyHasher)
-    module = APIKeyModuleImpl(repository, generator, hasher)
+    module = APIKeyModuleImpl(repository, generator, hasher, AsyncMock())
     # When: the caller supplies an invalid name.
     with pytest.raises(InvalidAPIKeyName):
         asyncio.run(module.create(1, name, None))
@@ -59,7 +59,7 @@ def test_authentication_hashes_the_supplied_key_without_generating_one():
     generator = Mock(spec=APIKeyGenerator)
     hasher = Mock(spec=APIKeyHasher)
     hasher.digest.return_value = "stored-digest"
-    module = APIKeyModuleImpl(repository, generator, hasher)
+    module = APIKeyModuleImpl(repository, generator, hasher, AsyncMock())
 
     assert asyncio.run(module.authenticate(" sk_live_existing ")) == 42
 

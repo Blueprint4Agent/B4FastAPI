@@ -23,7 +23,10 @@ def _sources() -> Iterable[ModuleType]:
             continue
         for part in iter_modules(import_module(owner.name).__path__, owner.name + "."):
             if part.name == owner.name + ".module":
-                yield import_module(part.name)
+                if part.ispkg:
+                    yield from _files(part.name)
+                else:
+                    yield import_module(part.name)
             if part.name == owner.name + ".infrastructure":
                 yield from _files(part.name)
     for package in iter_modules(

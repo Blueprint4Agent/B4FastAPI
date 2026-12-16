@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
+from app.common.application import ApplicationInfo
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.infrastructure.application.interface import ApplicationInfo
 from app.injection import inject, transactional
 from app.modules.authorization.interface import AccessSettings
 from app.modules.credential.interface import CredentialModule

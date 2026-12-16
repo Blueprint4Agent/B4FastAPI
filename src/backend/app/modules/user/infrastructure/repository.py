@@ -1,7 +1,9 @@
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.domain.directory import AccountSummary
 from app.common.domain.email import Email
+from app.common.domain.photo import PhotoReference
 from app.infrastructure.database.interface import CurrentSession
 
 from ..domain.entity import OAuthRegistration, Registration, User
@@ -34,7 +36,7 @@ class SqlUserRepository(UserRepository):
     def _db(self) -> AsyncSession:
         return self._session()
 
-    async def demo_accounts(self) -> list[dict]:
+    async def demo_accounts(self) -> list[AccountSummary]:
         rows = await self._db.execute(
             select(Row.id, Row.role, Row.is_active, Row.is_verified, Row.created_at).order_by(
                 Row.id.desc()
@@ -108,7 +110,7 @@ class SqlUserRepository(UserRepository):
         )
         return await self._db.scalar(query.limit(1)) is not None
 
-    async def delete(self, user_id: int) -> dict | None:
+    async def delete(self, user_id: int) -> PhotoReference | None:
         row = await self._db.get_one(Row, user_id)
         photo = row.profile_photo
         await self._db.delete(row)

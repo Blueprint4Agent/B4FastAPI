@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from .domain.entity import APIKey, NewAPIKey
+from .domain.events import APIKeyRealtimeEventType, KeyPublisher
 from .domain.key_generator import APIKeyGenerator
 from .domain.key_hasher import APIKeyHasher
 from .domain.policy import APIKeyPolicy
@@ -26,11 +27,16 @@ def _info(key: APIKey | None) -> APIKeyInfo:
 
 class APIKeyModuleImpl(APIKeyModule):
     def __init__(
-        self, repository: APIKeyRepository, generator: APIKeyGenerator, hasher: APIKeyHasher
+        self,
+        repository: APIKeyRepository,
+        generator: APIKeyGenerator,
+        hasher: APIKeyHasher,
+        publisher: KeyPublisher,
     ):
         self._repository = repository
         self._generator = generator
         self._hasher = hasher
+        self._publisher = publisher
 
     async def authenticate(self, raw: str) -> int:
         digest = self._hasher.digest(APIKeyPolicy.normalize(raw))
@@ -55,3 +61,12 @@ class APIKeyModuleImpl(APIKeyModule):
 
     async def delete(self, user_id: int, key_id: int) -> APIKeyInfo:
         return _info(await self._repository.delete(user_id, key_id))
+
+    async def publish_created(self, user_id: int, key: APIKeyInfo) -> None:
+        await self._publisher(user_id, APIKeyRealtimeEventType.CREATED, key)
+
+    async def publish_status_updated(self, user_id: int, key: APIKeyInfo) -> None:
+        await self._publisher(user_id, APIKeyRealtimeEventType.STATUS_UPDATED, key)
+
+    async def publish_deleted(self, user_id: int, key: APIKeyInfo) -> None:
+        await self._publisher(user_id, APIKeyRealtimeEventType.DELETED, key)

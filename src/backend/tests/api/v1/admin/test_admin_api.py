@@ -4,6 +4,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.common.health import StatusProbe
 from app.config.runtime import (
     application_config,
     billing_config,
@@ -14,11 +15,10 @@ from app.config.runtime import (
 from app.http.dependencies.authentication import get_current_user
 from app.infrastructure.object_storage.provider import request_storage
 from app.infrastructure.observability import health
-from app.infrastructure.observability.interface import StatusProbe
 from app.injection import container
 from app.main import register_exception_handlers
 from app.modules.admin.domain.ports import DemoCache
-from app.modules.billing.interface import BillingModule
+from app.modules.billing.interface import BillingCatalogModule
 from app.routers.common.types import UserRole
 from app.routers.v1.admin import AdminStatusResponse, router
 from app.usecases.admin.status import GetStatus, Input as GetStatusInput
@@ -278,7 +278,7 @@ def test_storage_failure_is_sanitized_and_degrades_status(monkeypatch):
 def test_admin_billing_probe_is_gated_cached_and_sanitized(monkeypatch, enabled):
     from unittest.mock import AsyncMock
 
-    billing = container().resolve(BillingModule)
+    billing = container().resolve(BillingCatalogModule)
     from app.routers.v1.billing_catalog import BillingConfigResponse
 
     config = BillingConfigResponse(enabled=enabled, livemode=False)

@@ -77,7 +77,7 @@ def test_public_demo_masks_identity_and_searches_only_aliases(integration_client
 def test_demo_server_status_redacts_hosts_without_mutating_admin(monkeypatch):
     """Scenario: shared real health evidence is copied before public redaction."""
     # Given: real admin status output from mocked dependency probes.
-    from app.infrastructure.observability.interface import DependencyCheck
+    from app.common.health import DependencyCheck
 
     monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
     asyncio.run(container().resolve(DemoCache).reset())
@@ -127,7 +127,7 @@ def test_demo_server_status_redacts_hosts_without_mutating_admin(monkeypatch):
 def test_demo_status_is_public_but_off_switch_precedes_probe(integration_client, monkeypatch):
     """Scenario: visitors can read only the enabled demo endpoint, never the private route."""
     # Given: the real status projection with safely replaced dependency probes.
-    from app.infrastructure.observability.interface import DependencyCheck
+    from app.common.health import DependencyCheck
 
     monkeypatch.setattr(application_config, "DEMO_ENABLED", True)
     monkeypatch.setattr(

@@ -1,3 +1,5 @@
+from app.common.logging import get_logger
+
 from .domain.code import VerificationCode
 from .domain.policy import EmailCodePolicy
 from .exceptions import (
@@ -10,6 +12,8 @@ from .exceptions import (
 )
 from .interface import VerificationModule
 from .repository import VerificationRepository
+
+logger = get_logger(__name__)
 
 
 class VerificationModuleImpl(VerificationModule):
@@ -75,3 +79,9 @@ class VerificationModuleImpl(VerificationModule):
 
     async def clear(self, user_id: int) -> None:
         await self._repository.clear(user_id)
+
+    async def cleanup_deleted(self, user_id: int) -> None:
+        try:
+            await self.clear(user_id)
+        except Exception:
+            logger.exception("Deleted account verification cleanup failed (user_id=%s).", user_id)

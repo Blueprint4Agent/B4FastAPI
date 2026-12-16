@@ -1,25 +1,16 @@
 """Bounded SMTP retries and idempotent failed-mail archival."""
 
 import asyncio
-from datetime import UTC, datetime
 
 from celery import Task
 from celery.signals import worker_init
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError, model_validator
 
 from app.common.logging import get_logger
-from app.config.runtime import celery_config
 from app.infrastructure.mail.provider import mail_transport
 from app.infrastructure.observability.task_context import get_task_context
 from app.injection import inject
-from app.modules.notification.domain.mail import (
-    MAIL_TASK_NAME,
-    MailDelivery,
-    MailFailureArchive,
-    MailJob,
-    MailKind,
-    MailOptionsSource,
-)
+from app.modules.notification.interface import MAIL_TASK_NAME, MailDispatchModule, MailJob, MailKind
 from app.workers.app import celery_app
 
 logger = get_logger("app.workers.mail")
@@ -45,18 +36,17 @@ class MailPayload(BaseModel):
         return self
 
 
-@inject
 def _archive_or_retry(
     task: Task,
     *,
     message: dict[str, object],
     delivery_attempt: int,
     reason: str,
-    mail_failure_archive: MailFailureArchive,
+    dispatch: MailDispatchModule,
 ) -> None:
     task_id, trace_id = get_task_context()
     try:
-        mail_failure_archive.save(
+        dispatch.archive(
             task_id=task_id,
             trace_id=trace_id,
             message=message,
@@ -100,32 +90,34 @@ def _deliver(
     message: dict[str, object],
     delivery_attempt: int,
     failure_reason: str | None,
-    mail_options: MailOptionsSource,
-    mail_delivery: MailDelivery,
+    dispatch: MailDispatchModule,
 ) -> None:
     if failure_reason is not None:
         _archive_or_retry(
-            self, message=message, delivery_attempt=delivery_attempt, reason=failure_reason
+            self,
+            dispatch=dispatch,
+            message=message,
+            delivery_attempt=delivery_attempt,
+            reason=failure_reason,
         )
         return
-    if not mail_options().enabled:
+    if not dispatch.enabled():
         logger.info("Email job skipped because email integration is disabled.")
         return
     try:
         job = MailPayload.model_validate(message)
     except ValidationError:
         _archive_or_retry(
-            self, message=message, delivery_attempt=delivery_attempt, reason="invalid_payload"
-        )
-        return
-    if job.expires_at <= datetime.now(UTC).timestamp():
-        _archive_or_retry(
-            self, message=message, delivery_attempt=delivery_attempt, reason="expired"
+            self,
+            dispatch=dispatch,
+            message=message,
+            delivery_attempt=delivery_attempt,
+            reason="invalid_payload",
         )
         return
     try:
-        asyncio.run(
-            mail_delivery.deliver(
+        failure = asyncio.run(
+            dispatch.send(
                 MailJob(
                     kind=job.kind,
                     to_email=job.to_email,
@@ -133,22 +125,34 @@ def _deliver(
                     language=job.language,
                     link=job.link,
                     code=job.code,
-                )
+                ),
+                job.expires_at,
             )
         )
     except Exception as error:
-        if delivery_attempt < max(0, celery_config.EMAIL_QUEUE_MAX_RETRIES):
+        delay = dispatch.retry_after(delivery_attempt)
+        if delay is not None:
             logger.warning("Mail delivery retry scheduled (attempt=%s).", delivery_attempt + 1)
             raise self.retry(
                 kwargs={"message": message, "delivery_attempt": delivery_attempt + 1},
-                countdown=max(0, celery_config.EMAIL_QUEUE_RETRY_DELAY_SECONDS),
+                countdown=delay,
                 kwargsrepr="<redacted>",
             ) from None
         _archive_or_retry(
             self,
+            dispatch=dispatch,
             message=message,
             delivery_attempt=delivery_attempt,
             reason=type(error).__name__,
+        )
+        return
+    if failure:
+        _archive_or_retry(
+            self,
+            dispatch=dispatch,
+            message=message,
+            delivery_attempt=delivery_attempt,
+            reason=failure,
         )
 
 

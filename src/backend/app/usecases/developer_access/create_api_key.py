@@ -3,7 +3,6 @@ from datetime import datetime
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
-from app.modules.api_key.domain.events import APIKeyRealtimeEventType, KeyPublisher
 from app.modules.api_key.exceptions import KeyCreationFailed
 from app.modules.api_key.interface import APIKeyInfo, APIKeyModule
 
@@ -22,9 +21,8 @@ class Output(BaseOutput):
 
 
 class CreateAPIKey(BaseUseCase[Input, Output]):
-    def __init__(self, keys: APIKeyModule, publish_key: KeyPublisher):
+    def __init__(self, keys: APIKeyModule):
         self._keys = keys
-        self._publish_key = publish_key
 
     @transactional(integrity_error=KeyCreationFailed)
     async def execute(self, data: Input) -> Output:
@@ -32,4 +30,4 @@ class CreateAPIKey(BaseUseCase[Input, Output]):
         return Output(raw, key)
 
     async def after_commit(self, data: Input, result: Output) -> None:
-        await self._publish_key(data.user_id, APIKeyRealtimeEventType.CREATED, result.key)
+        await self._keys.publish_created(data.user_id, result.key)

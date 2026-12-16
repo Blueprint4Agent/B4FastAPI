@@ -1,9 +1,13 @@
+from app.common.logging import get_logger
+
 from .domain.entity import Session
 from .domain.policy import SessionPolicy
 from .domain.token import TokenProvider
 from .exceptions import InvalidAccessToken, InvalidCsrf, InvalidSession, MissingRefreshCredentials
 from .interface import IssuedSession, RefreshCredentials, Renewal, SessionModule
 from .repository import SessionRepository
+
+logger = get_logger(__name__)
 
 
 class SessionModuleImpl(SessionModule):
@@ -83,3 +87,9 @@ class SessionModuleImpl(SessionModule):
         if proof is None:
             raise InvalidSession()
         return proof
+
+    async def cleanup_deleted(self, user_id: int) -> None:
+        try:
+            await self.revoke_all(user_id)
+        except Exception:
+            logger.exception("Deleted account session cleanup failed (user_id=%s).", user_id)

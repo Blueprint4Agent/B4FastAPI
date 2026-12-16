@@ -15,7 +15,7 @@ from app.config.runtime import billing_config, mail_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.billing.exceptions import WebhookInvalid
-from app.modules.billing.interface import BillingModule
+from app.modules.billing.interface import BillingSubscriptionModule
 from app.modules.notification.domain.mail import MailDelivery, MailQueue
 from app.modules.notification.domain.outbox import Notice
 from app.modules.notification.infrastructure.repository import notification_id
@@ -93,7 +93,7 @@ def test_signed_webhook_rejects_tampering_and_ignores_failure_renewal(monkeypatc
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     sync = AsyncMock()
 
-    monkeypatch.setattr(container().resolve(BillingModule), "sync_subscription", sync)
+    monkeypatch.setattr(container().resolve(BillingSubscriptionModule), "sync_subscription", sync)
     queue = AsyncMock()
     monkeypatch.setattr("app.modules.notification.module.NotificationModuleImpl.enqueue", queue)
     monkeypatch.setattr(

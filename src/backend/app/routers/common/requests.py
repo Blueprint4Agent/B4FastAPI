@@ -1,20 +1,16 @@
-import unicodedata
 from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer, PlainValidator
 
 from app.common.domain.email import Email
-
-
-def _normalize_name(value: object) -> object:
-    if not isinstance(value, str):
-        return value
-    # Leave control characters intact for the user policy to reject.
-    if any(char.isspace() and unicodedata.category(char) != "Zs" for char in value):
-        return value
-    return unicodedata.normalize("NFC", " ".join(value.split()))
-
+from app.common.domain.text import (
+    NICKNAME_MAX_LENGTH,
+    NICKNAME_MIN_LENGTH,
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
+    normalize_nickname,
+)
 
 EmailInput = Annotated[
     Email,
@@ -26,8 +22,14 @@ EmailInput = Annotated[
     ),
     PlainSerializer(lambda email: email.value, return_type=str),
 ]
-NicknameInput = Annotated[str, Field(min_length=2, max_length=50), BeforeValidator(_normalize_name)]
-PasswordInput = Annotated[str, Field(min_length=8, max_length=24)]
+NicknameInput = Annotated[
+    str,
+    Field(min_length=NICKNAME_MIN_LENGTH, max_length=NICKNAME_MAX_LENGTH),
+    BeforeValidator(lambda v: normalize_nickname(v) if isinstance(v, str) else v),
+]
+PasswordInput = Annotated[
+    str, Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
+]
 
 
 class BillingSetupForm(BaseModel):

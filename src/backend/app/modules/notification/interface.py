@@ -1,4 +1,37 @@
-from typing import Protocol
+from dataclasses import dataclass
+from typing import Literal, Protocol
+
+MAIL_TASK_NAME = "b4fastapi.mail.send"
+
+
+MailKind = Literal[
+    "signup_verification", "password_reset", "welcome", "account_deletion", "password_change"
+]
+
+
+@dataclass(frozen=True)
+class MailJob:
+    kind: MailKind
+    to_email: str
+    user_name: str
+    language: str
+    link: str
+    code: str | None
+
+
+class MailDispatchModule(Protocol):
+    def enabled(self) -> bool: ...
+    async def send(self, job: MailJob, expires_at: float) -> Literal["expired"] | None: ...
+    def retry_after(self, attempt: int) -> int | None: ...
+    def archive(
+        self,
+        *,
+        task_id: str,
+        trace_id: str,
+        message: dict[str, object],
+        delivery_attempt: int,
+        reason: str,
+    ) -> None: ...
 
 
 class NotificationModule(Protocol):

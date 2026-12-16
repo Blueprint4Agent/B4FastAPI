@@ -1,10 +1,12 @@
 import logging
+from datetime import UTC, datetime
+from typing import Literal
 
-from .domain.mail import MailDelivery
+from .domain.mail import MailDelivery, MailFailureArchive, MailOptionsSource
 from .domain.outbox import DeliveryClaim, Notice
 from .domain.policy import DeliveryPolicy
 from .domain.publisher import MailJobPublisher
-from .interface import NotificationModule
+from .interface import MailDispatchModule, MailJob, NotificationModule
 from .repository import NotificationRepository
 
 
@@ -93,3 +95,43 @@ class NotificationModuleImpl(NotificationModule):
     async def retry(self, key: str) -> bool:
         self._policy.validate_retry(key)
         return await self._repository.retry(key)
+
+
+class MailDispatchModuleImpl(MailDispatchModule):
+    def __init__(
+        self, options: MailOptionsSource, delivery: MailDelivery, archive: MailFailureArchive
+    ):
+        self._options = options
+        self._delivery = delivery
+        self._archive = archive
+
+    def enabled(self) -> bool:
+        return self._options().enabled
+
+    async def send(self, job: MailJob, expires_at: float) -> Literal["expired"] | None:
+        if not self.enabled():
+            return None
+        if expires_at <= datetime.now(UTC).timestamp():
+            return "expired"
+        await self._delivery.deliver(job)
+        return None
+
+    def retry_after(self, attempt: int) -> int | None:
+        return self._options().retry_after(attempt)
+
+    def archive(
+        self,
+        *,
+        task_id: str,
+        trace_id: str,
+        message: dict[str, object],
+        delivery_attempt: int,
+        reason: str,
+    ) -> None:
+        self._archive.save(
+            task_id=task_id,
+            trace_id=trace_id,
+            message=message,
+            delivery_attempt=delivery_attempt,
+            reason=reason,
+        )

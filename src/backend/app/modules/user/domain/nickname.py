@@ -1,6 +1,8 @@
 import unicodedata
 from dataclasses import dataclass
 
+from app.common.domain.text import NICKNAME_MAX_LENGTH, NICKNAME_MIN_LENGTH, normalize_nickname
+
 from ..exceptions import InvalidNickname
 
 
@@ -11,11 +13,8 @@ class Nickname:
     def __post_init__(self) -> None:
         if not isinstance(self.value, str):
             raise InvalidNickname()
-        # Reject line breaks and controls before collapsing ordinary space separators.
-        if any(char.isspace() and unicodedata.category(char) != "Zs" for char in self.value):
-            raise InvalidNickname()
-        value = unicodedata.normalize("NFC", " ".join(self.value.split()))
-        if not 2 <= len(value) <= 50:
+        value = normalize_nickname(self.value)
+        if not NICKNAME_MIN_LENGTH <= len(value) <= NICKNAME_MAX_LENGTH:
             raise InvalidNickname()
 
         has_content = False

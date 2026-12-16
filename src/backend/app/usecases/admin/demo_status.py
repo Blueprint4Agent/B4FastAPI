@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.admin.exceptions import DemoFailed
-from app.modules.admin.interface import AdminModule
+from app.modules.admin.interface import AdminModule, AdminStatus
 
 from .status import GetStatus
 
@@ -15,7 +15,7 @@ class Input(BaseInput):
 
 @dataclass(frozen=True, slots=True)
 class Output(BaseOutput):
-    result: dict
+    result: AdminStatus
 
 
 class GetDemoStatus(BaseUseCase[Input, Output]):

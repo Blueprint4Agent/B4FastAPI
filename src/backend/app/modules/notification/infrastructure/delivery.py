@@ -1,8 +1,9 @@
 from app.common.logging import get_logger, mask_email
-from app.config.runtime import mail_config
+from app.config.runtime import celery_config, mail_config
 from app.infrastructure.mail.interface import MailMessage, MailTransport
 
-from ..domain.mail import MailDelivery, MailJob, MailOptions, MailOptionsSource
+from ..domain.mail import MailDelivery, MailOptions, MailOptionsSource
+from ..interface import MailJob
 from .templates import (
     EmailContent,
     build_account_deletion_email,
@@ -82,5 +83,9 @@ class NotificationDelivery(MailDelivery):
 class RuntimeMailOptions(MailOptionsSource):
     def __call__(self) -> MailOptions:
         return MailOptions(
-            mail_config.EMAIL_ENABLED, mail_config.APP_BASE_URL, mail_config.EMAIL_BRAND_NAME
+            mail_config.EMAIL_ENABLED,
+            mail_config.APP_BASE_URL,
+            mail_config.EMAIL_BRAND_NAME,
+            celery_config.EMAIL_QUEUE_MAX_RETRIES,
+            celery_config.EMAIL_QUEUE_RETRY_DELAY_SECONDS,
         )

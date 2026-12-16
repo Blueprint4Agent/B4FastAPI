@@ -1,3 +1,4 @@
+from app.common.domain.photo import PhotoReference
 from app.common.logging import get_logger
 from app.infrastructure.object_storage.base import ActiveStorage, StorageError, StorageErrorCode
 
@@ -29,7 +30,7 @@ class StoredProfilePhotos(PhotoStorage):
                 raise PhotoNotFound() from None
             raise PhotoUnavailable() from None
 
-    async def cleanup(self, reference: dict | None) -> None:
+    async def cleanup(self, reference: PhotoReference | None) -> None:
         if not reference:
             return
         if reference.get("storage") != self.identity:

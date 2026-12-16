@@ -4,13 +4,15 @@ from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.domain.directory import DirectoryPage
 from app.infrastructure.database.interface import CurrentSession, OpenSession
+from app.modules.user.interface import NotificationRecipient, ProfileChanges, ProfileInfo
 
 from ..repository import AccountRepository
 from .schema import RoleChangeAudit, User
 
 
-def _profile(row: User) -> dict:
+def _profile(row: User) -> ProfileInfo:
     return dict(
         id=row.id,
         email=row.email,
@@ -34,7 +36,7 @@ class SqlAccountRepository(AccountRepository):
         self._session = session
         self._connection = connection
 
-    async def notification_recipient(self, user_id: int) -> dict | None:
+    async def notification_recipient(self, user_id: int) -> NotificationRecipient | None:
         async with self._connection() as db:
             result = await db.execute(
                 select(User.name, User.email).where(User.id == user_id, User.is_active.is_(True))
@@ -42,13 +44,13 @@ class SqlAccountRepository(AccountRepository):
             row = result.mappings().first()
             return dict(row) if row else None
 
-    async def profile(self, user_id: int) -> dict | None:
+    async def profile(self, user_id: int) -> ProfileInfo | None:
         row = await self._session().scalar(
             select(User).where(User.id == user_id, User.is_active.is_(True))
         )
         return _profile(row) if row else None
 
-    async def update_profile(self, user_id: int, changes: dict) -> dict | None:
+    async def update_profile(self, user_id: int, changes: ProfileChanges) -> ProfileInfo | None:
         db = self._session()
         row = await db.scalar(select(User).where(User.id == user_id, User.is_active.is_(True)))
         if row is None:
@@ -60,7 +62,7 @@ class SqlAccountRepository(AccountRepository):
         await db.flush()
         return _profile(row)
 
-    async def reserve_bootstrap(self, email: str, name: str) -> tuple[dict | None, bool]:
+    async def reserve_bootstrap(self, email: str, name: str) -> tuple[ProfileInfo | None, bool]:
         db = self._session()
         # SQLite needs a real outer transaction before a savepoint.
         if db.get_bind().dialect.name == "sqlite":
@@ -125,7 +127,7 @@ class SqlAccountRepository(AccountRepository):
 
     async def directory(
         self, page: int, page_size: int, search: str, role: str | None, is_active: bool | None
-    ) -> dict:
+    ) -> DirectoryPage:
         filters = []
         if search:
             filters.append(

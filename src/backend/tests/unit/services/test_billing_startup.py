@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 
 from app.config.runtime import application_config, billing_config, oauth_config
 from app.injection import container
-from app.modules.billing.interface import BillingModule
+from app.modules.billing.interface import BillingCatalogModule
 from app.usecases.startup.initialize_billing import initialize_billing
 
-billing = container().resolve(BillingModule)
+billing = container().resolve(BillingCatalogModule)
 
 
 @pytest.fixture

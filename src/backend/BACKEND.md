@@ -23,7 +23,7 @@ See the [current request flow and module layout](../../notes/architecture.md).
 
 - `app/common/` holds shared contracts. Each shared resource lives beside its implementation in `app/infrastructure/<resource>/provider.py`.
   Shared and module-specific `infrastructure/` directories own external library calls.
-- Leave module `__init__.py` files empty. Declare only contracts in `module.py` constructors.
+- Leave module `__init__.py` files empty. Declare only contracts in `module.py` or `module/*.py` constructors.
   For example, credentials require `CredentialRepository` and `PasswordHasher`. Each implementation
   inherits its `Protocol` directly. No registration list is needed.
 - On first use, `app/injection.py` discovers implementations in module files, module infrastructure
@@ -53,7 +53,9 @@ See the [current request flow and module layout](../../notes/architecture.md).
    The module receives only the enabled flag, base URL, brand and lifetimes. SMTP and broker settings stay private.
 5. `app/http/openapi.py` defines HTTP error responses and OpenAPI models.
 6. Transport lives in `app/infrastructure/realtime/`. The router encodes frames in `app/http/responses/sse.py`.
-7. `app/workers/` runs workers. `app/modules/notification/infrastructure/` builds jobs and renders mail.
+7. `app/workers/` runs workers. Mail workers validate queue payloads, schedule Celery retries
+   and pass delivery decisions to `MailDispatchModule`. Notification owns expiry,
+   retry limits, delivery and failure archival. `app/modules/notification/infrastructure/` builds jobs and renders mail.
 8. Do not scatter direct `os.getenv(...)` usage across routers/use cases/modules
 
 - Shared resources and lifespan

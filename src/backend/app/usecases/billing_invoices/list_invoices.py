@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.billing.interface import BillingModule, InvoicePage
+from app.modules.billing.interface import BillingInvoiceModule, InvoicePage
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,7 +17,7 @@ class Output(BaseOutput):
 
 
 class ListInvoices(BaseUseCase[Input, Output]):
-    def __init__(self, billing: BillingModule):
+    def __init__(self, billing: BillingInvoiceModule):
         self._billing = billing
 
     async def execute(self, data: Input) -> Output:

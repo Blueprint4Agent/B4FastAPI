@@ -115,6 +115,29 @@ def modular_import_allowed(module: str, target: str) -> bool:
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
     if any(within(target, prefix) for prefix in ("app.services", "app.models", "app.bindings", "app.bootstrap", "app.utils", "app.core", "app.common.providers")):
         return False
+    if within(target, "app.common.domain.directory"):
+        return (within(module, "app.modules") and parts[2] in {"user", "identity", "admin"}) or (
+            within(module, "app.usecases") and parts[2] in {"admin", "user_directory"}
+        )
+    if target == "app.common.domain.photo.PhotoReference":
+        return (within(module, "app.modules") and parts[2] in {"user", "profile_photo"}) or module == "app.usecases.my_account.delete_account"
+    if module == "app.modules.user.repository" and target in {
+        "app.modules.user.interface.ProfileChanges", "app.modules.user.interface.ProfileInfo",
+        "app.modules.user.interface.NotificationRecipient",
+    }:
+        return True
+    if module == "app.modules.notification.domain.mail" and target == "app.modules.notification.interface.MailJob":
+        return True
+    if target == "app.modules.admin.interface.AdminStatus" and (
+        module == "app.modules.admin.domain.policy" or within(module, "app.usecases.admin")
+    ):
+        return True
+    if module == "app.usecases.my_account.profile" and target in {
+        "app.modules.user.interface.ProfileChanges", "app.modules.user.interface.ProfileInfo",
+    }:
+        return True
+    if module == "app.usecases.billing_account.update_profile" and target == "app.modules.billing.interface.AddressFields":
+        return True
     if target == "app.common.domain.email.Email" and (
         (within(module, "app.usecases") and len(parts) == 4)
         or (within(module, "app.modules") and len(parts) >= 4
@@ -136,13 +159,11 @@ def modular_import_allowed(module: str, target: str) -> bool:
         if target in {"app.modules.authorization.interface.AccessSettings", "app.modules.oauth.interface.OAuthSettings"}:
             return True
         if target in {
-            "app.usecases.events": {"app.infrastructure.realtime.interface.EventStream", "app.common.events.StreamItem"},
-            "app.usecases.developer_access": {"app.modules.api_key.domain.events.KeyPublisher"},
-            "app.usecases.my_account": {"app.modules.session.domain.token.TokenCleanup"},
-            "app.usecases.startup": {"app.infrastructure.application.interface.ApplicationInfo"},
+            "app.usecases.events": {"app.common.events.EventStream", "app.common.events.StreamItem"},
+            "app.usecases.startup": {"app.common.application.ApplicationInfo"},
         }.get(".".join(parts[:3]), ()):
             return True
-    if module == "app.modules.admin.module" and target == "app.infrastructure.observability.interface.StatusProbe":
+    if module == "app.modules.admin.module" and target == "app.common.health.StatusProbe":
         return True
     if within(target, "app.infrastructure") and "provider" in dependency[3:]:
         if not (
@@ -166,12 +187,8 @@ def modular_import_allowed(module: str, target: str) -> bool:
         "app.modules.admin.exceptions.StatusFailed", "app.modules.admin.exceptions.DemoFailed",
     }:
         return True
-    if within(module, "app.usecases.developer_access") and target in {
-        "app.modules.api_key.domain.events.APIKeyRealtimeEventType", "app.modules.api_key.interface.APIKeyInfo"
-    }:
-        return True
     if module == "app.usecases.health.get_readiness":
-        return standard or target == "app.infrastructure.observability.interface.DependencyProbe"
+        return standard or target == "app.common.health.DependencyProbe"
     if module == "app.workers.billing":
         return standard or target in {
             "app.infrastructure.database.provider.dispose_db", "app.workers.app.celery_app",
@@ -279,6 +296,10 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return False
     if standard:
         return True
+    if layer == "module" and owner in {"session", "verification"} and target == "app.common.logging.get_logger":
+        return True
+    if layer == "module" and owner == "billing" and target in {"app.modules.billing.module.access.BillingAccess", "app.modules.billing.module.access.PaymentAccess"}:
+        return True
     if layer == "exceptions":
         return target in {"app.common.exceptions.DomainError", "app.common.exceptions.InvalidField"}
     if layer in {"module", "domain"} and within(target, "app.common.domain"):
@@ -294,7 +315,6 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "inbox":{"app.modules.inbox.domain.events.InboxRealtimeEventType",
                      "app.infrastructure.realtime.interface.NotificationPublisher"},
             "api_key":{"app.modules.api_key.domain.events.KeyPublisher", "app.infrastructure.realtime.interface.NotificationPublisher"},
-            "session":{"app.modules.session.domain.token.TokenCleanup","app.common.logging.get_logger"},
         }.get(owner, ()) or (target=="app.infrastructure.redis.interface.RedisSource"
             and owner in {"session","login_attempt","verification","oauth"})
     ):
@@ -439,7 +459,7 @@ def main() -> int:
                 ) or any(
                     within(target, prefix) for prefix in (
                         "app.common.exceptions", "app.common.transaction", "app.common.usecase",
-                        "app.common.logging", "app.common.events", "app.common.observability"
+                        "app.common.logging", "app.common.events", "app.common.observability", "app.common.health", "app.common.application"
                     )
                 )
             ):

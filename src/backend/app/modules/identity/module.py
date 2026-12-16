@@ -1,5 +1,6 @@
 from datetime import UTC
 
+from app.common.domain.directory import LoginRecord, LoginSummary
 from app.common.domain.email import Email
 
 from .interface import IdentityModule
@@ -10,8 +11,10 @@ class IdentityModuleImpl(IdentityModule):
     def __init__(self, repository: IdentityRepository):
         self._repository = repository
 
-    async def login_summary(self, user_ids: tuple[int, ...]) -> dict[int, dict]:
-        result = {uid: dict(login_providers=[], last_login_at=None) for uid in user_ids}
+    async def login_summary(self, user_ids: tuple[int, ...]) -> dict[int, LoginSummary]:
+        result: dict[int, LoginSummary] = {
+            uid: LoginSummary(login_providers=[], last_login_at=None) for uid in user_ids
+        }
         for row in await self._repository.login_rows(user_ids):
             item = result[row["user_id"]]
             item["login_providers"].append(row["provider"])
@@ -31,7 +34,7 @@ class IdentityModuleImpl(IdentityModule):
     async def register_bootstrap(self, user_id: int, email: str) -> None:
         await self._repository.register_bootstrap(user_id, email)
 
-    async def demo_logins(self) -> list[dict]:
+    async def demo_logins(self) -> list[LoginRecord]:
         return await self._repository.demo_logins()
 
     async def register_email(self, user_id: int, email: Email) -> None:

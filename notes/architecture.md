@@ -103,7 +103,19 @@ specific domain error for a database constraint failure. Keep SQLAlchemy in infr
 
 Keep package initializers empty. A new adapter implements its contract directly.
 The module constructor declares that contract. Avoid manual registration or factories.
-For mail, Notification declares queue and delivery contracts. Its adapters use shared
+Discovery reads either a single `module.py` or the files inside a `module/` package.
+Billing separates account, catalog, subscription, checkout, invoice, portal and webhook
+operations. Checkout and webhook handlers use the subscription interface for synchronization.
+
+Shared application, health and event contracts live in `common/application.py`,
+`common/health.py` and `common/events.py`. Shared directory projections and photo
+references describe values passed between modules. Request schemas and value objects
+share text limits and normalization. User and Credential own the actual value objects.
+
+After a successful commit the API key module selects and publishes its event.
+On account deletion, session cleanup and verification cleanup run independently before
+waking notification delivery.
+For mail, Notification declares queue and delivery contracts. Its dispatch module decides expiry and retry timing. Its adapters use shared
 `TaskPublisher` and `MailTransport` interfaces.
 
 ## Other entry points

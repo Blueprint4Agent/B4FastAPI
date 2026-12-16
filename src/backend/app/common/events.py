@@ -1,6 +1,7 @@
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -22,3 +23,13 @@ class RealtimeEvent(BaseModel):
 
 
 StreamItem = tuple[RealtimeEvent, int | None]
+
+
+class EventStream(Protocol):
+    def __call__(
+        self,
+        *,
+        user_id: int,
+        is_disconnected: Callable[[], Awaitable[bool]],
+        last_event_id: str | None,
+    ) -> AsyncGenerator[StreamItem]: ...

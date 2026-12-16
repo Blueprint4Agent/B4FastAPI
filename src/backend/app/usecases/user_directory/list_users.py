@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from app.common.domain.directory import DirectoryPage
 from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
@@ -19,7 +20,7 @@ class Input(BaseInput):
 
 @dataclass(frozen=True, slots=True)
 class Output(BaseOutput):
-    result: dict
+    result: DirectoryPage
 
 
 class ListUsers(BaseUseCase[Input, Output]):

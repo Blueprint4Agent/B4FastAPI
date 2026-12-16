@@ -1,6 +1,9 @@
 from collections.abc import Awaitable, Callable
 
+from app.common.domain.directory import AccountSummary, DirectoryPage
 from app.common.domain.email import Email
+from app.common.domain.photo import PhotoReference
+from app.modules.user.interface import NotificationRecipient, ProfileChanges, ProfileInfo
 
 from .domain.entity import OAuthRegistration, Registration, User
 from .domain.keyboard_shortcuts import KeyboardShortcuts
@@ -31,7 +34,7 @@ class UserModuleImpl(UserModule):
     def __init__(self, repository: UserRepository):
         self._repository = repository
 
-    async def demo_accounts(self) -> list[dict]:
+    async def demo_accounts(self) -> list[AccountSummary]:
         return await self._repository.demo_accounts()
 
     async def contacts(self, user_ids: tuple[int, ...]) -> dict[int, tuple[str, str]]:
@@ -105,14 +108,14 @@ class UserModuleImpl(UserModule):
 
     async def prepare_deletion(
         self, user_id: int, email: Email
-    ) -> Callable[[], Awaitable[dict | None]]:
+    ) -> Callable[[], Awaitable[PhotoReference | None]]:
         user = await self._repository.find_for_deletion(user_id)
         if user is None:
             raise UserNotFound()
         user.confirm_deletion(email)
         user.ensure_successor(await self._repository.has_other_admin(user.id))
 
-        async def remove() -> dict | None:
+        async def remove() -> PhotoReference | None:
             return await self._repository.delete(user.id)
 
         return remove
@@ -135,19 +138,19 @@ class AccountModuleImpl(AccountModule):
     def __init__(self, repository: AccountRepository):
         self._repository = repository
 
-    async def notification_recipient(self, user_id: int) -> dict | None:
+    async def notification_recipient(self, user_id: int) -> NotificationRecipient | None:
         return await self._repository.notification_recipient(user_id)
 
-    async def find_profile(self, user_id: int) -> dict | None:
+    async def find_profile(self, user_id: int) -> ProfileInfo | None:
         return await self._repository.profile(user_id)
 
-    async def profile(self, user_id: int) -> dict:
+    async def profile(self, user_id: int) -> ProfileInfo:
         user = await self._repository.profile(user_id)
         if user is None:
             raise UserNotFound()
         return user
 
-    async def update_profile(self, user_id: int, changes: dict) -> dict:
+    async def update_profile(self, user_id: int, changes: ProfileChanges) -> ProfileInfo:
         changes = changes.copy()
         if "name" in changes:
             changes["name"] = Nickname(changes["name"]).value
@@ -165,13 +168,13 @@ class AccountModuleImpl(AccountModule):
 
     async def directory(
         self, page: int, page_size: int, search: str, role: str | None, is_active: bool | None
-    ) -> dict:
+    ) -> DirectoryPage:
         return await self._repository.directory(page, page_size, search.strip(), role, is_active)
 
     async def role_stats(self) -> dict[str, int]:
         return await self._repository.role_stats()
 
-    async def bootstrap(self, email: str, name: str) -> tuple[dict, bool]:
+    async def bootstrap(self, email: str, name: str) -> tuple[ProfileInfo, bool]:
         if not email or not name:
             raise ValueError("Bootstrap email and name are required.")
         account, created = await self._repository.reserve_bootstrap(email, name)
@@ -181,7 +184,9 @@ class AccountModuleImpl(AccountModule):
             )
         return account, created
 
-    def verify_bootstrap(self, account: dict, owner_id: int | None, has_password: bool) -> None:
+    def verify_bootstrap(
+        self, account: ProfileInfo, owner_id: int | None, has_password: bool
+    ) -> None:
         if owner_id != account["id"] or has_password:
             raise ValueError(
                 "Bootstrap identity conflict: use a dedicated active development admin account."

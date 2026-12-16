@@ -1,10 +1,10 @@
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from pydantic import BaseModel
 
-
-class DependencyCheck(BaseModel):
+@dataclass(frozen=True, slots=True)
+class DependencyCheck:
     status: Literal["ok", "failed", "timeout"]
     latency_ms: float
 

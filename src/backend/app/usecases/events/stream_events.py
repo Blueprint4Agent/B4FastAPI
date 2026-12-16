@@ -1,9 +1,8 @@
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 
-from app.common.events import StreamItem
+from app.common.events import EventStream, StreamItem
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.infrastructure.realtime.interface import EventStream
 
 
 @dataclass(frozen=True, slots=True)

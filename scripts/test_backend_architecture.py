@@ -38,7 +38,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         route = "app.routers.v1.my_account"
         self.assertFalse(allowed(route, "app.usecases.account_validation.normalize_location"))
         self.assertFalse(allowed(route, "app.usecases.account_validation.EMAIL_PATTERN"))
-        self.assertTrue(allowed("app.modules.billing.module", "app.common.domain.email.Email"))
+        self.assertTrue(allowed("app.modules.billing.module.account", "app.common.domain.email.Email"))
         password = "app.modules.credential.domain.password.Password"
         nickname = "app.modules.user.domain.nickname.Nickname"
         self.assertTrue(allowed("app.modules.credential.domain.entity", password))
@@ -127,7 +127,8 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
             ):
                 self.assertFalse(allowed(route, target), target)
             operation = f"app.usecases.{workflow}.{action}"
-            self.assertTrue(allowed(operation, "app.modules.billing.interface.BillingModule"))
+            module_name = "BillingInvoiceModule" if workflow == "billing_invoices" else "BillingPortalModule"
+            self.assertTrue(allowed(operation, f"app.modules.billing.interface.{module_name}"))
             for target in ("app.modules.billing.billing", "app.modules.billing.repository.BillingRepository",
                            "app.modules.billing.domain.provider.PaymentSession"):
                 self.assertFalse(allowed(operation, target), target)
@@ -142,15 +143,25 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.modules.inbox.infrastructure.events", "app.infrastructure.realtime.publisher.publish_user_notification"))
         self.assertFalse(allowed("app.usecases.health.get_readiness", "app.infrastructure.observability.provider.check_dependencies"))
 
+    def test_use_cases_only_see_public_module_contracts(self):
+        for workflow, target in (
+            ("developer_access.create_api_key", "app.modules.api_key.domain.events.KeyPublisher"),
+            ("my_account.delete_account", "app.modules.session.domain.token.TokenCleanup"),
+            ("events.stream_events", "app.infrastructure.realtime.interface.EventStream"),
+            ("startup.client_profile", "app.infrastructure.application.interface.ApplicationInfo"),
+            ("billing_account.profile", "app.modules.billing.module.account.BillingAccountModuleImpl"),
+        ):
+            self.assertFalse(checker.modular_import_allowed(f"app.usecases.{workflow}", target))
+
     def test_event_and_readiness_boundaries(self):
         allowed = checker.modular_import_allowed
         stream = "app.usecases.events.stream_events"
         ready = "app.usecases.health.get_readiness"
         self.assertTrue(allowed("app.routers.v1.events", stream + ".StreamEvents"))
         self.assertFalse(allowed("app.routers.v1.events", ready + ".get_readiness"))
-        self.assertTrue(allowed(stream, "app.infrastructure.realtime.interface.EventStream"))
-        self.assertTrue(allowed(ready, "app.infrastructure.observability.interface.DependencyProbe"))
-        self.assertFalse(allowed("app.usecases.health.check_billing_connection", "app.infrastructure.observability.interface.DependencyProbe"))
+        self.assertTrue(allowed(stream, "app.common.events.EventStream"))
+        self.assertTrue(allowed(ready, "app.common.health.DependencyProbe"))
+        self.assertFalse(allowed("app.usecases.health.check_billing_connection", "app.common.health.DependencyProbe"))
 
     def test_billing_probe_boundaries(self):
         allowed = checker.modular_import_allowed
@@ -193,12 +204,12 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed(route, "app.usecases.contracts.billing_subscription.BillingChangeForm"))
         for target in (
             "app.models.billing.BillingCustomers", "app.services.billing.BillingService",
-            "app.modules.billing.interface.BillingModule", "app.modules.billing.billing",
+            "app.modules.billing.interface.BillingSubscriptionModule", "app.modules.billing.billing",
             "app.modules.billing.infrastructure.schema.BillingCheckout",
         ):
             self.assertFalse(allowed(route, target), target)
         action = "app.usecases.billing_subscription.sync_subscription"
-        self.assertTrue(allowed(action, "app.modules.billing.interface.BillingModule"))
+        self.assertTrue(allowed(action, "app.modules.billing.interface.BillingSubscriptionModule"))
         for target in ("app.modules.billing.repository.BillingRepository", "app.modules.billing.billing",
                        "app.modules.billing.domain.provider.PaymentSession", "app.services.billing.BillingService"):
             self.assertFalse(allowed(action, target), target)
@@ -210,7 +221,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed(route, "app.usecases.contracts.billing_account.BillingProfileForm"))
         for target in (
             "app.services.billing.BillingService", "app.models.billing.BillingCustomers",
-            "app.modules.billing.billing", "app.modules.billing.interface.BillingModule",
+            "app.modules.billing.billing", "app.modules.billing.interface.BillingAccountModule",
             "app.modules.billing.infrastructure.schema.BillingCustomer", "app.usecases.billing_catalog",
         ):
             self.assertFalse(allowed(route, target), target)
@@ -229,15 +240,15 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed(route, "app.usecases.contracts.billing_catalog.BillingPlansResponse"))
         for target in (
             "app.models.billing.BillingPlansResponse", "app.services.billing.BillingService",
-            "app.modules.billing.billing", "app.modules.billing.interface.BillingModule",
+            "app.modules.billing.billing", "app.modules.billing.interface.BillingCatalogModule",
             "app.modules.billing.infrastructure.provider.StripeProvider",
         ):
             self.assertFalse(allowed(route, target), target)
         for source in (route, "app.services.billing", "app.services.billing_notifications",
-                       "app.usecases.billing_catalog.plans", "app.modules.billing.module"):
+                       "app.usecases.billing_catalog.plans", "app.modules.billing.module.account"):
             self.assertFalse(allowed(source, "stripe.StripeClient"), source)
         self.assertTrue(allowed("app.modules.billing.infrastructure.provider", "stripe"))
-        self.assertFalse(allowed("app.modules.billing.module", "app.modules.user.repository.UserRepository"))
+        self.assertFalse(allowed("app.modules.billing.module.account", "app.modules.user.repository.UserRepository"))
 
     def test_inquiry_ownership(self):
         allowed = checker.modular_import_allowed
@@ -381,7 +392,7 @@ class ModuleBoundaryTests(unittest.TestCase):
 
     def test_shared_providers_stay_outside_domain_adapters(self):
         allowed = checker.modular_import_allowed
-        self.assertTrue(allowed("app.modules.admin.module", "app.infrastructure.observability.interface.StatusProbe"))
+        self.assertTrue(allowed("app.modules.admin.module", "app.common.health.StatusProbe"))
         for owner in ("app.modules.admin.infrastructure.status", "app.usecases.health.get_readiness", "app.routers.v1.admin"):
             self.assertFalse(allowed(owner, "app.infrastructure.database.provider.get_engine"))
         self.assertTrue(allowed("app.infrastructure.realtime.provider", "app.infrastructure.redis.provider.get_redis_client"))
