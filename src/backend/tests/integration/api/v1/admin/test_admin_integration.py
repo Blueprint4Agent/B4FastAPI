@@ -3,8 +3,8 @@ import asyncio
 import pytest
 from sqlalchemy import select
 
-from app.common.providers.database import get_session_factory
-from app.models.user import User
+from app.infrastructure.database.provider import get_session_factory
+from app.modules.user.common.infrastructure.schema import User
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 

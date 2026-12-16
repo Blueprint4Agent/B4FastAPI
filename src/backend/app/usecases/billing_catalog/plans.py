@@ -1,0 +1,22 @@
+from dataclasses import dataclass
+
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.modules.billing.catalog.interface import BillingCatalogModule, PlanCatalog
+
+
+@dataclass(frozen=True, slots=True)
+class Input(BaseInput):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class Output(BaseOutput):
+    plans: PlanCatalog
+
+
+class ListPlans(BaseUseCase[Input, Output]):
+    def __init__(self, billing: BillingCatalogModule):
+        self._billing = billing
+
+    async def execute(self, data: Input) -> Output:
+        return Output(await self._billing.plans())

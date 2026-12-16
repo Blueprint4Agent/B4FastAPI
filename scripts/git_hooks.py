@@ -35,9 +35,9 @@ def install():
 
 
 def commit_message(path):
-    # Integration merges have no authored per-commit worklog requirement.
+    # Integration merges have no authored commit message requirement.
     if subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], stdout=subprocess.DEVNULL).returncode == 0:
-        print("Integration merge: per-commit worklog check not applicable.")
+        print("Integration merge: authored commit check not applicable.")
         return
     message = subprocess.check_output(["git", "stripspace", "--strip-comments"], input=Path(path).read_text(), text=True)
     require(message.strip(), "Commit message is empty")

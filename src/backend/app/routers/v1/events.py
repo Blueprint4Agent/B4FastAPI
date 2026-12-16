@@ -1,10 +1,58 @@
-from fastapi import APIRouter, Depends, Header, Request, status
-from fastapi.responses import StreamingResponse
+from typing import Annotated, Literal
 
-from app.core.error.response_contracts import current_user_error_responses
-from app.deps import get_current_user
-from app.usecases import events
-from app.usecases.contracts.account import UserResponse
+from fastapi import APIRouter, Header, Request, status
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field, RootModel
+
+from app.common.events import RealtimeEvent
+from app.http.dependencies.authentication import CurrentUser
+from app.http.responses.sse import sse_frames
+from app.injection import inject
+from app.routers.common.responses import APIKeyResponse
+from app.usecases.events.stream_events import Input as StreamEventsInput, StreamEvents
+
+
+class ConnectedPayload(BaseModel):
+    user_id: int
+    channel: str
+
+
+class ConnectedEvent(RealtimeEvent):
+    type: Literal["connected"]
+    payload: ConnectedPayload
+
+
+class PingEvent(RealtimeEvent):
+    type: Literal["ping"]
+
+
+class APIKeyEventPayload(BaseModel):
+    api_key: APIKeyResponse
+
+
+class APIKeyEvent(RealtimeEvent):
+    type: Literal[
+        "api_key.created",
+        "api_key.status_updated",
+        "api_key.deleted",
+    ]
+    payload: APIKeyEventPayload
+
+
+class InboxChangedEvent(RealtimeEvent):
+    type: Literal["inbox.changed"]
+
+
+class RealtimeStreamEvent(
+    RootModel[
+        Annotated[
+            ConnectedEvent | PingEvent | APIKeyEvent | InboxChangedEvent,
+            Field(discriminator="type"),
+        ]
+    ]
+):
+    pass
+
 
 router = APIRouter()
 
@@ -13,7 +61,6 @@ router = APIRouter()
     "/stream",
     response_class=StreamingResponse,
     responses={
-        **current_user_error_responses(),
         status.HTTP_200_OK: {
             "description": "SSE frames; each data field contains a RealtimeStreamEvent JSON value. "
             "No replay is provided; re-fetch affected resources after reconnecting.",
@@ -26,20 +73,27 @@ router = APIRouter()
         },
     },
 )
+@inject
 async def stream_events(
     request: Request,
-    current_user: UserResponse = Depends(get_current_user),
+    current_user: CurrentUser,
     last_event_id: str | None = Header(
         default=None, description="Accepted for diagnostics only; events are not replayed."
     ),
+    *,
+    operation: StreamEvents,
 ) -> StreamingResponse:
-    stream = events.stream_events(
-        is_disconnected=request.is_disconnected,
-        current_user=current_user,
-        last_event_id=last_event_id,
-    )
+    stream = (
+        await operation.execute(
+            StreamEventsInput(
+                is_disconnected=request.is_disconnected,
+                user_id=current_user.id,
+                last_event_id=last_event_id,
+            )
+        )
+    ).stream
     return StreamingResponse(
-        stream,
+        sse_frames(stream),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-store",

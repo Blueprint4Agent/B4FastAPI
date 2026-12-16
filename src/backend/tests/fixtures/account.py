@@ -1,10 +1,12 @@
 from app.config.runtime import mail_config
+from app.injection import container
+from app.modules.notification.mail.domain.mail import MailQueue
 
 
 def request_delete_code(client, headers, monkeypatch):
     from unittest.mock import AsyncMock
 
-    from app.bindings.notifications import mail_queue
+    mail_queue = container().resolve(MailQueue)
 
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     publish = AsyncMock()

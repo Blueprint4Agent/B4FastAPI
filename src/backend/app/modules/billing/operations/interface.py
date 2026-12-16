@@ -1,0 +1,13 @@
+from typing import Protocol
+
+from app.modules.billing.common.interface import BillingSettings
+
+
+class BillingOperationsModule(Protocol):
+    def config(self) -> BillingSettings: ...
+
+    async def initialize(self) -> bool: ...
+
+    async def check_connection(self) -> None: ...
+
+    async def health(self, enabled: bool) -> dict: ...

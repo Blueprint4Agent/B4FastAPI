@@ -7,14 +7,14 @@ from unittest.mock import AsyncMock
 import fakeredis.aioredis
 import pytest
 
-from app.modules.verification.exceptions import (
+from app.modules.auth.verification.exceptions import (
     DeletionCodeThrottled,
     InvalidDeletionCode,
     InvalidPasswordCode,
     PasswordCodeThrottled,
 )
-from app.modules.verification.infrastructure.repository import RedisVerificationRepository
-from app.modules.verification.module import VerificationModuleImpl
+from app.modules.auth.verification.infrastructure.repository import RedisVerificationRepository
+from app.modules.auth.verification.module import VerificationModuleImpl
 
 
 @pytest.mark.parametrize("purpose", ["account_delete", "password_change"])
@@ -73,7 +73,7 @@ def test_resends_invalidate_previous_code_and_request_budget_is_bounded(monkeypa
         )
         values = iter(range(123450, 123460))
         monkeypatch.setattr(
-            "app.modules.verification.infrastructure.repository.secrets.randbelow",
+            "app.modules.auth.verification.infrastructure.repository.secrets.randbelow",
             lambda _: next(values),
         )
         first = None
@@ -104,7 +104,7 @@ def test_check_preserves_expiry_and_consumption_and_resend_resets_ttl(monkeypatc
         )
         values = iter([123450, 123451])
         monkeypatch.setattr(
-            "app.modules.verification.infrastructure.repository.secrets.randbelow",
+            "app.modules.auth.verification.infrastructure.repository.secrets.randbelow",
             lambda _: next(values),
         )
         first, wait = await repository.issue_code(1, purpose)

@@ -1,0 +1,6 @@
+from typing import Protocol
+
+
+class ApplicationInfo(Protocol):
+    def public_paths(self) -> tuple[str, str]: ...
+    def bootstrap_profile(self) -> tuple[str, str]: ...

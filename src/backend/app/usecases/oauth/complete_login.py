@@ -1,19 +1,15 @@
 from dataclasses import dataclass, field
 
-from app.bindings.access import identities, users
-from app.bindings.notifications import inbox, notifications
-from app.bindings.oauth import callback_destination, oauth, require_provider
-from app.bindings.session import session
-from app.common.providers.database import transactions
-from app.common.transaction import transactional
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.identity.interface import IdentityModule
-from app.modules.inbox.interface import InboxModule
-from app.modules.notification.interface import NotificationModule
-from app.modules.oauth.interface import OAuthModule
-from app.modules.session.interface import SessionModule
-from app.modules.user.exceptions import OAuthSignupFailed
-from app.modules.user.interface import UserModule
+from app.injection import inject, transactional
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.auth.oauth.interface import OAuthModule, OAuthSettings
+from app.modules.auth.session.interface import SessionModule
+from app.modules.notification.inbox.interface import InboxModule
+from app.modules.notification.mail.interface import MailModule
+from app.modules.user.account.exceptions import OAuthSignupFailed
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +31,7 @@ class Output(BaseOutput):
     created: bool
     session_id: str = field(repr=False)
     refresh_token: str = field(repr=False)
+    destination: str
 
 
 class CompleteOAuthLogin(BaseUseCase[Input, Output]):
@@ -42,19 +39,28 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
         self,
         oauth: OAuthModule,
         identity: IdentityModule,
-        user: UserModule,
+        user: AccountModule,
         inbox: InboxModule,
         session: SessionModule,
-        notification: NotificationModule,
+        mail: MailModule,
+        access: AccessSettings,
+        settings: OAuthSettings,
     ):
         self._oauth = oauth
         self._identity = identity
         self._user = user
         self._inbox = inbox
         self._session = session
-        self._notification = notification
+        self._mail = mail
+        self._access = access
+        self._settings = settings
 
-    @transactional
+    def before_execute(self, data: Input) -> None:
+        self._oauth.validate_callback(data.provider, data.code, data.state)
+        self._access.require_login()
+        self._settings.require_provider(data.provider)
+
+    @transactional(integrity_error=OAuthSignupFailed)
     async def execute(self, data: Input) -> Output:
         profile = await self._oauth.authenticate(
             data.provider, data.code, data.state, data.redirect_uri
@@ -68,31 +74,23 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
             await self._inbox.welcome(user.id)
         issued = self._session.issue_refresh()
         return Output(
-            user.id, user.email, user.name, created, issued.session_id, issued.refresh_token
+            user.id,
+            user.email,
+            user.name,
+            created,
+            issued.session_id,
+            issued.refresh_token,
+            self._settings.callback_destination(success=True),
         )
 
     async def after_commit(self, data: Input, result: Output) -> None:
         if result.created:
-            await self._notification.welcome(result.email, result.name, data.language)
+            await self._mail.welcome(result.email, result.name, data.language)
         await self._session.store(
             result.user_id, result.session_id, result.refresh_token, remember=True
         )
 
 
-@dataclass(frozen=True, slots=True)
-class Result:
-    session_id: str = field(repr=False)
-    refresh_token: str = field(repr=False)
-    destination: str
-
-
-def failure_destination() -> str:
-    return callback_destination(success=False)
-
-
-async def complete(data: Input) -> Result:
-    oauth.validate_callback(data.provider, data.code, data.state)
-    require_provider(data.provider)
-    operation = CompleteOAuthLogin(oauth, identities, users, inbox(), session, notifications())
-    result = await transactions.execute(operation, data, integrity_error=OAuthSignupFailed)
-    return Result(result.session_id, result.refresh_token, callback_destination(success=True))
+@inject
+def failure_destination(*, settings: OAuthSettings) -> str:
+    return settings.callback_destination(success=False)

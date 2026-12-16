@@ -1,8 +1,8 @@
 import asyncio
 
-from app.core.observability import integration_health
-from app.core.observability.integration_health import IntegrationHealth
 from app.infrastructure.mail.config import MailConfig
+from app.infrastructure.observability import integration_health
+from app.infrastructure.observability.integration_health import IntegrationHealth
 
 
 def test_provider_checks_share_inflight_and_cache(monkeypatch):
@@ -117,24 +117,25 @@ def test_smtp_probe_authenticates_without_sending(monkeypatch):
 
 def test_stripe_probe_only_reads_checkout_sessions(monkeypatch):
     """Scenario: provider checks never create a customer, payment or checkout."""
-    from contextlib import asynccontextmanager
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock
 
-    from app.services.billing import BillingService
+    from unittest.mock import AsyncMock, MagicMock
 
-    read = AsyncMock()
-    client = SimpleNamespace(
-        v1=SimpleNamespace(checkout=SimpleNamespace(sessions=SimpleNamespace(list_async=read)))
+    import stripe
+
+    from app.config.runtime import billing_config
+    from app.injection import container
+    from app.modules.billing.operations.interface import BillingOperationsModule
+
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")
+    monkeypatch.setattr(
+        billing_config, "STRIPE_SETUP_SUCCESS_URL", "http://localhost/?setup={CHECKOUT_SESSION_ID}"
     )
-
-    @asynccontextmanager
-    async def provider():
-        yield client
-
-    # Given / When: a probe uses the existing authenticated provider boundary.
-    service = BillingService()
-    monkeypatch.setattr(service, "_provider", provider)
-    asyncio.run(service.check_connection())
-    # Then: one bounded read is performed and its customer data is discarded.
-    read.assert_awaited_once_with(params={"limit": 1})
+    monkeypatch.setattr(billing_config, "STRIPE_SETUP_CANCEL_URL", "http://localhost/")
+    client = MagicMock()
+    client.v1.checkout.sessions.list_async = AsyncMock()
+    monkeypatch.setattr(stripe, "StripeClient", lambda *args, **kwargs: client)
+    asyncio.run(container().resolve(BillingOperationsModule).check_connection())
+    client.v1.checkout.sessions.list_async.assert_awaited_once_with(params={"limit": 1})
+    client.v1.prices.retrieve_async.assert_not_called()
+    client.v1.billing_portal.configurations.retrieve_async.assert_not_called()

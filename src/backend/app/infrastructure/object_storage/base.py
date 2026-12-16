@@ -83,3 +83,9 @@ class ObjectStorage(ABC):
 
     @abstractmethod
     async def close(self) -> None: ...
+
+
+@dataclass(frozen=True)
+class ActiveStorage:
+    client: ObjectStorage
+    identity: str

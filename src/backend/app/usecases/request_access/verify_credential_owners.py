@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.authorization.interface import AuthorizationModule
+from app.injection import inject
+from app.modules.auth.authorization.interface import AuthorizationModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,3 +25,10 @@ class VerifyCredentialOwners(BaseUseCase[Input, Output]):
             token_user_id=data.token_user_id, api_key_user_id=data.api_key_user_id
         )
         return Output()
+
+
+@inject
+async def verify_owners(
+    token_user_id: int, api_key_user_id: int, *, operation: VerifyCredentialOwners
+) -> None:
+    await operation.execute(Input(token_user_id, api_key_user_id))

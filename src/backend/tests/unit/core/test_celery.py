@@ -5,10 +5,13 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from celery.contrib.testing.worker import start_worker
 
-from app.common.providers.celery import create_celery_app, task_publisher
-from app.core.observability.request_context import reset_request_context, set_request_context
-from app.core.observability.task_context import get_task_context
 from app.infrastructure.celery.config import CeleryConfig
+from app.infrastructure.celery.provider import create_celery_app, task_publisher
+from app.infrastructure.observability.request_context import (
+    reset_request_context,
+    set_request_context,
+)
+from app.infrastructure.observability.task_context import get_task_context
 from app.infrastructure.redis.config import RedisSettings
 
 
@@ -54,7 +57,7 @@ def test_publish_runs_off_event_loop_and_propagates_trace(monkeypatch) -> None:
     def send_task(name, **kwargs):
         calls.append((name, kwargs, threading.get_ident()))
 
-    monkeypatch.setattr("app.common.providers.celery.celery_app.send_task", send_task)
+    monkeypatch.setattr("app.infrastructure.celery.provider.celery_app.send_task", send_task)
     tokens = set_request_context(request_id="request", trace_id="origin-trace")
     try:
         # When: publishing from async code.
@@ -74,7 +77,7 @@ def test_publish_failure_is_not_reported_as_success(monkeypatch) -> None:
     """Scenario: broker failure propagates to the calling service."""
     # Given: an unavailable broker.
     monkeypatch.setattr(
-        "app.common.providers.celery.celery_app.send_task",
+        "app.infrastructure.celery.provider.celery_app.send_task",
         Mock(side_effect=ConnectionError("broker unavailable")),
     )
     # When: publishing a task.
@@ -86,7 +89,7 @@ def test_publish_failure_is_not_reported_as_success(monkeypatch) -> None:
 def test_worker_consumes_messages_and_clears_context(monkeypatch) -> None:
     """Scenario: a real worker consumes serialized messages and isolates task context."""
     # Given: isolated transports and SMTP startup (never use developer credentials).
-    monkeypatch.setattr("app.core.celery.mail.mail_transport.initialize", AsyncMock())
+    monkeypatch.setattr("app.workers.mail.mail_transport.initialize", AsyncMock())
     app = create_celery_app(
         CeleryConfig(
             REDIS_URL="redis://localhost:6379/0",
@@ -118,3 +121,25 @@ def test_worker_consumes_messages_and_clears_context(monkeypatch) -> None:
             assert get_task_context() == ("", "")
     finally:
         app.close()
+
+
+def test_billing_worker_reports_failed_users_and_always_disposes_db(monkeypatch):
+
+    from app.workers import billing
+
+    reconcile = AsyncMock(side_effect=[(17,), RuntimeError("batch lookup failed")])
+    dispose = AsyncMock()
+    warn = Mock()
+    monkeypatch.setattr(
+        "app.usecases.billing_subscription.reconcile_subscriptions.reconcile_subscriptions",
+        reconcile,
+    )
+    monkeypatch.setattr(billing, "dispose_db", dispose)
+    monkeypatch.setattr(billing.logger, "warning", warn)
+
+    billing.reconcile_billing.run()
+    warn.assert_called_once_with("Subscription reconciliation failed (user_id=%s).", 17)
+    dispose.assert_awaited_once()
+    with pytest.raises(RuntimeError, match="batch lookup failed"):
+        billing.reconcile_billing.run()
+    assert dispose.await_count == 2

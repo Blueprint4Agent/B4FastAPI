@@ -7,10 +7,13 @@ from PIL import Image
 
 from app.config.runtime import storage_config
 from app.infrastructure.object_storage.base import StorageError, StorageErrorCode
-from app.models.profile_photo import PhotoPersistenceError, ProfilePhotos
-from app.modules.profile_photo.infrastructure.storage import StoredProfilePhotos
+from app.injection import container
+from app.modules.user.profile_photo.module import ProfilePhotoModuleImpl
+from app.modules.user.profile_photo.repository import PhotoPersistenceError, PhotoRepository
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
+
+ProfilePhotos = container().resolve(PhotoRepository)
 
 pytestmark = pytest.mark.primary_data
 
@@ -122,7 +125,7 @@ def test_failed_replacement_preserves_old_reference_and_cleans_new_object(
 
 
 def test_cleanup_failure_does_not_reverse_success(integration_client, monkeypatch, caplog):
-    """Scenario: post-commit cleanup failure leaves a traceable orphan and a working new photo."""
+    """Scenario: post-commit cleanup failure leaves a working new photo."""
     client = integration_client
     # Given: an old photo and an unavailable delete operation.
     headers, _ = login(client)
@@ -134,10 +137,11 @@ def test_cleanup_failure_does_not_reverse_success(integration_client, monkeypatc
     )
     # When: replacement commits successfully.
     result = client.put("/api/v1/auth/me/photo", content=png(20, 20), headers=headers)
-    # Then: success is truthful; old-object cleanup is recorded separately.
+    # Then: cleanup was attempted and the committed replacement is still readable.
     assert result.status_code == 200
     assert client.get(result.json()["profile_image_url"], headers=headers).status_code == 200
-    assert "cleanup deferred" in caplog.text
+    client.app.state.object_storage.delete.assert_awaited_once()
+    assert caplog.text.count("PHOTO_CLEANUP_FAILED") == 1
 
 
 def test_compare_and_swap_rejects_stale_revision(integration_client):
@@ -172,7 +176,7 @@ def test_account_delete_returns_reference_for_cleanup(integration_client, monkey
     photo = asyncio.run(ProfilePhotos.get(user_id)).reference
     code = request_delete_code(integration_client, headers, monkeypatch)
     cleanup = AsyncMock()
-    monkeypatch.setattr(StoredProfilePhotos, "cleanup", cleanup)
+    monkeypatch.setattr(ProfilePhotoModuleImpl, "cleanup", cleanup)
     # When the account is deleted through the authenticated route.
     response = integration_client.request(
         "DELETE",

@@ -4,9 +4,9 @@ from unittest.mock import AsyncMock, Mock
 import fakeredis.aioredis
 import pytest
 
-from app.modules.session.exceptions import InvalidCsrf, InvalidSession
-from app.modules.session.infrastructure.repository import RedisSessionRepository
-from app.modules.session.module import SessionModuleImpl
+from app.modules.auth.session.exceptions import InvalidCsrf, InvalidSession
+from app.modules.auth.session.infrastructure.repository import RedisSessionRepository
+from app.modules.auth.session.module import SessionModuleImpl
 
 
 def test_csrf_concurrent_bootstrap_expiry_renewal_and_revocation():
@@ -86,6 +86,6 @@ def test_explicit_refresh_rejects_wrong_owner_or_token_and_malformed_records():
     ],
 )
 def test_refresh_credential_precedence(sid, token, expected):
-    from app.modules.session.domain.policy import SessionPolicy
+    from app.modules.auth.session.domain.policy import SessionPolicy
 
     assert SessionPolicy.refresh_credentials(sid, token, "cookie-id", "cookie-token") == expected

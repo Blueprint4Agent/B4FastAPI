@@ -5,11 +5,13 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-import app.common.providers.database as database
+import app.infrastructure.database.provider as database
 from app.config.runtime import mail_config
-from app.models.user import User
+from app.modules.user.common.infrastructure.schema import User
 from tests.fixtures.account import request_delete_code
+from tests.fixtures.api_contract_data import AUTH_PASSWORD_POLICY_CASES
 from tests.fixtures.payload_data import (
+    INVALID_EMAIL,
     VALID_PASSWORD,
     build_login_payload,
     build_signup_payload,
@@ -25,6 +27,63 @@ async def _set_user_role_by_email(email: str, role: str) -> None:
             raise AssertionError(f"Expected user for role update was not found: {email}")
         user.role = role
         await session.commit()
+
+
+@pytest.mark.primary_data
+def test_signup_validation_error_returns_422(integration_client: TestClient):
+    """Scenario: signup rejects password that violates credential policy."""
+    client = integration_client
+
+    # Given/When: weak password is submitted.
+    response = client.post("/api/v1/auth/signup", json=build_signup_payload(password="weakpass"))
+
+    # Then: request validation fails in the credential module.
+    assert response.status_code == 422
+
+
+@pytest.mark.primary_data
+def test_signup_invalid_email_format_returns_422(integration_client: TestClient):
+    """Scenario: signup rejects invalid email format."""
+    client = integration_client
+
+    # Given/When: malformed email is submitted.
+    response = client.post("/api/v1/auth/signup", json=build_signup_payload(email=INVALID_EMAIL))
+
+    # Then: request validation fails.
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("password", "expected_fragment"),
+    AUTH_PASSWORD_POLICY_CASES,
+)
+@pytest.mark.primary_data
+def test_signup_password_policy_validation_returns_422(
+    integration_client: TestClient, password: str, expected_fragment: str
+):
+    """Scenario: signup enforces password policy branches."""
+    client = integration_client
+
+    # Given/When: policy-violating password is submitted.
+    response = client.post("/api/v1/auth/signup", json=build_signup_payload(password=password))
+
+    # Then: request is rejected with validation context.
+    assert response.status_code == 422
+    assert expected_fragment in str(response.json()).lower()
+    assert response.json()["detail"][0]["loc"] == ["body", "password"]
+    assert password not in response.text
+
+
+@pytest.mark.primary_data
+def test_login_invalid_email_format_returns_422(integration_client: TestClient):
+    """Scenario: login rejects malformed email payload."""
+    client = integration_client
+
+    # Given/When: login is attempted with malformed email.
+    response = client.post("/api/v1/auth/login", json=build_login_payload(email=INVALID_EMAIL))
+
+    # Then: request validation fails.
+    assert response.status_code == 422
 
 
 @pytest.mark.primary_data
@@ -255,6 +314,22 @@ def test_admin_stats_success_for_admin(integration_client: TestClient):
 
 @pytest.mark.primary_data
 @pytest.mark.email_enabled
+def test_invalid_account_email_never_queues_mail(email_enabled_integration_client):
+    """Scenario: malformed addresses fail before recovery or verification sends mail."""
+    # Given: both workflows are enabled.
+    client = email_enabled_integration_client
+    sent = len(client.published_mail)
+    # When: an invalid address is submitted for each workflow.
+    for endpoint in ("forgot-password", "resend-verification"):
+        response = client.post(f"/api/v1/auth/{endpoint}", json={"email": INVALID_EMAIL})
+        # Then: the address is rejected and no message is queued.
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == ["body", "email"]
+        assert len(client.published_mail) == sent
+
+
+@pytest.mark.primary_data
+@pytest.mark.email_enabled
 def test_email_enabled_signup_requires_verification_before_login(
     email_enabled_integration_client: TestClient,
 ):
@@ -345,6 +420,13 @@ def test_email_enabled_forgot_password_issues_reset_token(
     assert payload["message"]["kind"] == "password_reset"
     assert payload["message"]["language"] == "ko"
     reset_token = parse_qs(urlsplit(payload["message"]["link"]).query)["token"][0]
+    rejected = email_enabled_integration_client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": reset_token, "password": "weakpass"},
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["detail"][0]["loc"] == ["body", "password"]
+    assert reset_token not in rejected.text
     reset_password_response = email_enabled_integration_client.post(
         "/api/v1/auth/reset-password",
         json={"token": reset_token, "password": "NewValidPass1!"},
@@ -431,8 +513,9 @@ def test_delete_account_revokes_credentials_and_allows_fresh_signup(
     async def owned_counts():
         from sqlalchemy import func
 
-        from app.models.api_key import APIKey
-        from app.models.user import AuthIdentity, Credential
+        from app.modules.api_key.infrastructure.schema import APIKey
+        from app.modules.auth.credential.infrastructure.schema import Credential
+        from app.modules.auth.identity.infrastructure.schema import AuthIdentity
 
         async with database.get_db() as db:
             return [

@@ -62,7 +62,7 @@ def test_keyboard_shortcuts_persist_per_account_and_reset(integration_client):
 
 
 def test_legacy_keyboard_binding_model_remains_accepted():
-    from app.usecases.contracts.account import KeyboardShortcuts
+    from app.routers.common.types import KeyboardShortcuts
 
     legacy = KeyboardShortcuts.model_validate(
         {"toggleSidebar": ["b"], "openSettings": ["mod", "shift", "p"]}
@@ -71,8 +71,23 @@ def test_legacy_keyboard_binding_model_remains_accepted():
 
 
 @pytest.mark.primary_data
-def test_invalid_keyboard_update_preserves_confirmed_bindings(integration_client):
-    """A rejected schema update never overwrites the previously persisted bindings."""
+@pytest.mark.parametrize(
+    "keys",
+    [
+        {"toggleSidebar": [], "openSettings": ["b"]},
+        {"toggleSidebar": ["shift"], "openSettings": ["b"]},
+        {"toggleSidebar": ["b"], "openSettings": ["b"]},
+        {"toggleSidebar": ["b"], "openSettings": [","], "openProfile": ["b"]},
+        {"toggleSidebar": ["b"], "openSettings": ["mod", "p"], "openProfile": ["ctrl", "p"]},
+        {"toggleSidebar": ["mod", "b"], "openSettings": ["ctrl", "b"]},
+        {"toggleSidebar": ["mod", "ctrl", "b"], "openSettings": [","]},
+        {"toggleSidebar": ["b"]},
+        {"toggleSidebar": ["b"], "openSettings": [","], "other": ["x"]},
+        {"toggleSidebar": ["x" * 33], "openSettings": [","]},
+    ],
+)
+def test_invalid_keyboard_update_preserves_confirmed_bindings(integration_client, keys):
+    """A rejected shortcut update never overwrites the previously persisted bindings."""
     integration_client.post("/api/v1/auth/signup", json=build_signup_payload())
     login = integration_client.post("/api/v1/auth/login", json=build_login_payload())
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
@@ -85,9 +100,10 @@ def test_invalid_keyboard_update_preserves_confirmed_bindings(integration_client
     rejected = integration_client.patch(
         "/api/v1/auth/me",
         headers=headers,
-        json={"keyboard_shortcuts": {"toggleSidebar": [], "openSettings": ["b"]}},
+        json={"keyboard_shortcuts": keys},
     )
     assert rejected.status_code == 422
+    assert rejected.json()["detail"][0]["loc"][:2] == ["body", "keyboard_shortcuts"]
     assert (
         integration_client.get("/api/v1/auth/me", headers=headers).json()["keyboard_shortcuts"]
         == BINDINGS

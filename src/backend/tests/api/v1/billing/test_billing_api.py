@@ -1,14 +1,18 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.deps import get_current_user
+from app.config.runtime import billing_config
+from app.http.dependencies.authentication import get_current_user
 from app.main import register_exception_handlers
-from app.models.billing import BillingConfigResponse, BillingSetupResponse
-from app.routers.v1.billing import router
-from app.services.billing import BillingService
+from app.routers.v1.billing.account import BillingSetupResponse, router as account_router
+from app.routers.v1.billing.catalog import router as catalog_router
+from app.routers.v1.billing.invoices import router as invoice_router
+from app.routers.v1.billing.portal import router as portal_router
+from app.routers.v1.billing.subscription import router as subscription_router
 from tests.fixtures.billing_data import SETUP_REQUEST
 
 pytestmark = pytest.mark.api_test
@@ -18,28 +22,43 @@ pytestmark = pytest.mark.api_test
 def billing_app():
     app = FastAPI()
     register_exception_handlers(app)
-    app.include_router(router, prefix="/api/v1/billing")
+    app.include_router(invoice_router, prefix="/api/v1/billing")
+    app.include_router(portal_router, prefix="/api/v1/billing")
+    app.include_router(catalog_router, prefix="/api/v1/billing")
+    app.include_router(account_router, prefix="/api/v1/billing")
+    app.include_router(subscription_router, prefix="/api/v1/billing")
     return app
 
 
-def test_setup_success_passes_session_owner(billing_app, sample_user):
+def test_setup_success_passes_session_owner(billing_app, sample_user, monkeypatch):
     """Scenario: the route uses the authenticated owner and disables response caching."""
-    # Given: a fake domain service and an authenticated principal.
-    service = BillingService()
-    service.create_setup = AsyncMock(
-        return_value=BillingSetupResponse(id="cs_test_fixture", url="https://checkout.stripe.com/x")
+    # Given: a fake use case and an authenticated principal.
+    create_setup = AsyncMock(
+        return_value=SimpleNamespace(
+            result=BillingSetupResponse(id="cs_test_fixture", url="https://checkout.stripe.com/x")
+        )
     )
     billing_app.dependency_overrides[get_current_user] = lambda: sample_user
-    billing_app.dependency_overrides[BillingService] = lambda: service
+    monkeypatch.setattr("app.routers.v1.billing.account.CreateSetup.execute", create_setup)
     # When: a valid setup request is posted.
     response = TestClient(billing_app).post("/api/v1/billing/setup-sessions", json=SETUP_REQUEST)
     # Then: a hosted URL is returned and no caller-selected user is used.
     assert response.status_code == 201
     assert response.headers["cache-control"] == "no-store"
-    assert service.create_setup.call_args.args[0] == sample_user.id
+    assert create_setup.call_args.args[0].user_id == sample_user.id
 
 
-@pytest.mark.parametrize("path", ["config", "payment-methods", "setup-sessions/cs_test_fixture"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "config",
+        "plans",
+        "payment-methods",
+        "setup-sessions/cs_test_fixture",
+        "invoices",
+        "invoices/in_fixture",
+    ],
+)
 def test_billing_requires_authentication(billing_app, path):
     """Scenario: billing reads reject anonymous requests."""
     # Given/When: no bearer principal is supplied.
@@ -49,10 +68,11 @@ def test_billing_requires_authentication(billing_app, path):
     assert response.json()["detail"]["error"] == "INVALID_TOKEN"
 
 
-def test_setup_mutation_requires_authentication(billing_app):
+@pytest.mark.parametrize("path", ["setup-sessions", "portal-sessions"])
+def test_setup_mutation_requires_authentication(billing_app, path):
     """Scenario: unauthenticated requests cannot create Stripe resources."""
     # Given/When: setup creation is requested without a session.
-    response = TestClient(billing_app).post("/api/v1/billing/setup-sessions", json=SETUP_REQUEST)
+    response = TestClient(billing_app).post(f"/api/v1/billing/{path}", json=SETUP_REQUEST)
     # Then: authentication fails before service invocation.
     assert response.status_code == 401
 
@@ -93,16 +113,17 @@ def test_billing_read_validation(billing_app, sample_user, path):
     assert TestClient(billing_app).get(f"/api/v1/billing/{path}").status_code == 422
 
 
-def test_config_never_exposes_secrets(billing_app, sample_user):
+def test_config_never_exposes_secrets(billing_app, sample_user, monkeypatch):
     """Scenario: configuration permits a public key but never provider secrets."""
-    # Given: a configured service stub.
-    service = BillingService()
-    service.config = lambda: BillingConfigResponse(enabled=True, livemode=False)
+    # Given: a secret was mistakenly configured as the public key.
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
+    monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")
+    monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "sk_test_private")
     billing_app.dependency_overrides[get_current_user] = lambda: sample_user
-    billing_app.dependency_overrides[BillingService] = lambda: service
     # When/Then: configuration contains no secret, customer or redirect information.
     response = TestClient(billing_app).get("/api/v1/billing/config")
-    assert response.json() == {"enabled": True, "livemode": False, "publishable_key": None}
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"enabled": False, "livemode": False, "publishable_key": None}
 
 
 @pytest.mark.parametrize(

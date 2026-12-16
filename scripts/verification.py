@@ -245,7 +245,7 @@ def plan(root, base="HEAD", head=None, force_full=False):
             try:
                 result["consumer_check_only"] = all(
                     path == "scripts/check-frontend-contract.mjs"
-                    or path == "contracts/openapi.json"
+                    or path == "src/contracts/openapi.json"
                     and additive_contract(
                         parse_json(content(root, base, path)),
                         parse_json(content(root, head, path)),

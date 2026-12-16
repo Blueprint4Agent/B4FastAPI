@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.authorization.interface import AuthorizationModule
+from app.injection import inject
+from app.modules.auth.authorization.interface import AuthorizationModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,3 +23,15 @@ class AuthorizeUser(BaseUseCase[Input, Output]):
     async def execute(self, data: Input) -> Output:
         self._authorization.authorize(role=data.role, permission=data.permission)
         return Output()
+
+
+@inject
+async def authorize(role: str, permission: str, *, operation: AuthorizeUser) -> None:
+    await operation.execute(Input(role, permission))
+
+
+@inject
+def require_principal(
+    *, present: bool, session_only: bool = False, authorization: AuthorizationModule
+) -> None:
+    authorization.require_principal(present=present, session_only=session_only)

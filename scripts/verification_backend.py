@@ -20,6 +20,12 @@ def module_name(path):
 
 
 def domain_of(module):
+    if module == "app.routers.v1.router":
+        return None
+    if module == "app.routers.v1.api_keys":
+        return "api_key"
+    if module == "app.routers.v1.inquiries":
+        return "inquiry"
     for prefix in ("app.routers.v1.", "app.services.", "app.models.", "app.utils."):
         if module.startswith(prefix):
             return module[len(prefix) :].split(".")[0]
@@ -346,7 +352,7 @@ def backend_impact(root, base, head, paths, read):
                 tree, name, modules, modules[name].endswith("/__init__.py")
             )
             for dependency in dependencies[name]:
-                if name != "app.main":
+                if name not in {"app.main", "app.routers.v1.router"}:
                     reverse[dependency].add(name)
         reached = {module_name(path) for path in changed if path != "app/main.py"}
         pending = list(reached)

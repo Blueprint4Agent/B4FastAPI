@@ -1,15 +1,14 @@
-from collections.abc import Callable
 from datetime import datetime
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.api_key import APIKey as Row
+from app.infrastructure.database.interface import CurrentSession
 
 from ..domain.entity import APIKey, NewAPIKey
 from ..exceptions import DuplicateKeyName, KeyCreationFailed
 from ..repository import APIKeyRepository
+from .schema import APIKey as Row
 
 
 def snapshot(row: Row) -> APIKey:
@@ -26,7 +25,7 @@ def snapshot(row: Row) -> APIKey:
 
 
 class SqlAPIKeyRepository(APIKeyRepository):
-    def __init__(self, session: Callable[[], AsyncSession]):
+    def __init__(self, session: CurrentSession):
         self._session = session
 
     async def record_use(self, digest: str, now: datetime) -> int | None:
@@ -47,7 +46,7 @@ class SqlAPIKeyRepository(APIKeyRepository):
         db = self._session()
         row = Row(
             user_id=key.user_id,
-            name=key.name,
+            name=key.name.value,
             key_prefix=key.key_prefix,
             key_hash=key.key_hash,
             expires_at=key.expires_at,

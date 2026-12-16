@@ -6,11 +6,14 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.common.providers.database import get_db
 from app.config.runtime import attempts_config, mail_config, redis_config
-from app.models.user import User, Users
-from app.modules.inbox.infrastructure.repository import SqlInboxRepository
-from app.modules.session.infrastructure.repository import RedisSessionRepository
+from app.infrastructure.database.provider import get_db, transactions
+from app.injection import container
+from app.modules.auth.session.infrastructure.repository import RedisSessionRepository
+from app.modules.notification.inbox.module import InboxModuleImpl
+from app.modules.notification.mail.domain.mail import MailQueue
+from app.modules.user.common.infrastructure.schema import User
+from tests.fixtures.credentials import stored_digest
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -28,8 +31,8 @@ def test_signup_rolls_back_before_mail(email_enabled_integration_client, monkeyp
     client = email_enabled_integration_client
     payload = build_signup_payload()
 
-    async def fail(self, user_id, title, body):
-        await self._db.flush()
+    async def fail(self, user_id):
+        await transactions.current_session().flush()
         raise IntegrityError("inbox", {}, ValueError("unavailable"))
 
     async def lookup():
@@ -38,7 +41,7 @@ def test_signup_rolls_back_before_mail(email_enabled_integration_client, monkeyp
 
     # Given / When: earlier module inserts have reached the DB when inbox fails.
     with monkeypatch.context() as patch:
-        patch.setattr(SqlInboxRepository, "add_welcome", fail)
+        patch.setattr(InboxModuleImpl, "welcome", fail)
         response = client.post("/api/v1/auth/signup", json=payload)
     # Then: no partial commit, no post-commit work, and the same signup can retry.
     assert response.json()["detail"]["error"] == "SIGNUP_FAILED"
@@ -46,6 +49,27 @@ def test_signup_rolls_back_before_mail(email_enabled_integration_client, monkeyp
     assert not client.published_mail
     assert client.post("/api/v1/auth/signup", json=payload).status_code == 200
     assert len(client.published_mail) == 1
+
+
+def test_login_transports_reject_weak_passwords(integration_client):
+    """Scenario: both login forms enforce the same credential policy as signup."""
+    # Given: a registered account and a password within the length limit.
+    client = integration_client
+    signup = build_signup_payload()
+    assert client.post("/api/v1/auth/signup", json=signup).status_code == 200
+    weak = "lowercase1!"
+    # When: both login transports receive a password without an uppercase letter.
+    responses = [
+        client.post(
+            "/api/v1/auth/login", json=build_login_payload(email=signup["email"], password=weak)
+        ),
+        client.post("/api/v1/auth/token", data={"username": signup["email"], "password": weak}),
+    ]
+    # Then: both return field errors without leaking the password.
+    for response in responses:
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == ["body", "password"]
+        assert weak not in response.text
 
 
 def test_login_transports_share_attempts(integration_client, monkeypatch):
@@ -69,10 +93,10 @@ def test_revoke_failure_prevents_password_write(integration_client, monkeypatch)
     user_id = client.post("/api/v1/auth/signup", json=build_signup_payload()).json()["id"]
     login = client.post("/api/v1/auth/login", json=build_login_payload()).json()
     headers = {"Authorization": "Bearer " + login["access_token"]}
-    before = asyncio.run(Users.get_auth_user_by_id(user_id)).password_hash
+    before = asyncio.run(stored_digest(user_id))
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     sender = AsyncMock()
-    monkeypatch.setattr("app.bindings.notifications.mail_queue.enqueue_password_change", sender)
+    monkeypatch.setattr(container().resolve(MailQueue), "enqueue_password_change", sender)
     assert client.post("/api/v1/auth/me/password/code", headers=headers).status_code == 200
     monkeypatch.setattr(
         RedisSessionRepository, "revoke_all", AsyncMock(side_effect=OSError("offline"))
@@ -84,7 +108,7 @@ def test_revoke_failure_prevents_password_write(integration_client, monkeypatch)
     )
     assert result.status_code == 503
     assert result.json()["detail"]["error"] == "PASSWORD_CHANGE_FAILED"
-    assert asyncio.run(Users.get_auth_user_by_id(user_id)).password_hash == before
+    assert asyncio.run(stored_digest(user_id)) == before
 
 
 def _last_link_token(client, kind: str) -> str:
@@ -182,24 +206,29 @@ def test_inactive_user_cannot_consume_links_or_request_more(email_enabled_integr
 
 
 @pytest.mark.email_enabled
-def test_welcome_failure_preserves_activation(email_enabled_integration_client, monkeypatch):
+def test_welcome_failure_preserves_activation(
+    email_enabled_integration_client, monkeypatch, caplog
+):
     """Scenario: a failed greeting cannot roll back an activated account."""
     client = email_enabled_integration_client
     client.post("/api/v1/auth/signup", json=build_signup_payload())
     token = _last_link_token(client, "signup_verification")
     failed = AsyncMock(side_effect=OSError("offline"))
-    monkeypatch.setattr("app.bindings.notifications.mail_queue.enqueue_welcome", failed)
+    monkeypatch.setattr(container().resolve(MailQueue), "enqueue_welcome", failed)
     result = client.post("/api/v1/auth/verify-email", json={"token": token})
     assert result.status_code == 200
     failed.assert_awaited_once()
+    assert caplog.text.count("WELCOME_EMAIL_QUEUE_FAILED") == 1
     assert client.post("/api/v1/auth/login", json=build_login_payload()).status_code == 200
 
 
 def test_deletion_rollback_keeps_account_and_discards_notice(integration_client, monkeypatch):
     """Scenario: failed deletion cannot leave a pending notice or start post-commit cleanup."""
-    from app.models.notification import Notification
-    from app.modules.profile_photo.infrastructure.storage import StoredProfilePhotos
-    from app.modules.user.infrastructure.repository import SqlUserRepository
+    from app.modules.notification.outbox.infrastructure.schema import (
+        NotificationRow as Notification,
+    )
+    from app.modules.user.account.infrastructure.repository import SqlAccountRepository
+    from app.modules.user.profile_photo.module import ProfilePhotoModuleImpl
     from tests.fixtures.account import request_delete_code
 
     client = integration_client
@@ -210,7 +239,7 @@ def test_deletion_rollback_keeps_account_and_discards_notice(integration_client,
     payload = {"email": signup["email"], "code": code}
     cleanup = AsyncMock()
     revoke = AsyncMock()
-    monkeypatch.setattr(StoredProfilePhotos, "cleanup", cleanup)
+    monkeypatch.setattr(ProfilePhotoModuleImpl, "cleanup", cleanup)
     monkeypatch.setattr(RedisSessionRepository, "revoke_all", revoke)
 
     async def notice():
@@ -220,7 +249,7 @@ def test_deletion_rollback_keeps_account_and_discards_notice(integration_client,
             )
 
     staged = []
-    original = SqlUserRepository.delete
+    original = SqlAccountRepository.delete
 
     async def fail(self, user_id):
         await original(self, user_id)
@@ -230,7 +259,7 @@ def test_deletion_rollback_keeps_account_and_discards_notice(integration_client,
 
     # Given a valid code, fail after both writes reach the same database transaction.
     with monkeypatch.context() as patch:
-        patch.setattr(SqlUserRepository, "delete", fail)
+        patch.setattr(SqlAccountRepository, "delete", fail)
         response = client.request("DELETE", "/api/v1/auth/me", headers=headers, json=payload)
     # Then both writes roll back, while the external proof remains consumed.
     assert response.json()["detail"]["error"] == "ACCOUNT_DELETE_FAILED"

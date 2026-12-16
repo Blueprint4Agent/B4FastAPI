@@ -1,12 +1,14 @@
 from dataclasses import dataclass, field
 
-from app.common.transaction import transactional
 from app.common.usecase import BaseInput, BaseUseCase
-from app.modules.credential.interface import CredentialModule
-from app.modules.identity.interface import IdentityModule
-from app.modules.session.interface import SessionModule
-from app.modules.user.interface import UserModule
-from app.usecases.contracts.principal import Principal as Output
+from app.injection import inject, transactional
+from app.modules.auth.credential.interface import CredentialModule
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.auth.session.interface import SessionModule
+from app.modules.user.account.interface import AccountModule
+from app.usecases.request_access.principal import Principal as Output
+
+from .authorize_account import authorize_account
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,7 +20,7 @@ class AuthenticateUser(BaseUseCase[Input, Output]):
     def __init__(
         self,
         session: SessionModule,
-        user: UserModule,
+        user: AccountModule,
         credential: CredentialModule,
         identity: IdentityModule,
     ):
@@ -36,3 +38,10 @@ class AuthenticateUser(BaseUseCase[Input, Output]):
             has_password=await self._credential.has_password(user.id),
             oauth_providers=await self._identity.connected_providers(user.id),
         )
+
+
+@inject
+async def bearer(token: str, *, operation: AuthenticateUser) -> Output:
+    result = await operation.execute(Input(token))
+    await authorize_account(result.id)
+    return result

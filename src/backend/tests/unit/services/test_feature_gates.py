@@ -7,12 +7,45 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.common.exceptions import DomainError
-from app.common.providers.database import transactions
 from app.config.runtime import application_config, billing_config, mail_config, oauth_config
-from app.core.error.billing_exception import BillingException
+from app.infrastructure.database.provider import transactions
+from app.injection import container
 from app.main import create_app
-from app.services.billing import BillingService
-from app.usecases import account_recovery, oauth, registration, session
+from app.modules.billing.common.domain.provider import PaymentProvider
+from app.modules.billing.common.exceptions import BillingDisabled
+from app.usecases.account_recovery.request_password_reset import (
+    Input as RequestPasswordResetInput,
+    RequestPasswordReset,
+)
+from app.usecases.account_recovery.reset_password import Input as ResetPasswordInput, ResetPassword
+from app.usecases.billing_subscription.checkout_status import (
+    GetCheckoutStatus,
+    Input as GetCheckoutStatusInput,
+)
+from app.usecases.billing_subscription.subscription import (
+    GetSubscription,
+    Input as GetSubscriptionInput,
+)
+from app.usecases.oauth.complete_login import CompleteOAuthLogin, Input as CompleteOAuthLoginInput
+from app.usecases.registration.register_user import Input as RegisterUserInput, RegisterUser
+from app.usecases.registration.resend_verification_email import (
+    Input as ResendVerificationEmailInput,
+    ResendVerificationEmail,
+)
+from app.usecases.registration.verify_email import Input as VerifyEmailInput, VerifyEmail
+from app.usecases.session.refresh_token import Input as RefreshTokenInput, RefreshToken
+
+OAUTH_CALLBACK = dict(
+    provider="google",
+    code="code",
+    state="state",
+    redirect_uri="https://example.com/callback",
+    ip="127.0.0.1",
+    agent=None,
+    language="en",
+)
+
+payments = container().resolve(PaymentProvider)
 
 
 @pytest.mark.parametrize("billing", [False, True])
@@ -31,18 +64,59 @@ def test_login_disabled_blocks_entry_operations(monkeypatch, operation):
 
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     forbidden = AsyncMock(side_effect=AssertionError("Disabled operation reached I/O"))
-    monkeypatch.setattr(transactions, "execute", forbidden)
-    from app.common.providers.redis import redis_manager
+    monkeypatch.setattr(
+        transactions, "scope", Mock(side_effect=AssertionError("Unexpected transaction"))
+    )
+    from app.infrastructure.redis.provider import redis_manager
 
     monkeypatch.setattr(redis_manager, "get_client", forbidden)
     operations = {
-        "signup": lambda: registration.signup(Mock()),
-        "refresh": lambda: session.refresh(Mock()),
-        "verify": lambda: registration.verify(Mock()),
-        "reset": lambda: account_recovery.reset(Mock()),
-        "forgot": lambda: account_recovery.request_reset(Mock()),
-        "resend": lambda: registration.resend(Mock()),
-        "oauth": lambda: oauth.complete(Mock(provider="google")),
+        "signup": lambda: (
+            container()
+            .resolve(RegisterUser)
+            .execute(
+                RegisterUserInput(
+                    email="user@example.com", name="Test", password="Password123!", language="en"
+                )
+            )
+        ),
+        "refresh": lambda: (
+            container()
+            .resolve(RefreshToken)
+            .execute(
+                RefreshTokenInput(
+                    session_id=None,
+                    refresh_token=None,
+                    user_id=None,
+                    cookie_session_id=None,
+                    cookie_token=None,
+                    csrf=None,
+                )
+            )
+        ),
+        "verify": lambda: (
+            container().resolve(VerifyEmail).execute(VerifyEmailInput(token="token", language="en"))
+        ),
+        "reset": lambda: (
+            container()
+            .resolve(ResetPassword)
+            .execute(ResetPasswordInput(token="token", password="Password123!"))
+        ),
+        "forgot": lambda: (
+            container()
+            .resolve(RequestPasswordReset)
+            .execute(RequestPasswordResetInput(email="user@example.com", language="en"))
+        ),
+        "resend": lambda: (
+            container()
+            .resolve(ResendVerificationEmail)
+            .execute(ResendVerificationEmailInput(email="user@example.com", language="en"))
+        ),
+        "oauth": lambda: (
+            container()
+            .resolve(CompleteOAuthLogin)
+            .execute(CompleteOAuthLoginInput(**OAUTH_CALLBACK))
+        ),
     }
     # When/Then: all entry operations reject before side effects.
     with pytest.raises(DomainError) as error:
@@ -56,13 +130,15 @@ def test_email_disabled_preserves_verification_token(monkeypatch):
     # Given: email is off but ordinary login remains available.
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", True)
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
-    consume = AsyncMock()
-    monkeypatch.setattr(transactions, "execute", consume)
+    consume = Mock()
+    monkeypatch.setattr(transactions, "scope", consume)
     # When/Then: direct verification cannot consume a token or change a user.
     with pytest.raises(DomainError) as error:
-        asyncio.run(registration.verify(registration.VerifyInput("token", "en")))
+        asyncio.run(
+            container().resolve(VerifyEmail).execute(VerifyEmailInput(token="token", language="en"))
+        )
     assert error.value.code == "EMAIL_DISABLED"
-    consume.assert_not_awaited()
+    consume.assert_not_called()
 
 
 def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
@@ -72,14 +148,19 @@ def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
     consume = AsyncMock()
     exchange = AsyncMock()
     monkeypatch.setattr(
-        "app.modules.oauth.infrastructure.repository.RedisOAuthStateRepository.consume", consume
+        "app.modules.auth.oauth.infrastructure.repository.RedisOAuthStateRepository.consume",
+        consume,
     )
     monkeypatch.setattr(
-        "app.modules.oauth.infrastructure.provider.HttpOAuthProvider.fetch_identity", exchange
+        "app.modules.auth.oauth.infrastructure.provider.HttpOAuthProvider.fetch_identity", exchange
     )
     # When/Then: a previously issued callback cannot start a provider exchange.
     with pytest.raises(DomainError) as error:
-        asyncio.run(oauth.complete(Mock(provider="google")))
+        asyncio.run(
+            container()
+            .resolve(CompleteOAuthLogin)
+            .execute(CompleteOAuthLoginInput(**OAUTH_CALLBACK))
+        )
     assert error.value.code == "OAUTH_PROVIDER_NOT_ENABLED"
     consume.assert_not_awaited()
     exchange.assert_not_awaited()
@@ -89,15 +170,16 @@ def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
 def test_billing_disabled_skips_provider(monkeypatch, operation):
     # Given: one switch disables all payment and subscription operations.
     monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
-    service = BillingService()
     provider = Mock(side_effect=AssertionError("Provider must not be constructed"))
-    monkeypatch.setattr(service, "_provider", provider)
+    monkeypatch.setattr(payments, "session", provider)
     # When/Then: subscription reads and checkout returns reject without provider I/O.
-    with pytest.raises(BillingException) as error:
+    with pytest.raises(BillingDisabled) as error:
         asyncio.run(
-            service.subscription(1)
+            container().resolve(GetSubscription).execute(GetSubscriptionInput(1))
             if operation == "subscription"
-            else service.checkout_status(1, "cs_fixture")
+            else container()
+            .resolve(GetCheckoutStatus)
+            .execute(GetCheckoutStatusInput(1, "cs_fixture"))
         )
-    assert error.value.code.error == "BILLING_DISABLED"
+    assert error.value.code == "BILLING_DISABLED"
     provider.assert_not_called()

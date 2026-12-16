@@ -1,8 +1,6 @@
-# Stripe and Link registration foundation
+# Billing and subscriptions
 
-Korean: [카드 등록 기본 구성](ko/billing.md).
-
-This phase saves a payment method without creating a charge or subscription. The app
+Setup mode saves a payment method without creating a charge or subscription. The app
 creates a Stripe-hosted Checkout Session in `setup` mode with `card` and `link`.
 Stripe handles card entry, authentication and storage. The backend stores only a
 customer ID, random creation identity, mode and timestamp. No PAN/CVC/client secret
@@ -56,6 +54,7 @@ Keys act as their owner; existing keys gain billing access without reissuance.
 When both credentials are sent, both must be valid and identify the same user.
 In Swagger, clear expired OAuth2 authorization before testing only an API key.
 `GET /config` under `/api/v1/billing` exposes `enabled`, `livemode` and optional `publishable_key`; secret keys remain server-only.
+A missing publishable key or a key without the expected mode-specific public prefix is returned as `null`. Configuration reads never contact Stripe.
 Disabled configuration gives `BILLING_DISABLED` (503) on provider operations;
 enabled but incomplete configuration now aborts startup before serving requests;
 provider failures/timeouts become sanitized `BILLING_UNAVAILABLE` (502). A foreign or
@@ -76,19 +75,12 @@ Stripe remains authoritative. Card/Link, profile and invoice operations use Stri
 subscription GET reads a stored snapshot synchronized by signed webhooks, confirmed
 mutations/checkout returns and Beat reconciliation. Native profile/card editing and invoice
 history are implemented. Tier-specific application entitlement enforcement is not implemented.
-See Stored subscription state below and the [issue #93 audit](billing-audit-93.md).
+See Stored subscription state below.
 
 Local user deletion cascades local customer mappings but **does not delete Stripe customers
 or detach saved methods**. Operators own remote data retention/reconciliation; automated
 remote cleanup and its durable retry workflow must be designed before production launch.
 No live Stripe account or end-to-end provider registration is verified by mocked tests.
-
-## References
-
-- [Stripe: save payment details with Checkout](https://docs.stripe.com/payments/checkout/save-and-reuse)
-- [Stripe: Link with Checkout](https://docs.stripe.com/payments/link/checkout-link)
-- [Stripe Python SDK](https://github.com/stripe/stripe-python)
-- [Stripe test cards](https://docs.stripe.com/testing)
 
 ## Stripe startup verification
 
@@ -113,96 +105,6 @@ The probe verifies authentication/connectivity and Checkout **read** permission;
 It does not prove write permissions, Link eligibility/enabling, live account activation,
 return URL reachability or successful card registration; complete the sandbox flow too.
 Read API reference: [List Checkout Sessions](https://docs.stripe.com/api/checkout/sessions/list).
-
-## Request and response examples
-
-Illustrative schema-correct payloads; IDs and URLs are not usable provider objects. The registration calls below can use this header.
-
-```http
-X-API-Key: <APPLICATION_API_KEY>
-```
-
-1. `GET /api/v1/billing/config` → **200**
-
-```json
-{ "enabled": true, "livemode": false }
-```
-
-2. `POST /api/v1/billing/setup-sessions` → **201**
-
-Request:
-
-```json
-{ "request_id": "9a3f996f-7e30-4be4-8d74-86f4d8366b29" }
-```
-
-Response:
-
-```json
-{ "id": "cs_test_example", "url": "https://checkout.stripe.com/c/pay/example" }
-```
-
-3. `GET /api/v1/billing/setup-sessions/cs_test_example` → **200**
-
-```json
-{ "id": "cs_test_example", "status": "complete", "registered": true }
-```
-
-4. `GET /api/v1/billing/payment-methods?method_type=card&limit=20` → **200**
-
-```json
-{
-    "items": [
-        {
-            "id": "pm_example",
-            "type": "card",
-            "brand": "visa",
-            "last4": "4242",
-            "exp_month": 12,
-            "exp_year": 2030
-        }
-    ],
-    "has_more": false,
-    "next_cursor": null
-}
-```
-
-`GET /api/v1/billing/payment-methods?method_type=link` → **200**
-
-```json
-{
-    "items": [
-        {
-            "id": "pm_linkexample",
-            "type": "link",
-            "brand": null,
-            "last4": null,
-            "exp_month": null,
-            "exp_year": null
-        }
-    ],
-    "has_more": false,
-    "next_cursor": null
-}
-```
-
-Empty:
-
-```json
-{ "items": [], "has_more": false, "next_cursor": null }
-```
-
-Invalid API key → **401**:
-
-```json
-{ "detail": { "error": "API_KEY_INVALID", "message": "Invalid API key." } }
-```
-
-Open the returned URL to finish hosted registration. Reuse request_id only for retries of the same action. Status may also be open or expired, with registered=false; trust registered, not status alone. With has_more=true, pass next_cursor as starting_after. Disabled billing returns config enabled=false, while provider calls return 503 BILLING_DISABLED. Other failures: 403 API_KEY_USER_MISMATCH, 404 BILLING_NOT_FOUND, 409 BILLING_RECONCILIATION_REQUIRED, 422 validation, 502 BILLING_UNAVAILABLE.
-
-The plans screen uses a compact currency dropdown above the cards at the upper right. Card/Link registration is available only in Settings Billing; plan selection has no registration action.
-
-Billing reuses the existing settings header/content spacing and row surfaces; frontend browser checks compare its geometry with General settings.
 
 ## Subscription Checkout
 
@@ -311,7 +213,6 @@ A successful mutation updates the shared subscription snapshot for every mounted
 avatar shows an accessible compact tier mark; the expanded profile menu shows the
 full name above email with stronger weight and tier text treatment. No feature quota or tier-specific application authorization is introduced by the profile badge.
 
-
 ## Native history and lifecycle mail
 
 Invoice history uses an in-app paginated modal with detail views; only the explicit receipt action opens Stripe in a new tab. Cursor/detail IDs require customer and mode ownership. Card, Link, profile and invoice reads have independent retry states.
@@ -332,6 +233,6 @@ Run a Celery worker plus one Beat: billing reconciliation runs every five minute
 
 Frontend SubscriptionSnapshotProvider shares one in-memory snapshot per signed-in account across sidebar and pages. Mounts use that snapshot; no focus, online-event or timer polling runs. Mutation responses replace it directly, verified checkout return and explicit reload fetch DB state, and account changes discard it. External/dashboard changes become visible on an explicit reload or new browser session after webhook synchronization. Keep webhook delivery and worker/Beat running; a stored snapshot does not synchronize itself.
 
-See [lifecycle mail operations](lifecycle-mail.md) for the current event policy, provider locale selection, five-claim crash budget, privacy and operator recovery.
+See [lifecycle mail operations](infrastructure.md#event-policy) for the current event policy, provider locale selection, five-claim crash budget, privacy and operator recovery.
 
 Billing tests isolate subscription checkout return URLs using localhost fixtures, so registration tests work without a developer `.env`. Provider access remains disabled by default and tests explicitly opt in with mocks. Invalid configuration cases override the fixture values.

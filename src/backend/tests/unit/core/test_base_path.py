@@ -9,8 +9,9 @@ from fastapi.testclient import TestClient
 import app.main as main_module
 from app.config.base_path import normalize_base_path
 from app.config.runtime import application_config
-from app.routers.frontend import validate_frontend_path
-from app.utils.cookies import clear_refresh_cookies, get_refresh_cookie_value, set_refresh_cookies
+from app.http.dependencies.cookies import get_refresh_cookie_value
+from app.http.frontend import validate_frontend_path
+from app.http.responses.cookies import clear_refresh_cookies, set_refresh_cookies
 
 
 @pytest.mark.parametrize("path", ["alpha", "//alpha", "/a//b", "/a/../b", "/a%2fb", "/a?b", "/a#b"])
@@ -149,7 +150,7 @@ def test_same_artifact_runtime_documents(tmp_path, monkeypatch, prefix):
 
 
 def test_static_discovery_keeps_fragment_links_document_local(tmp_path):
-    from app.routers.frontend import RuntimeStaticFiles
+    from app.http.frontend import RuntimeStaticFiles
 
     (tmp_path / "deployment-path.json").write_text(json.dumps({"version": 2, "mode": "runtime"}))
     document = tmp_path / "index.html"

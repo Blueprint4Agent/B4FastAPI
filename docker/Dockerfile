@@ -1,7 +1,7 @@
 FROM python:3.12-slim AS project_branding
 WORKDIR /workspace
 COPY project*.json ./
-COPY branding/ ./branding/
+COPY assets/branding/ ./assets/branding/
 COPY scripts/project_identity.py ./scripts/project_identity.py
 RUN python scripts/project_identity.py --output /out
 

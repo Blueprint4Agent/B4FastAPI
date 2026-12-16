@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from app.models.user import Users
-from app.usecases.contracts.account import UserRole
+from app.cli.manage_user_role import change_role
+from app.routers.common.types import UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -70,7 +70,7 @@ def test_admin_routes_accept_keys_but_enforce_owner_role(integration_client, cre
         "current_role": "user",
     }
     # When: the database role changes without reissuing the key.
-    asyncio.run(Users.update_user_role(user_id=user_id, role=UserRole.ADMIN))
+    asyncio.run(change_role(str(build_signup_payload()["email"]), UserRole.ADMIN))
     # Then: role is read from the current owner, not embedded in the key.
     assert integration_client.get(path, headers=key).status_code == 200
     assert {"APIKeyHeader": []} in integration_client.app.openapi()["paths"][path]["get"][
@@ -86,9 +86,11 @@ def test_general_routes_accept_api_key_and_mixed_invalid_bearer_is_rejected(
     _, key, _ = credentials
 
     async def finite_stream(**kwargs):
-        yield "event: connected\ndata: {}\n\n"
+        from app.infrastructure.realtime.events import build_realtime_event
 
-    monkeypatch.setattr("app.usecases.events.stream_user_events", finite_stream)
+        yield build_realtime_event("connected"), None
+
+    monkeypatch.setattr("app.infrastructure.realtime.provider.stream_user_events", finite_stream)
     # When/Then: the ordinary operations accept API-key authentication.
     client = integration_client
     assert client.get("/api/v1/auth/me", headers=key).status_code == 200
@@ -241,7 +243,7 @@ def test_manager_can_read_directory_but_cannot_use_admin_routes(integration_clie
     """Scenario: both authentication methods enforce the same manager privileges."""
     # Given: credentials issued before the owner became a manager.
     bearer, key, user_id = credentials
-    asyncio.run(Users.update_user_role(user_id=user_id, role=UserRole.MANAGER))
+    asyncio.run(change_role(str(build_signup_payload()["email"]), UserRole.MANAGER))
     for headers in (bearer, key):
         # When: a manager reads the directory and requests administrator operations.
         for path in ADMIN_PATHS:

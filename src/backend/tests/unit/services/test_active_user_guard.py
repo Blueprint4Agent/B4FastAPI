@@ -5,14 +5,15 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from app.models import api_key  # noqa: F401 - register the existing User.api_keys mapping
-from app.modules.credential.domain.password import NewPassword
-from app.modules.user.domain.entity import User
-from app.modules.user.exceptions import EmailNotVerified, InvalidCredentials, InvalidRegistration
-from app.modules.user.infrastructure.repository import SqlUserRepository
-from app.modules.user.interface import UserInfo
-from app.modules.user.module import UserModuleImpl
-from app.modules.user.repository import UserRepository
+from app.common.domain.email import InvalidEmail
+from app.modules.auth.credential.domain.password import Password
+from app.modules.auth.credential.exceptions import InvalidPassword
+from app.modules.user.account.domain.entity import User
+from app.modules.user.account.exceptions import EmailNotVerified, InvalidCredentials
+from app.modules.user.account.infrastructure.repository import SqlAccountRepository
+from app.modules.user.account.interface import UserInfo
+from app.modules.user.account.module import AccountModuleImpl
+from app.modules.user.account.repository import AccountRepository
 from app.usecases.my_account.change_password import ChangePassword, Input
 
 
@@ -35,10 +36,12 @@ def account(*, active: bool) -> User:
 @pytest.mark.parametrize("row", [None, account(active=False)])
 def test_unavailable_account_stops_password_change_before_external_work(row):
     """Scenario: the module rejects missing or inactive accounts before proof consumption."""
-    repository = AsyncMock(spec=UserRepository)
+    repository = AsyncMock(spec=AccountRepository)
     repository.find_by_id.return_value = row
     credential, verification, session = AsyncMock(), AsyncMock(), AsyncMock()
-    operation = ChangePassword(UserModuleImpl(repository), credential, verification, session)
+    operation = ChangePassword(
+        AccountModuleImpl(repository), credential, verification, session, Mock()
+    )
 
     with pytest.raises(InvalidCredentials):
         asyncio.run(operation.execute(Input(user_id=7, code="123456", password="NewPassword1!")))
@@ -50,8 +53,8 @@ def test_unavailable_account_stops_password_change_before_external_work(row):
 
 
 def test_user_module_applies_login_policy_and_only_returns_public_info():
-    repository = AsyncMock(spec=UserRepository)
-    module = UserModuleImpl(repository)
+    repository = AsyncMock(spec=AccountRepository)
+    module = AccountModuleImpl(repository)
     repository.find_by_id.return_value = account(active=False)
     assert asyncio.run(module.login(7, verification_required=True)) is None
     repository.find_by_id.return_value = account(active=True)
@@ -62,15 +65,15 @@ def test_user_module_applies_login_policy_and_only_returns_public_info():
 
 
 def test_registration_and_password_policies_run_without_http():
-    repository = AsyncMock(spec=UserRepository)
-    with pytest.raises(InvalidRegistration):
+    repository = AsyncMock(spec=AccountRepository)
+    with pytest.raises(InvalidEmail):
         asyncio.run(
-            UserModuleImpl(repository).create("invalid", "Example", verification_required=True)
+            AccountModuleImpl(repository).create("invalid", "Example", verification_required=True)
         )
     repository.create.assert_not_awaited()
-    with pytest.raises(ValueError):
-        NewPassword("weakpassword")
-    assert NewPassword("A1!" + "x" * 21).value.endswith("x" * 21)
+    with pytest.raises(InvalidPassword):
+        Password("weakpassword")
+    assert Password("A1!" + "x" * 21).value.endswith("x" * 21)
 
 
 @pytest.mark.parametrize("dialect", ["sqlite", "postgresql"])
@@ -78,13 +81,13 @@ def test_only_change_guard_requests_write_protection(dialect):
     """Scenario: ordinary reads remain separate from the protected account check."""
     db = Mock(scalar=AsyncMock(return_value=None), execute=AsyncMock())
     db.get_bind.return_value.dialect.name = dialect
-    repository = SqlUserRepository(lambda: db)
+    repository = SqlAccountRepository(lambda: db)
     assert asyncio.run(repository.find_by_id(7)) is None
     db.execute.assert_not_awaited()
     query = db.scalar.await_args.args[0]
     assert "FOR UPDATE" not in str(query.compile(dialect=postgresql.dialect()))
 
-    protected = SqlUserRepository(lambda: db, for_change=True)
+    protected = SqlAccountRepository(lambda: db, for_change=True)
     assert asyncio.run(protected.find_by_id(7)) is None
     if dialect == "sqlite":
         db.execute.assert_awaited_once()

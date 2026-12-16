@@ -5,11 +5,11 @@ from unittest.mock import AsyncMock
 import bcrypt
 import pytest
 
-from app.modules.credential.domain.entity import Credential
-from app.modules.credential.infrastructure import password_hasher
-from app.modules.credential.module import CredentialModuleImpl
-from app.modules.credential.repository import CredentialRepository
-from app.modules.login_attempt.domain.policy import LoginAttemptPolicy
+from app.modules.auth.credential.domain.entity import Credential
+from app.modules.auth.credential.infrastructure import password_hasher
+from app.modules.auth.credential.module import CredentialModuleImpl
+from app.modules.auth.credential.repository import CredentialRepository
+from app.modules.auth.login_attempt.domain.policy import LoginAttemptPolicy
 
 
 @pytest.mark.parametrize(("failures", "remaining"), [(0, 3), (2, 1), (3, 0), (4, 0)])

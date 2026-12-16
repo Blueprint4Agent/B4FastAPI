@@ -4,9 +4,9 @@ from unittest.mock import AsyncMock
 import fakeredis.aioredis
 import pytest
 
-from app.modules.verification.exceptions import InvalidLink
-from app.modules.verification.infrastructure.repository import RedisVerificationRepository
-from app.modules.verification.module import VerificationModuleImpl
+from app.modules.auth.verification.exceptions import InvalidLink
+from app.modules.auth.verification.infrastructure.repository import RedisVerificationRepository
+from app.modules.auth.verification.module import VerificationModuleImpl
 
 
 @pytest.mark.parametrize("reset", [True, False])

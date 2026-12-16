@@ -1,19 +1,25 @@
-from app.bindings.oauth import enabled_providers
-from app.common.usecase import errors
-from app.usecases.contracts.oauth import (
-    OAuthProvider,
-    OAuthProviderPublicConfig,
-    OAuthProvidersResponse,
-)
+from dataclasses import dataclass
+
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.oauth.interface import OAuthSettings
 
 
-@errors("LOGIN_DISABLED", "OAUTH_PROVIDER_CONFIG_INVALID")
-def providers() -> OAuthProvidersResponse:
-    return OAuthProvidersResponse(
-        providers=[
-            OAuthProviderPublicConfig(
-                provider=OAuthProvider(name), start_path=f"/api/v1/auth/oauth/{name}/start"
-            )
-            for name in enabled_providers()
-        ]
-    )
+@dataclass(frozen=True, slots=True)
+class Input(BaseInput):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class Output(BaseOutput):
+    providers: tuple[str, ...]
+
+
+class ListProviders(BaseUseCase[Input, Output]):
+    def __init__(self, access: AccessSettings, settings: OAuthSettings):
+        self._access = access
+        self._settings = settings
+
+    async def execute(self, data: Input) -> Output:
+        self._access.require_login()
+        return Output(tuple(self._settings.enabled_providers()))

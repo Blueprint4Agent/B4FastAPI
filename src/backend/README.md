@@ -3,22 +3,21 @@
 This is a minimal quick-reference guide for backend contributors.
 For full engineering rules, follow `src/backend/BACKEND.md`.
 For backend test engineering rules, follow `src/backend/TEST.md`.
-Localized docs rule: place translations under `docs/<locale>/backend/`.
-Current locale example (`ko`): `docs/ko/backend/README.md`, `docs/ko/backend/BACKEND.md`, `docs/ko/backend/TEST.md`.
 
-## 1) Core Rules
+## Core rules
 
-- Layering pattern: `Router -> Service -> Repository -> DB`
-- Relational sessions, CRUD, commits/rollbacks and SQLAlchemy error interpretation belong to repositories; services orchestrate repository results. Redis is outside this boundary.
-- Interface review distinguishes business boundary violations from enum/status/policy consistency. Account routers parse HTTP and call public use cases; other services must not use private implementation.
+- Follow [Router → Use case → Module → Repository](../../notes/architecture.md).
+- Use cases coordinate public module operations. Keep SQL, ORM writes and driver errors
+  in repository adapters. Shared transaction infrastructure manages cross-module writes.
+- Keep transport models in routers, policies in domain code and implementation discovery in `app/injection.py`.
 - Define settings in the owning infrastructure config and bind them in `app/config/runtime.py`.
 - If schema/models change, Alembic migration updates are required
-- RBAC is enforced via dependencies in `app/deps.py` (for example admin-only guards)
+- RBAC is enforced via dependencies in `app/http/dependencies/authentication.py` (for example admin-only guards)
 - In `LOGIN_ENABLED=false` bootstrap mode, bootstrap user is provisioned/promoted as `admin`
 - On startup, backend runs Alembic `upgrade head` against the active `DATABASE_URL` only (no downgrade path)
 - API keys track cumulative usage (`request_count`) and optional expiration (`expires_at`)
 - Realtime SSE stream is available at `/api/v1/events/stream` with heartbeat and Redis Pub/Sub fan-out
-- Authentication mail runs in a standalone Celery worker; see [setup and migration](CELERY.md).
+- Authentication mail runs in a standalone Celery worker; see [setup and migration](../../notes/infrastructure.md).
 - Auth email templates are localized by request `Accept-Language` (`en`/`ko`) and propagated through the mail queue payload
 - For auth mail language, `X-App-Language` header has priority over `Accept-Language`
 - Every HTTP response includes request correlation headers (`X-Request-ID`, `X-Trace-ID`) and backend logs include the same context values
@@ -29,18 +28,9 @@ Current locale example (`ko`): `docs/ko/backend/README.md`, `docs/ko/backend/BAC
 
 ```mermaid
 flowchart LR
-    R[Router app/routers/v1/*]
-    S[Service app/services/*]
-    U[Util app/utils/*]
-    P[Repository app/models/*]
-    D[(Database)]
-    X[External MSA/API]
-
-    R --> S
-    S --> U
-    S --> P
-    P --> D
-    S --> X
+    R[Router] --> U[Use case] --> M[Module]
+    M --> P[Repository] --> D[(DB)]
+    M --> A[Adapter] --> X[Provider]
 ```
 
 ## 2) Setup
@@ -166,7 +156,7 @@ Also verify:
 
 ## 7) Migration and Data Operations
 
-- Migration failure handling: `src/backend/MIGRATION_ROLLFORWARD.md`
+- Migration failure handling: `src/backend/DB_BACKUP_RESTORE.md`
 - DB backup/restore runbook: `src/backend/DB_BACKUP_RESTORE.md`
 - Alembic revision rule:
 1. `revision` format: `NNNN_snake_case`

@@ -9,13 +9,19 @@ import pytest
 import stripe
 from sqlalchemy import update
 
-from app.common.providers.database import get_db
 from app.config.runtime import billing_config
-from app.models.billing import BillingCheckout, BillingCheckouts
-from app.services.billing import BillingService
+from app.infrastructure.database.provider import get_db
+from app.injection import container
+from app.modules.billing.checkout.infrastructure.schema import BillingCheckout
+from app.modules.billing.checkout.repository import CheckoutRepository
+from app.usecases.billing_subscription.sync_subscription import sync_subscription
+from app.usecases.startup.initialize_billing import initialize_billing
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
+
+billing_repository = container().resolve(CheckoutRepository)
+
 
 pytestmark = pytest.mark.primary_data
 FORM = {**SETUP_REQUEST, "plan": "monthly", "currency": "krw"}
@@ -104,6 +110,7 @@ def test_catalog_checkout_and_verified_return(integration_client, provider, auth
     assert client.get("/api/v1/billing/subscription", headers=headers).json()["plan"] == "free"
     catalog = client.get("/api/v1/billing/plans", headers=headers)
     assert catalog.status_code == 200
+    assert catalog.headers["cache-control"] == "no-store"
     assert len(catalog.json()["prices"]) == 4
     # When: duplicate actions, including another client UUID, create checkout.
     for request_id in (FORM["request_id"], "ba0e57ca-066b-4dc3-bdd5-e25fa94fdf74"):
@@ -173,7 +180,10 @@ def test_reservation_races_and_ambiguous_retry(integration_client, provider):
 
     async def reserve():
         return await asyncio.gather(
-            *[BillingCheckouts.reserve(owner, False, "price_monthly_krw") for _ in range(4)]
+            *[
+                billing_repository.reserve_checkout(owner, False, "price_monthly_krw")
+                for _ in range(4)
+            ]
         )
 
     rows = asyncio.run(reserve())
@@ -233,6 +243,11 @@ def test_wrong_provider_price_fails_closed(integration_client, provider, overrid
         price[key] = stripe_object(**value) if isinstance(value, dict) else value
     provider.v1.prices.retrieve_async.side_effect = None
     provider.v1.prices.retrieve_async.return_value = price
+    catalog = integration_client.get("/api/v1/billing/plans", headers=headers)
+    assert (
+        catalog.status_code == 503
+        and catalog.json()["detail"]["error"] == "BILLING_PLAN_UNAVAILABLE"
+    )
     result = integration_client.post(
         "/api/v1/billing/checkout-sessions", headers=headers, json=FORM
     )
@@ -254,10 +269,10 @@ def test_unknown_subscription_and_pagination_never_look_free(integration_client,
     provider.v1.subscriptions.list_async.return_value.has_more = True
     # Provider changes are reconciled by synchronization, not every GET.
     owner = integration_client.get("/api/v1/auth/me", headers=headers).json()["id"]
-    from app.core.error.billing_exception import BillingException
+    from app.modules.billing.common.exceptions import ReconciliationRequired
 
-    with pytest.raises(BillingException):
-        asyncio.run(BillingService().sync_subscription(owner))
+    with pytest.raises(ReconciliationRequired):
+        asyncio.run(sync_subscription(owner))
     # A failed synchronization cannot turn the last known unknown plan into Free.
     assert (
         integration_client.get("/api/v1/billing/subscription", headers=headers).json()["plan"]
@@ -267,7 +282,7 @@ def test_unknown_subscription_and_pagination_never_look_free(integration_client,
 
 def test_startup_validates_recurring_prices(provider):
     # Given/When: subscription-enabled startup performs read-only price validation.
-    asyncio.run(BillingService().initialize())
+    asyncio.run(initialize_billing())
     # Then: every price is checked and no customer or checkout is created.
     assert provider.v1.prices.retrieve_async.await_count == 4
     provider.v1.customers.create_async.assert_not_called()
@@ -312,7 +327,9 @@ def test_checkout_requires_expanded_subscription_mode(integration_client, provid
     assert response.json()["paid"] is False
 
 
-def test_multiple_subscriptions_persist_nonpurchasable_unknown(integration_client, provider):
+def test_multiple_subscriptions_persist_nonpurchasable_unknown(
+    integration_client, provider, caplog
+):
     """Scenario: ambiguous provider subscriptions cannot advertise absence of a subscription."""
     # Given: two active subscriptions belonging to the same customer.
     headers = login(integration_client)
@@ -329,6 +346,7 @@ def test_multiple_subscriptions_persist_nonpurchasable_unknown(integration_clien
     snapshot = response.json()
     assert snapshot["plan"] == "unknown"
     assert snapshot["status"] == "reconciliation_required"
+    assert caplog.text.count("BILLING_RECONCILIATION_REQUIRED") == 1
     assert snapshot["has_subscription"] is True
     assert snapshot["can_manage"] is False
     assert (
@@ -340,3 +358,35 @@ def test_multiple_subscriptions_persist_nonpurchasable_unknown(integration_clien
         ).status_code
         == 409
     )
+
+
+def test_disabled_catalog_skips_payment_session(integration_client, provider, monkeypatch):
+    # Given: billing is disabled after startup.
+    headers = login(integration_client)
+    monkeypatch.setattr(billing_config, "STRIPE_ENABLED", False)
+    constructor = AsyncMock(side_effect=AssertionError("unexpected payment session"))
+    monkeypatch.setattr(stripe, "StripeClient", constructor)
+    # When/Then: reads are local and catalog prices are empty.
+    response = integration_client.get("/api/v1/billing/plans", headers=headers)
+    assert response.json() == {"enabled": False, "livemode": False, "prices": []}
+    constructor.assert_not_called()
+
+
+def test_catalog_provider_failure_is_sanitized(integration_client, provider, monkeypatch):
+    # Given: configuration is valid and a price lookup fails.
+    headers = login(integration_client)
+    monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "pk_test_public")
+    provider.v1.prices.retrieve_async.side_effect = stripe.APIConnectionError("private failure")
+    # When/Then: local settings still work and plans never expose the provider message.
+    settings = integration_client.get("/api/v1/billing/config", headers=headers)
+    assert settings.json() == {
+        "enabled": True,
+        "livemode": False,
+        "publishable_key": "pk_test_public",
+    }
+    provider.v1.prices.retrieve_async.assert_not_awaited()
+    response = integration_client.get("/api/v1/billing/plans", headers=headers)
+    assert (
+        response.status_code == 502 and response.json()["detail"]["error"] == "BILLING_UNAVAILABLE"
+    )
+    assert "private failure" not in response.text

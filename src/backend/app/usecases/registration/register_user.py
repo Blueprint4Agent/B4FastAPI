@@ -1,22 +1,28 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from app.common.transaction import transactional
+from app.common.domain.email import Email
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.credential.interface import CredentialModule
-from app.modules.identity.interface import IdentityModule
-from app.modules.inbox.interface import InboxModule
-from app.modules.notification.interface import NotificationModule
-from app.modules.user.interface import UserModule
-from app.modules.verification.interface import VerificationModule
+from app.injection import transactional
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.credential.interface import CredentialModule
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.auth.verification.interface import VerificationModule
+from app.modules.notification.inbox.interface import InboxModule
+from app.modules.notification.mail.interface import MailModule
+from app.modules.user.account.exceptions import InvalidRegistration
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)
 class Input(BaseInput):
-    email: str
+    email: Email
     name: str
     password: str = field(repr=False)
     language: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "email", Email.parse(self.email))
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,36 +38,39 @@ class Output(BaseOutput):
 class RegisterUser(BaseUseCase[Input, Output]):
     def __init__(
         self,
-        user: UserModule,
+        user: AccountModule,
         credential: CredentialModule,
         identity: IdentityModule,
         inbox: InboxModule,
         verification: VerificationModule,
-        notification: NotificationModule,
+        mail: MailModule,
         *,
-        verification_required: bool,
+        access: AccessSettings,
     ):
-        self._verification_required = verification_required
+        self._verification_required = access.email
         self._user = user
         self._credential = credential
         self._identity = identity
         self._inbox = inbox
         self._verification = verification
-        self._notification = notification
+        self._mail = mail
+        self._access = access
 
-    @transactional
+    def before_execute(self, data: Input) -> None:
+        self._access.require_login()
+
+    @transactional(integrity_error=InvalidRegistration)
     async def execute(self, data: Input) -> Output:
+        create_password = self._credential.prepare_create(data.password)
         user = await self._user.create(
             data.email, data.name, verification_required=self._verification_required
         )
-        await self._credential.create(user.id, data.password)
-        await self._identity.register_email(user.id, user.email)
+        await create_password(user.id)
+        await self._identity.register_email(user.id, data.email)
         await self._inbox.welcome(user.id)
         return Output(user.id, user.email, user.name, user.role, user.created_at, user.is_verified)
 
     async def after_commit(self, data: Input, result: Output) -> None:
         if not result.is_verified:
             token = await self._verification.issue(result.id)
-            await self._notification.request_verification(
-                data.email, data.name, token, data.language
-            )
+            await self._mail.request_verification(result.email, result.name, token, data.language)

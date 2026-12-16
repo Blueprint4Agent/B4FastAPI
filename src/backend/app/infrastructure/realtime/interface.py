@@ -1,6 +1,6 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
-from typing import Protocol
+from typing import Any, Protocol
 
 Receive = Callable[[float], Awaitable[str | None]]
 
@@ -11,3 +11,9 @@ class EventBus(Protocol):
         ...
 
     def subscribe(self, channel: str) -> AbstractAsyncContextManager[Receive]: ...
+
+
+class NotificationPublisher(Protocol):
+    async def __call__(
+        self, *, user_id: int, event_type: str, payload: Mapping[str, Any] | None = None
+    ) -> None: ...

@@ -18,18 +18,12 @@ OutputT = TypeVar("OutputT", bound=BaseOutput)
 
 
 class BaseUseCase(ABC, Generic[InputT, OutputT]):
+    def before_execute(self, data: InputT) -> OutputT | None:
+        """Check access before opening a transaction. Return an output to skip it."""
+        return None
+
     @abstractmethod
     async def execute(self, data: InputT) -> OutputT: ...
 
     async def after_commit(self, data: InputT, result: OutputT) -> None:
         """Optional external work, only after a successful relational commit."""
-
-
-def errors(*codes: str):
-    """Declare public failure keys without coupling a workflow to HTTP."""
-
-    def declare(operation):
-        operation.error_codes = codes
-        return operation
-
-    return declare

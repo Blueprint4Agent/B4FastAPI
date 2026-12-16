@@ -7,11 +7,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.common.providers.database import get_db
 from app.config.runtime import session_config
-from app.models.api_key import APIKey
-from app.models.user import User
-from app.usecases import request_access
+from app.infrastructure.database.provider import get_db
+from app.modules.api_key.infrastructure.schema import APIKey
+from app.modules.user.common.infrastructure.schema import User
+from app.usecases.request_access.authenticate_api_key import api_key
 from tests.fixtures.api_contract_data import API_KEY_CREATE_PAYLOAD
 from tests.fixtures.payload_data import (
     VALID_PASSWORD,
@@ -40,6 +40,24 @@ def _signup_and_login(client: TestClient, email: str, password: str) -> dict:
     # Then: login succeeds and returns token payload.
     assert login_response.status_code == 200
     return login_response.json()
+
+
+def test_api_key_name_validation(integration_client: TestClient):
+    """Scenario: invalid names are rejected before write and stored names are trimmed."""
+    # Given: an authenticated owner.
+    login = _signup_and_login(integration_client, "key-name@example.com", VALID_PASSWORD)
+    headers = {"Authorization": "Bearer " + login["access_token"]}
+    path = "/api/v1/api-keys"
+    # When: blank or oversized names are sent.
+    for name in ("   ", "a" * 101):
+        result = integration_client.post(path, headers=headers, json={"name": name})
+        assert result.status_code == 422
+        assert result.json()["detail"][0]["loc"] == ["body", "name"]
+    # Then: only the normalized valid label is persisted.
+    created = integration_client.post(path, headers=headers, json={"name": "  CI / QA #1  "})
+    assert created.json()["key"]["name"] == "CI / QA #1"
+    items = integration_client.get(path, headers=headers).json()["items"]
+    assert [item["name"] for item in items] == ["CI / QA #1"]
 
 
 def test_api_key_create_and_list_flow(integration_client: TestClient):
@@ -122,7 +140,7 @@ def test_legacy_key_counts_parallel_uses_and_rejects_expiry(integration_client):
             await db.commit()
             key_id = row.id
 
-        users = await asyncio.gather(*(request_access.api_key(f" {raw} ") for _ in range(6)))
+        users = await asyncio.gather(*(api_key(f" {raw} ") for _ in range(6)))
         assert all(user.id == owner and user.has_password for user in users)
         async with get_db() as db:
             row = await db.get(APIKey, key_id)
@@ -150,7 +168,7 @@ def test_key_events_follow_commit_and_exclude_secrets(integration_client, monkey
     headers = {"Authorization": "Bearer " + login["access_token"]}
     events = []
 
-    async def publish(*, user_id, event_type, payload):
+    async def publish(*, event_bus, user_id, event_type, payload):
         assert user_id == login["user"]["id"]
         key = payload["api_key"]
         async with get_db() as db:
@@ -162,7 +180,7 @@ def test_key_events_follow_commit_and_exclude_secrets(integration_client, monkey
                 assert bool(stored.revoked_at) == bool(key["revoked_at"])
         events.append((event_type, key))
 
-    monkeypatch.setattr("app.bindings.events.publish_user_notification", publish)
+    monkeypatch.setattr("app.infrastructure.realtime.provider.publish_user_notification", publish)
     path = "/api/v1/api-keys"
     result = client.post(path, headers=headers, json={"name": " event-key "})
     assert result.status_code == 200

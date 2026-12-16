@@ -1,0 +1,65 @@
+from dataclasses import dataclass
+from datetime import datetime
+
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.injection import transactional
+from app.modules.auth.credential.interface import CredentialModule
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.user.profile.interface import ProfileChanges, ProfileInfo, ProfileModule
+
+
+@dataclass(frozen=True, slots=True)
+class Input(BaseInput):
+    user_id: int
+    changes: ProfileChanges
+
+
+@dataclass(frozen=True, slots=True)
+class GetProfileInput(BaseInput):
+    user_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class Output(BaseOutput):
+    id: int
+    email: str
+    name: str
+    role: str
+    created_at: datetime
+    is_verified: bool
+    profile_image_url: str | None
+    keyboard_shortcuts: dict[str, list[str]] | None
+    bio: str | None
+    location: str | None
+    has_password: bool
+    oauth_providers: tuple[str, ...]
+
+
+class ProfileReader:
+    def __init__(
+        self, profiles: ProfileModule, identities: IdentityModule, credentials: CredentialModule
+    ):
+        self._profiles = profiles
+        self._identities = identities
+        self._credentials = credentials
+
+    async def _output(self, user_id: int, profile: ProfileInfo) -> Output:
+        return Output(
+            **profile,
+            has_password=await self._credentials.has_password(user_id),
+            oauth_providers=await self._identities.connected_providers(user_id),
+        )
+
+
+class GetProfile(ProfileReader, BaseUseCase[GetProfileInput, Output]):
+    @transactional
+    async def execute(self, data: GetProfileInput) -> Output:
+        profile = await self._profiles.profile(data.user_id)
+        return await self._output(data.user_id, profile)
+
+
+class UpdateProfile(ProfileReader, BaseUseCase[Input, Output]):
+    @transactional
+    async def execute(self, data: Input) -> Output:
+        profile = await self._profiles.update_profile(data.user_id, data.changes)
+        return await self._output(data.user_id, profile)

@@ -5,15 +5,24 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.core.error import AuthErrorCode, AuthException
-from app.core.observability.health import ReadinessResponse
-from app.core.realtime.contracts import RealtimeStreamEvent
-from app.core.realtime.events import build_realtime_event, encode_sse_event
-from app.deps import get_current_user
-from app.main import create_app
-from app.usecases import my_account
+from app.http.dependencies.authentication import (
+    AdminUser,
+    CurrentUser,
+    DirectoryUser,
+    SessionUser,
+    get_current_user,
+)
+from app.http.exception_handlers import register_exception_handlers
+from app.http.openapi import register_openapi_contracts
+from app.http.responses.sse import encode_sse_event
+from app.infrastructure.realtime.events import build_realtime_event
+from app.main import ReadinessResponse, create_app
+from app.modules.user.profile.exceptions import ProfileUpdateFailed
+from app.routers.v1.auth import me
+from app.routers.v1.events import RealtimeStreamEvent
 
 pytestmark = pytest.mark.api_test
 
@@ -21,6 +30,26 @@ pytestmark = pytest.mark.api_test
 @pytest.fixture
 def contract_app():
     return create_app()
+
+
+def test_v1_route_groups_are_mounted_once(contract_app):
+    """Verify the HTTP groups, including the two distinct admin prefixes."""
+    operations = [
+        (method, route.path)
+        for route in contract_app.routes
+        if route.path.startswith("/api/v1/")
+        for method in route.methods
+    ]
+    assert len(operations) == len(set(operations))
+    assert {
+        ("POST", "/api/v1/auth/login"),
+        ("POST", "/api/v1/auth/signup"),
+        ("GET", "/api/v1/auth/admin/users"),
+        ("GET", "/api/v1/admin/status"),
+        ("GET", "/api/v1/billing/plans"),
+        ("GET", "/api/v1/api-keys"),
+        ("GET", "/api/v1/inquiries"),
+    } <= set(operations)
 
 
 def test_openapi_references_resolve_and_generation_is_cached(contract_app):
@@ -123,11 +152,11 @@ def test_domain_and_unexpected_errors_preserve_both_envelopes(
 
     failure = AsyncMock(
         side_effect=[
-            AuthException(AuthErrorCode.PROFILE_UPDATE_FAILED),
+            ProfileUpdateFailed(),
             RuntimeError("test failure"),
         ]
     )
-    monkeypatch.setattr(my_account, "update_profile", failure)
+    monkeypatch.setattr(me.UpdateProfile, "execute", failure)
     contract_app.dependency_overrides[get_current_user] = lambda: sample_user
     client = TestClient(contract_app, raise_server_exceptions=False)
     # When: domain and unexpected failures occur on the same endpoint.
@@ -139,6 +168,55 @@ def test_domain_and_unexpected_errors_preserve_both_envelopes(
     assert unexpected.json()["error"] == "INTERNAL_ERROR"
     response = contract_app.openapi()["paths"]["/api/v1/auth/me"]["patch"]["responses"]["500"]
     assert len(response["content"]["application/json"]["schema"]["anyOf"]) == 2
+    paths = client.get("/openapi.json").json()["paths"]
+    examples = paths["/api/v1/auth/me"]["patch"]["responses"]["500"]["content"]["application/json"][
+        "examples"
+    ]
+    assert examples["PROFILE_UPDATE_FAILED"]["value"] == domain.json()
+    assert examples["INTERNAL_ERROR"]["value"] == unexpected.json()
+
+
+@pytest.mark.parametrize("principal", [CurrentUser, SessionUser, AdminUser, DirectoryUser])
+def test_auth_responses_follow_dependencies_without_route_declarations(principal):
+    """A new endpoint inherits its direct or nested credential requirements."""
+    app = FastAPI()
+
+    @app.get("/protected")
+    async def protected(user: principal):
+        return {}
+
+    @app.get("/public")
+    async def public():
+        return {}
+
+    register_openapi_contracts(app, RealtimeStreamEvent)
+    paths = app.openapi()["paths"]
+    responses = paths["/protected"]["get"]["responses"]
+    assert {"401", "403", "404"}.isdisjoint(paths["/public"]["get"]["responses"])
+    expected = {"401": {"INVALID_TOKEN"}, "403": {"INSUFFICIENT_ROLE"}, "404": {"USER_NOT_FOUND"}}
+    if principal is not SessionUser:
+        expected["401"].add("API_KEY_INVALID")
+        expected["403"].add("API_KEY_USER_MISMATCH")
+    for number, codes in expected.items():
+        assert set(responses[number]["content"]["application/json"]["examples"]) == codes
+
+
+def test_swagger_common_failures_match_endpoint_security(contract_app):
+    """All public operations describe unexpected errors and their own credential failures."""
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
+    for path, methods in paths.items():
+        for method, operation in methods.items():
+            responses = operation["responses"]
+            examples = responses["500"]["content"]["application/json"]["examples"]
+            assert examples["INTERNAL_ERROR"]["value"]["error"] == "INTERNAL_ERROR", (method, path)
+            schemes = {name for security in operation.get("security", []) for name in security}
+            if "OAuth2PasswordBearer" in schemes:
+                credentials = responses["401"]["content"]["application/json"]["examples"]
+                assert "INVALID_TOKEN" in credentials, (method, path)
+                assert ("API_KEY_INVALID" in credentials) == ("APIKeyHeader" in schemes), (
+                    method,
+                    path,
+                )
 
 
 @pytest.mark.parametrize(
@@ -169,18 +247,68 @@ def test_sse_data_matches_typed_event_contract(event_type):
     assert json.loads(data)["id"] == event.id
 
 
-@pytest.mark.parametrize("method", ["get", "put", "delete"])
-def test_photo_error_descriptions_are_stable_across_python_versions(contract_app, method):
-    """Scenario: Python 3.12 and 3.13 export the same profile-photo error contract."""
-    responses = contract_app.openapi()["paths"]["/api/v1/auth/me/photo"][method]["responses"]
-    assert responses["413"]["description"] == "Content Too Large"
-    assert responses["422"]["description"] == "Unprocessable Content"
+def test_photo_errors_match_each_transport(contract_app):
+    """Query failures and invalid uploads have different 422 envelopes."""
+    photo = contract_app.openapi()["paths"]["/api/v1/auth/me/photo"]
+    read = photo["get"]["responses"]
+    upload = photo["put"]["responses"]
+    delete = photo["delete"]["responses"]
+    assert read["422"]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "/HTTPValidationError"
+    )
+    assert upload["422"]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "/AuthErrorResponse"
+    )
+    assert upload["413"]["description"] == "Content Too Large"
+    assert upload["422"]["description"] == "Unprocessable Content"
+    assert "413" not in read and "413" not in delete and "422" not in delete
+
+
+def test_json_requests_reject_unknown_fields_and_document_patch(contract_app):
+    """All JSON bodies, including optional refresh, use a closed request model."""
+    spec = contract_app.openapi()
+    schemas = spec["components"]["schemas"]
+    for path, methods in spec["paths"].items():
+        if path == "/api/v1/billing/webhook":
+            # Provider-signed events are raw JSON, not an application request model.
+            continue
+        for operation in methods.values():
+            content = operation.get("requestBody", {}).get("content", {})
+            if "application/json" not in content:
+                continue
+            body = content["application/json"]["schema"]
+            for variant in body.get("anyOf", [body]):
+                if variant.get("type") != "null":
+                    name = variant["$ref"].split("/")[-1]
+                    assert schemas[name]["additionalProperties"] is False, name
+    patch = schemas["UpdateProfileForm"]
+    assert patch["minProperties"] == 1
+    assert patch["properties"]["name"]["type"] == "string"
+    assert "name" not in patch.get("required", [])
+    assert "profile_image_url" not in patch["properties"]
+
+
+def test_named_acknowledgements(contract_app):
+    """The generated client can rely on the actual response field names."""
+    paths = contract_app.openapi()["paths"]
+    for path, model in (
+        ("auth/logout", "MessageResponse"),
+        ("auth/reset-password", "MessageResponse"),
+        ("auth/forgot-password", "MessageResponse"),
+        ("auth/resend-verification", "MessageResponse"),
+        ("auth/me/password/code", "VerificationCodeResponse"),
+        ("auth/me/deletion-code", "VerificationCodeResponse"),
+        ("billing/webhook", "BillingWebhookResponse"),
+    ):
+        response = paths["/api/v1/" + path]["post"]["responses"]["200"]
+        assert response["content"]["application/json"]["schema"]["$ref"].endswith("/" + model)
 
 
 def test_workflow_and_nested_authentication_errors_are_documented(contract_app):
     client = TestClient(contract_app)
-    assert "./docs/openapi.json" in client.get("/docs").text
-    paths = client.get("/docs/openapi.json").json()["paths"]
+    assert "url: '/openapi.json'" in client.get("/docs").text
+    assert client.get("/openapi.json").json() == contract_app.openapi()
+    paths = client.get("/openapi.json").json()["paths"]
 
     def codes(path, method, status):
         response = paths["/api/v1/auth/" + path][method]["responses"][status]
@@ -193,5 +321,175 @@ def test_workflow_and_nested_authentication_errors_are_documented(contract_app):
     assert codes("me/password/code", "post", "401") == {"INVALID_TOKEN", "INVALID_CREDENTIALS"}
     assert "413" not in paths["/api/v1/auth/me/photo"]["get"]["responses"]
     assert "413" not in paths["/api/v1/auth/me/photo"]["delete"]["responses"]
-    canonical = contract_app.openapi()["paths"]["/api/v1/auth/login"]["post"]["responses"]
-    assert "examples" not in canonical["403"]["content"]["application/json"]
+
+
+def test_csrf_requires_both_cookies_and_bootstrap_header(contract_app):
+    schema = contract_app.openapi()
+    csrf = schema["paths"]["/api/v1/auth/csrf"]["get"]
+    assert csrf["security"] == [{"RefreshTokenCookie": [], "RefreshSessionCookie": []}]
+    schemes = schema["components"]["securitySchemes"]
+    for key, name in (
+        ("RefreshTokenCookie", "template_refresh_token"),
+        ("RefreshSessionCookie", "template_refresh_sid"),
+    ):
+        assert schemes[key] == {"in": "cookie", "type": "apiKey", "name": name}
+    (header,) = csrf["parameters"]
+    assert header["in"] == "header" and header["name"] == "X-CSRF-Bootstrap"
+    assert header["required"] and header["schema"]["enum"] == ["1"]
+
+
+def test_billing_catalog_swagger_errors(contract_app):
+    # Given/When: the two catalog endpoints have different failure paths.
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
+    settings = paths["/api/v1/billing/config"]["get"]["responses"]
+    plans = paths["/api/v1/billing/plans"]["get"]["responses"]
+    # Then: only the remote operation advertises provider failures.
+    assert "502" not in settings and "503" not in settings
+    assert set(plans["502"]["content"]["application/json"]["examples"]) == {"BILLING_UNAVAILABLE"}
+    assert set(plans["503"]["content"]["application/json"]["examples"]) == {
+        "BILLING_PLAN_UNAVAILABLE"
+    }
+
+
+def test_billing_account_swagger_errors(contract_app):
+    # Given: a payment method change and a read-only method list.
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
+    methods = paths["/api/v1/billing/payment-methods"]
+    change = paths["/api/v1/billing/payment-methods/{method_id}"]
+    # Then: only changes can conflict with a subscription.
+    assert "409" not in methods["get"]["responses"]
+    assert set(change["post"]["responses"]["409"]["content"]["application/json"]["examples"]) == {
+        "BILLING_RECONCILIATION_REQUIRED",
+        "BILLING_METHOD_REQUIRED",
+    }
+
+
+def test_subscription_conflicts_are_specific_to_the_operation(contract_app):
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
+
+    def conflicts(path):
+        response = paths["/api/v1/billing/" + path]["post"]["responses"]["409"]
+        return set(response["content"]["application/json"]["examples"])
+
+    assert conflicts("checkout-sessions") == {
+        "BILLING_CHECKOUT_CONFLICT",
+        "BILLING_RECONCILIATION_REQUIRED",
+    }
+    assert conflicts("subscription/change") == {
+        "BILLING_CHANGE_CONFLICT",
+        "BILLING_RECONCILIATION_REQUIRED",
+    }
+
+
+def test_invoice_and_portal_swagger_errors(contract_app):
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
+    for path in ("invoices", "invoices/{invoice_id}"):
+        responses = paths["/api/v1/billing/" + path]["get"]["responses"]
+        assert "BILLING_NOT_FOUND" in responses["404"]["content"]["application/json"]["examples"]
+        assert "409" not in responses
+    portal = paths["/api/v1/billing/portal-sessions"]["post"]["responses"]
+    assert set(portal["503"]["content"]["application/json"]["examples"]) == {
+        "BILLING_DISABLED",
+        "BILLING_PLAN_UNAVAILABLE",
+    }
+
+
+def test_webhook_swagger_errors_do_not_require_login(contract_app):
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
+    webhook = paths["/api/v1/billing/webhook"]["post"]
+    (signature,) = webhook["parameters"]
+    assert signature["in"] == "header" and signature["name"].lower() == "stripe-signature"
+    assert signature["required"]
+    body = webhook["requestBody"]
+    assert body["required"] and "262144" in body["description"]
+    assert body["content"]["application/json"]["schema"]["type"] == "object"
+    responses = webhook["responses"]
+    assert "401" not in responses
+    assert set(responses["400"]["content"]["application/json"]["examples"]) == {
+        "BILLING_WEBHOOK_INVALID"
+    }
+    assert (
+        "BILLING_WEBHOOK_UNAVAILABLE" in responses["503"]["content"]["application/json"]["examples"]
+    )
+
+
+def test_admin_swagger_separates_protected_and_demo_errors(contract_app):
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
+    for path in ("status", "demo/users", "demo/status"):
+        responses = paths["/api/v1/admin/" + path]["get"]["responses"]
+        demo = path.startswith("demo/")
+        assert ("401" in responses) == (not demo)
+        error = "ADMIN_DEMO_FAILED" if demo else "ADMIN_STATUS_FAILED"
+        assert set(responses["503"]["content"]["application/json"]["examples"]) == {error}
+        if demo:
+            assert (
+                "ADMIN_DEMO_DISABLED" in responses["404"]["content"]["application/json"]["examples"]
+            )
+
+
+@pytest.fixture
+def error_app():
+    app = FastAPI()
+    register_exception_handlers(app)
+    return app
+
+
+def test_same_error_code_preserves_specific_messages(error_app):
+    """Scenario: two credential failures share a status and code but explain different causes."""
+    from app.modules.auth.authorization.exceptions import CredentialsRequired
+    from app.modules.auth.session.exceptions import InvalidAccessToken
+
+    # Given: either failure can reach the same HTTP boundary.
+    @error_app.get("/test/credentials")
+    async def credentials(missing: bool):
+        if missing:
+            raise CredentialsRequired()
+        raise InvalidAccessToken()
+
+    # When: credentials are missing or malformed.
+    client = TestClient(error_app)
+    missing = client.get("/test/credentials?missing=true")
+    invalid = client.get("/test/credentials?missing=false")
+
+    # Then: the handler keeps the public messages and shared response shape.
+    assert missing.status_code == invalid.status_code == 401
+    assert missing.json()["detail"] == {
+        "error": "INVALID_TOKEN",
+        "message": "Bearer token or API key is required.",
+    }
+    assert invalid.json()["detail"] == {
+        "error": "INVALID_TOKEN",
+        "message": "Invalid bearer token.",
+    }
+
+
+def test_unknown_domain_error_is_sanitized(error_app):
+    """Scenario: an unregistered domain failure cannot expose internal data."""
+    from app.common.exceptions import DomainError
+
+    # Given: a code without an HTTP contract.
+    class UnmappedError(DomainError):
+        code = "UNMAPPED"
+
+    @error_app.get("/test/unmapped")
+    async def unmapped():
+        raise UnmappedError(reason="private")
+
+    # When: the error reaches the shared domain handler.
+    response = TestClient(error_app).get("/test/unmapped")
+
+    # Then: only the standard server failure is exposed.
+    assert response.status_code == 500
+    assert response.json() == {
+        "error": "INTERNAL_ERROR",
+        "message": "An unexpected error occurred.",
+    }
+
+
+def test_login_declares_errors_on_fastapi_route(contract_app):
+    from fastapi.routing import APIRoute
+
+    route = next(route for route in contract_app.routes if route.path == "/api/v1/auth/login")
+    assert type(route) is APIRoute
+    examples = route.responses[401]["content"]["application/json"]["examples"]
+    assert "INVALID_CREDENTIALS" in examples

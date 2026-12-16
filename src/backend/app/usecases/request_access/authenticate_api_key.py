@@ -1,12 +1,12 @@
 from dataclasses import dataclass, field
 
-from app.common.transaction import transactional
 from app.common.usecase import BaseInput, BaseUseCase
+from app.injection import inject, transactional
 from app.modules.api_key.interface import APIKeyModule
-from app.modules.credential.interface import CredentialModule
-from app.modules.identity.interface import IdentityModule
-from app.modules.user.interface import UserModule
-from app.usecases.contracts.principal import Principal as Output
+from app.modules.auth.credential.interface import CredentialModule
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.user.account.interface import AccountModule
+from app.usecases.request_access.principal import Principal as Output
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,7 +18,7 @@ class AuthenticateAPIKey(BaseUseCase[Input, Output]):
     def __init__(
         self,
         keys: APIKeyModule,
-        user: UserModule,
+        user: AccountModule,
         credential: CredentialModule,
         identity: IdentityModule,
     ):
@@ -36,3 +36,8 @@ class AuthenticateAPIKey(BaseUseCase[Input, Output]):
             has_password=await self._credential.has_password(user.id),
             oauth_providers=await self._identity.connected_providers(user.id),
         )
+
+
+@inject
+async def api_key(raw: str, *, operation: AuthenticateAPIKey) -> Output:
+    return await operation.execute(Input(raw))

@@ -1,6 +1,6 @@
 import pytest
 
-from app.modules.session.infrastructure.config import SessionConfig
+from app.modules.auth.session.infrastructure.config import SessionConfig
 
 
 @pytest.mark.parametrize(

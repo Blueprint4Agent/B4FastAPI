@@ -4,10 +4,11 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
-from app.common.providers.database import get_db
-from app.manage_user_role import change_role
-from app.models.user import AuthIdentity, User
-from app.usecases.contracts.account import UserRole
+from app.cli.manage_user_role import change_role
+from app.infrastructure.database.provider import get_db
+from app.modules.auth.identity.infrastructure.schema import AuthIdentity
+from app.modules.user.common.infrastructure.schema import User
+from app.routers.common.types import UserRole
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 

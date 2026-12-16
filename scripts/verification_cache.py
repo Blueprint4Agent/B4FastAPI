@@ -26,9 +26,6 @@ def snapshot(root):
     if branding.is_dir():
         paths.update(str(file.relative_to(root)) for file in branding.rglob("*") if file.is_file())
     for name in sorted(paths - {""}):
-        # Worklogs are always checked by lightweight validation and Git governance.
-        if name.startswith("worklog/") and name.endswith(".md"):
-            continue
         path = root / name
         digest.update(name.encode() + b"\0")
         if path.is_symlink():

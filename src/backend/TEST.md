@@ -20,7 +20,7 @@ Follow this guide when adding or changing tests.
 Recommended pyramid:
 1. Smoke: app boot and critical route availability
 2. API Contract: router-level request/response/auth contract with dependency overrides
-3. Unit: service/util logic with mocked dependencies
+3. Unit: module policies and use case logic with mocked dependencies
 4. Integration: DB/Redis/external integration with isolated test data
 5. E2E: full-system validation in running environment
 
@@ -30,44 +30,11 @@ Current baseline implemented:
 3. Integration tests by domain (`tests/integration/api/v1/<domain>/test_*_integration.py`)
 4. Full-system seeded integration scenarios (`tests/integration/scenarios/test_full_system_scenario.py`)
 
-## 2) Current Directory Layout
-
-```text
-src/backend/tests/
-  conftest.py
-  test_smoke.py
-  api/
-    v1/
-      auth/
-        test_auth_api.py
-      api_key/
-        test_api_key_api.py
-      events/
-        test_events_api.py
-  integration/
-    api/v1/
-      auth/
-        test_auth_integration.py
-      api_key/
-        test_api_key_integration.py
-    scenarios/
-      test_full_system_scenario.py
-```
-
-Planned expansion layout:
-
-```text
-src/backend/tests/
-  unit/
-    services/
-    utils/
-```
-
 ## 3) Core Principles
 
-1. Keep `Router -> Use case / Service` boundary explicit in tests.
+1. Keep `Router -> Use case` boundary explicit in tests.
 2. Prefer fast, deterministic tests first (smoke + API contract).
-3. Use `dependency_overrides` for router tests to replace service/auth dependencies.
+3. Override authentication with `dependency_overrides` and patch the injected use case class’s `execute` method and assert the Input values.
 4. Avoid real external I/O in smoke/API contract tests.
 5. Add integration tests when behavior depends on DB/Redis transaction semantics.
 
@@ -92,7 +59,7 @@ Mandatory coverage per domain (minimum):
 3. Request validation failure (422) when the endpoint accepts constrained input; do not invent inputs for an input-free GET.
 
 Notes for this codebase:
-1. Router tests use fake services, not real repositories.
+1. Router tests use fake use case methods, not real repositories.
 2. This keeps tests independent from DB and Redis runtime state.
 3. API contract tests should use minimal contract payload data, not production-like seed datasets.
 
@@ -135,7 +102,7 @@ Scenario flow schema standard (required):
 ## 7) Unit / Integration / E2E Policy
 
 Unit tests:
-1. Target service or utility decision logic.
+1. Target module or use case decision logic.
 2. Mock repository/external calls.
 3. No real DB/network.
 
@@ -254,28 +221,6 @@ API key domain sequence (`test_seeded_api_key_domain_main_flow`):
 2. API-path (`/api/...`) 404 responses must preserve domain error payload shape from raised exception detail.
 3. Do not replace API 404 detail with plain `"Not Found"` in fallback handler logic.
 
-## 8.4) Current Scenario Inventory
-
-Smoke:
-1. `tests/test_smoke.py::test_ping_returns_ok`
-
-API contract (`api_test`):
-1. `tests/api/v1/auth/test_auth_api.py`
-2. `tests/api/v1/api_key/test_api_key_api.py`
-3. `tests/api/v1/events/test_events_api.py`
-
-Integration primary dataset (`primary_data`):
-1. `tests/integration/api/v1/auth/test_auth_integration.py` primary-state flows + RBAC forbidden/success branches
-2. `tests/integration/api/v1/api_key/test_api_key_integration.py`
-
-Integration email-enabled dataset (`email_enabled`):
-1. `tests/integration/api/v1/auth/test_auth_integration.py` email verification required login + forgot-password token issuance flows
-2. `tests/integration/api/v1/auth/test_modular_auth.py` resend eligibility, link replacement, inactive accounts, session revocation on recovery and welcome mail failures
-
-Integration seeded dataset (`mocked_data`):
-1. `tests/integration/api/v1/auth/test_auth_integration.py` seeded-state flows
-2. `tests/integration/scenarios/test_full_system_scenario.py`
-
 ## 9) Naming and intent
 
 Use `test_<target>.py` and descriptive `test_<behavior>_<expected_result>` names.
@@ -301,7 +246,7 @@ Use existing paths so the planner can find coverage without a new registry:
 - Cover the actual HTTP success contract. Add authentication/role/ownership failures
   for protected/private resources and validation failures when constrained input exists.
 - A stateless input-free GET can be covered at the API layer; no empty-state DB test,
-  seeded fixture, artificial 422 case or duplicate service test is required.
+  seeded fixture, artificial 422 case or duplicate module test is required.
 - Use integration tests when real persistence/query/transaction behavior matters.
   Keep representative stored-state/rollback/isolation invariants there; schema rejection
   belongs at the API/model layer and must not initialize DB/signup/login per invalid value.
@@ -316,9 +261,9 @@ Use existing paths so the planner can find coverage without a new registry:
   and any broad fallback. Static consumers/domain test paths select independent APIs;
   shared auth/permissions/ORM/migrations/config, unresolved imports or missing coverage
   keep the full backend suite. Test-only changes select the changed test files.
-- App entry-point narrowing recognizes only constant, appended include_router wiring
-  of newly added modules using the existing `from app.routers.v1 import ...` style.
-  Other startup/lifecycle/registration changes remain broad.
+- Keep the full suite for shared registration changes in `routers/v1/router.py` and
+  `main.py`. Test versioned endpoints with the same prefixes as the application.
+  Check that the complete OpenAPI snapshot is unchanged after URL-neutral file moves.
 
 ## Shared Contract Regression Checks
 

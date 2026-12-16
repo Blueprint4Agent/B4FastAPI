@@ -1,13 +1,10 @@
 from dataclasses import dataclass, field
 
-from app.bindings.access import access_policy, users
-from app.bindings.session import session
-from app.common.providers.database import transactions
-from app.common.transaction import transactional
-from app.common.usecase import BaseInput, BaseOutput, BaseUseCase, errors
-from app.modules.session.interface import SessionModule
-from app.modules.user.interface import UserModule
-from app.usecases.contracts.session import RefreshResponse
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.injection import transactional
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.session.interface import SessionModule
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,9 +26,13 @@ class Output(BaseOutput):
 
 
 class RefreshToken(BaseUseCase[Input, Output]):
-    def __init__(self, user: UserModule, session: SessionModule):
+    def __init__(self, user: AccountModule, session: SessionModule, access: AccessSettings):
         self._user = user
         self._session = session
+        self._access = access
+
+    def before_execute(self, data: Input) -> None:
+        self._access.require_login()
 
     @transactional
     async def execute(self, data: Input) -> Output:
@@ -46,21 +47,3 @@ class RefreshToken(BaseUseCase[Input, Output]):
         user = await self._user.active_account(renewal.user_id)
         access = await self._session.refresh(renewal, user.email)
         return Output(access, renewal.refresh_token, renewal.remember_me, renewal.session_id)
-
-
-@dataclass(frozen=True, slots=True)
-class Result:
-    response: RefreshResponse = field(repr=False)
-    session_id: str = field(repr=False)
-    remember_me: bool
-
-
-@errors("LOGIN_DISABLED", "CSRF_INVALID", "INVALID_TOKEN", "USER_NOT_FOUND")
-async def refresh(data: Input) -> Result:
-    access_policy().require_login()
-    result = await transactions.execute(RefreshToken(users, session), data)
-    return Result(
-        RefreshResponse.model_validate(result, from_attributes=True),
-        result.session_id,
-        result.remember_me,
-    )

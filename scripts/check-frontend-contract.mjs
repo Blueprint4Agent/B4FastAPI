@@ -8,7 +8,7 @@ const result = spawnSync(
     "python3",
     [
         resolve(root, "scripts/verification_contract.py"),
-        resolve(root, "contracts/openapi.json"),
+        resolve(root, "src/contracts/openapi.json"),
         resolve(frontend, "contracts/openapi.json"),
     ],
     { stdio: "inherit" },

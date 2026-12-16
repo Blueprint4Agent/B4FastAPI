@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from io import BytesIO
 from unittest.mock import AsyncMock, Mock
 from urllib.parse import parse_qs, urlsplit
@@ -8,13 +9,16 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.common.providers.database import get_db
 from app.config.runtime import oauth_config, redis_config
-from app.models.inbox import InboxNotification
-from app.models.user import AuthIdentity, User
-from app.modules.inbox.infrastructure.repository import SqlInboxRepository
-from app.modules.session.infrastructure.repository import RedisSessionRepository
-from app.utils.cookies import refresh_cookie_names
+from app.http.responses.cookies import refresh_cookie_names
+from app.infrastructure.database.provider import get_db
+from app.injection import container
+from app.modules.auth.identity.infrastructure.schema import AuthIdentity
+from app.modules.auth.session.infrastructure.repository import RedisSessionRepository
+from app.modules.notification.inbox.infrastructure.schema import InboxRow as InboxNotification
+from app.modules.notification.inbox.module import InboxModuleImpl
+from app.modules.notification.mail.domain.mail import MailQueue
+from app.modules.user.common.infrastructure.schema import User
 from tests.fixtures.payload_data import build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -29,8 +33,8 @@ def oauth(monkeypatch):
         monkeypatch.setattr(oauth_config, f"OAUTH_{provider}_CLIENT_ID", "client")
         monkeypatch.setattr(oauth_config, f"OAUTH_{provider}_CLIENT_SECRET", "secret")
     http, welcome = Mock(), AsyncMock()
-    monkeypatch.setattr("app.modules.oauth.infrastructure.provider.urlopen", http)
-    monkeypatch.setattr("app.bindings.notifications.mail_queue.enqueue_welcome", welcome)
+    monkeypatch.setattr("app.modules.auth.oauth.infrastructure.provider.urlopen", http)
+    monkeypatch.setattr(container().resolve(MailQueue), "enqueue_welcome", welcome)
     return http, welcome
 
 
@@ -79,6 +83,29 @@ def google(**changes):
     profile = dict(sub="id-1", email="tester@example.com", name="Tester", email_verified=True)
     profile.update(changes)
     return [response({"access_token": "token"}), response(profile)]
+
+
+def test_new_oauth_account_uses_stable_fallback_for_invalid_name(integration_client, oauth):
+    """Scenario: a provider name never replaces an existing nickname."""
+    http, welcome = oauth
+
+    async def stored_name():
+        async with get_db() as db:
+            return await db.scalar(select(User.name).where(User.email == "tester@example.com"))
+
+    # Given: a provider name containing an emoji, then a different valid name.
+    http.side_effect = google(name="Tester🔥") + google(name="Updated")
+    # When: the new account is created.
+    callback(integration_client, start(integration_client))
+    nickname = asyncio.run(stored_name())
+    assert re.fullmatch(r"User-[0-9a-f]{8}", nickname)
+    welcome.assert_awaited_once_with(
+        to_email="tester@example.com", user_name=nickname, language="ko"
+    )
+    # Then: a later successful login keeps the same saved nickname.
+    result = callback(integration_client, start(integration_client))
+    assert all(key in result.cookies for key in refresh_cookie_names())
+    assert asyncio.run(stored_name()) == nickname
 
 
 def test_oauth_greeting_is_only_queued_for_new_identity(integration_client, oauth):
@@ -175,8 +202,8 @@ def test_oauth_signup_failure_rolls_back_all_writes(integration_client, oauth, m
     store = AsyncMock()
     monkeypatch.setattr(RedisSessionRepository, "store", store)
     monkeypatch.setattr(
-        SqlInboxRepository,
-        "add_welcome",
+        InboxModuleImpl,
+        "welcome",
         AsyncMock(side_effect=IntegrityError("inbox", {}, ValueError())),
     )
     state = start(integration_client)

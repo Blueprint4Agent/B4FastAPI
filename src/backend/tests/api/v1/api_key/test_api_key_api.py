@@ -6,12 +6,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.deps import get_current_user
+from app.http.dependencies.authentication import get_current_user
 from app.main import register_exception_handlers
-from app.routers.v1 import developer_access
-from app.usecases import developer_access as actions
-from app.usecases.contracts.account import UserResponse
-from app.usecases.contracts.developer_access import APIKeyResponse
+from app.routers.common.responses import UserResponse
+from app.routers.v1 import api_keys
+from app.routers.v1.api_keys import APIKeyResponse
 from tests.fixtures.api_contract_data import API_KEY_CREATE_PAYLOAD
 
 pytestmark = pytest.mark.api_test
@@ -30,22 +29,30 @@ def key_actions(monkeypatch):
         revoked_at=None,
     )
     monkeypatch.setattr(
-        actions,
-        "create",
+        api_keys.CreateAPIKey,
+        "execute",
         AsyncMock(
             side_effect=lambda data: SimpleNamespace(
                 api_key="sk_live_secret_for_test", key=key.model_copy(update={"name": data.name})
             )
         ),
     )
-    monkeypatch.setattr(actions, "list_keys", AsyncMock(return_value=SimpleNamespace(items=[key])))
-    monkeypatch.setattr(actions, "delete", AsyncMock(return_value=key))
     monkeypatch.setattr(
-        actions,
-        "update_status",
+        api_keys.ListAPIKeys,
+        "execute",
+        AsyncMock(return_value=SimpleNamespace(items=[key])),
+    )
+    monkeypatch.setattr(
+        api_keys.DeleteAPIKey, "execute", AsyncMock(return_value=SimpleNamespace(key=key))
+    )
+    monkeypatch.setattr(
+        api_keys.UpdateAPIKeyStatus,
+        "execute",
         AsyncMock(
-            side_effect=lambda data: key.model_copy(
-                update={"revoked_at": None if data.enabled else datetime.now(UTC)}
+            side_effect=lambda data: SimpleNamespace(
+                key=key.model_copy(
+                    update={"revoked_at": None if data.enabled else datetime.now(UTC)}
+                )
             )
         ),
     )
@@ -54,7 +61,7 @@ def key_actions(monkeypatch):
 def create_api_key_test_client(user: UserResponse, with_user_auth: bool = True) -> TestClient:
     app = FastAPI()
     register_exception_handlers(app)
-    app.include_router(developer_access.router, prefix="/api/v1/api-keys")
+    app.include_router(api_keys.router, prefix="/api/v1/api-keys")
     if with_user_auth:
         app.dependency_overrides[get_current_user] = lambda: user
     return TestClient(app)
@@ -123,7 +130,7 @@ def test_api_key_routes_require_authentication(sample_user: UserResponse):
 
 
 def test_list_contract_does_not_expose_key_material():
-    from app.usecases.contracts.developer_access import APIKeysResponse
+    from app.routers.v1.api_keys import APIKeysResponse
 
     key = SimpleNamespace(
         id=1,

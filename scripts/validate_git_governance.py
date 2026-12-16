@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate staged snapshots or the authored commits and metadata of a PR."""
+"""Validate commit messages or the authored commits and metadata of a PR."""
 
 import argparse
 import json
@@ -12,17 +12,6 @@ import sys
 TYPES = "feat|fix|docs|test|refactor|chore|ci|build|perf|style|revert|hotfix"
 TITLE = re.compile(rf"({TYPES})(\([a-z0-9-]+\))?!?: [a-z0-9].{{0,71}}")
 BRANCH = re.compile(rf"({TYPES})/[a-z0-9]+(?:-[a-z0-9]+)*")
-WORKLOG = re.compile(r"worklog/[0-9]{4}-[a-z0-9]+(?:-[a-z0-9]+)*\.md")
-WORKLOG_SECTIONS = (
-    "Commit Title",
-    "Changed File Scope",
-    "Reason",
-    "Design",
-    "Verification Plan",
-    "Impact",
-    "Loop Alignment",
-    "Verification",
-)
 PR_SECTIONS = (
     ("Summary", "요약"),
     ("Scope", "범위"),
@@ -65,28 +54,6 @@ def check_message(message, source):
             match and substantive(match.group(1)),
             f"{source}: missing/empty {heading} body section",
         )
-    return title
-
-
-def check_worklogs(paths, read_file, title, source):
-    logs = [path for path in paths if WORKLOG.fullmatch(path)]
-    require(
-        logs,
-        f"{source}: add or modify a worklog in this snapshot (untracked files do not count)",
-    )
-    matched = False
-    for path in logs:
-        content = read_file(path)
-        for heading in WORKLOG_SECTIONS:
-            require(
-                substantive(section(content, heading, 1)),
-                f"{source}: {path} missing/empty {heading}",
-            )
-        if section(content, "Commit Title", 1) == title:
-            matched = True
-    require(
-        matched, f"{source}: no worklog Commit Title matches the actual commit title"
-    )
 
 
 def check_pr(title, body):
@@ -103,18 +70,7 @@ def check_pr(title, body):
 
 
 def check_commit(sha):
-    title = check_message(git("show", "-s", "--format=%B", sha), sha[:12])
-    paths = git(
-        "diff-tree",
-        "--root",
-        "--no-commit-id",
-        "--no-renames",
-        "--name-only",
-        "--diff-filter=AM",
-        "-r",
-        sha,
-    ).splitlines()
-    check_worklogs(paths, lambda path: git("show", f"{sha}:{path}"), title, sha[:12])
+    check_message(git("show", "-s", "--format=%B", sha), sha[:12])
 
 
 def main():
@@ -173,13 +129,7 @@ def main():
             if body.splitlines() and body.splitlines()[0] == args.commit_title
             else args.commit_title + "\n\n" + body
         )
-        title = check_message(message, "staged commit")
-        paths = git(
-            "diff", "--cached", "--no-renames", "--name-only", "--diff-filter=AM"
-        ).splitlines()
-        check_worklogs(
-            paths, lambda path: git("show", f":{path}"), title, "staged commit"
-        )
+        check_message(message, "planned commit")
     else:
         check_commit(git("rev-parse", "HEAD"))
     if args.pr_title or args.pr_body_file:

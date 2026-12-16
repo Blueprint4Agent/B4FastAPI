@@ -9,10 +9,13 @@ from celery.exceptions import Retry
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.config.runtime import celery_config, mail_config
-from app.core.celery import mail
 from app.infrastructure.redis.hash_writer import RedisHashWriter
-from app.modules.notification.domain.mail import MailOptions
-from app.modules.notification.infrastructure.queue import MAIL_TASK_NAME, NotificationQueue
+from app.injection import container
+from app.modules.notification.common.domain.mail import MailOptions
+from app.modules.notification.mail.domain.mail import MailFailureArchive
+from app.modules.notification.mail.infrastructure.queue import MAIL_TASK_NAME, NotificationQueue
+from app.modules.notification.outbox.infrastructure.publisher import CeleryOutboxWakeup
+from app.workers import mail
 
 
 def message(kind="signup_verification", expires_at=None):
@@ -84,7 +87,7 @@ def delivery(monkeypatch):
     sender = AsyncMock()
     archive = Mock()
     monkeypatch.setattr(mail.mail_transport, "send", sender)
-    monkeypatch.setattr(mail.mail_failure_archive, "save", archive)
+    monkeypatch.setattr(container().resolve(MailFailureArchive), "save", archive)
     return sender, archive
 
 
@@ -179,7 +182,7 @@ def test_failure_archive_is_idempotent(monkeypatch):
     job = message()
     # When: the archive write is repeated after ambiguous completion.
     for attempt in (2, 3):
-        mail.mail_failure_archive.save(
+        container().resolve(MailFailureArchive).save(
             task_id="same-task",
             trace_id="trace",
             message=job,
@@ -263,11 +266,9 @@ def test_lifecycle_wake_uses_existing_queue_without_recipient_payload(monkeypatc
     """Scenario: the existing mail queue wakes lifecycle delivery without sending private broker data."""
     # Given: an isolated queue service and captured publication.
     publish = AsyncMock()
-    service = NotificationQueue(
+    service = CeleryOutboxWakeup(
         lambda: MailOptions(enabled, "http://localhost:5173", "Example"),
         Mock(publish=publish),
-        30,
-        15,
     )
     # When: a committed outbox asks for a worker wake-up.
     asyncio.run(service.wake_lifecycle())

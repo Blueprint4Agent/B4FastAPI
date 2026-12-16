@@ -1,10 +1,12 @@
 """Configuration inputs are isolated before entering application code."""
 
-from app.bindings.access import access_policy, login_attempt_policy
 from app.config.runtime import attempts_config
 from app.infrastructure.database.config import DatabaseSettings
 from app.infrastructure.redis.config import RedisSettings
-from app.modules.session.infrastructure.config import SessionConfig
+from app.injection import container
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.login_attempt.domain.policy import AttemptLimit
+from app.modules.auth.session.infrastructure.config import SessionConfig
 
 
 def test_database_and_redis_build_independent_urls(monkeypatch):
@@ -21,11 +23,11 @@ def test_database_and_redis_build_independent_urls(monkeypatch):
 
 def test_policy_is_a_snapshot_without_environment_or_credentials(monkeypatch):
     monkeypatch.setattr(attempts_config, "LOGIN_FAILED_LIMIT", 4)
-    policy = login_attempt_policy()
+    policy = container().resolve(AttemptLimit)
     monkeypatch.setattr(attempts_config, "LOGIN_FAILED_LIMIT", 2)
     assert policy.remaining(1) == 3
-    assert login_attempt_policy().remaining(1) == 1
-    assert not hasattr(access_policy(), "SECRET_KEY")
+    assert container().resolve(AttemptLimit).remaining(1) == 1
+    assert not hasattr(container().resolve(AccessSettings), "SECRET_KEY")
 
 
 def test_signing_key_is_not_serialized(monkeypatch):

@@ -45,8 +45,8 @@ class BackendSelectionTests(unittest.TestCase):
             "from app.services.catalog import result\n",
         )
         self.write("tests/unit/services/test_unrelated.py", "def test_other(): pass\n")
-        (self.root / "contracts").mkdir()
-        (self.root / "contracts/openapi.json").write_text(
+        (self.root / "src/contracts").mkdir()
+        (self.root / "src/contracts/openapi.json").write_text(
             json.dumps({"openapi": "3.1.0", "info": {"version": "1"}, "paths": {}})
         )
         self.commit()
@@ -65,11 +65,18 @@ class BackendSelectionTests(unittest.TestCase):
             self.root, "HEAD", None, v.changed(self.root, "HEAD", None), v.content
         )
 
+    def test_shared_route_registration_retains_the_full_suite(self):
+        path = "app/routers/v1/router.py"
+        self.write(path, "from app.routers.v1 import catalog\n")
+        self.commit()
+        self.write(path, "from app.routers.v1 import catalog, events\n")
+        self.assertIsNone(self.impact())
+
     def response_router_fixture(self):
-        self.write("app/common/providers/database.py", "def get_db(): pass\n")
+        self.write("app/infrastructure/database/provider.py", "def get_db(): pass\n")
         self.write(
             "app/models/user.py",
-            "from app.common.providers.database import get_db\nclass UserResponse: pass\n",
+            "from app.infrastructure.database.provider import get_db\nclass UserResponse: pass\n",
         )
         router = (
             "from fastapi.responses import StreamingResponse as Stream\n"
@@ -98,7 +105,7 @@ class BackendSelectionTests(unittest.TestCase):
         # Service data access is not hidden by a simultaneous header edit.
         self.write(
             "app/services/catalog.py",
-            "from app.common.providers.database import get_db\ndef result(): return get_db()\n",
+            "from app.infrastructure.database.provider import get_db\ndef result(): return get_db()\n",
         )
         self.assertIsNone(self.impact())
         self.write(
@@ -125,7 +132,7 @@ class BackendSelectionTests(unittest.TestCase):
         self.assertIsNone(self.impact())
         self.write(
             "app/models/user.py",
-            "from app.common.providers.database import get_db\nclass UserResponse: pass\n",
+            "from app.infrastructure.database.provider import get_db\nclass UserResponse: pass\n",
         )
         self.write("app/routers/v1/catalog.py", old)
         self.write("app/routers/v1/auth.py", old)
@@ -191,7 +198,7 @@ class BackendSelectionTests(unittest.TestCase):
         self.assertEqual(selected["domains"], ["probe"])
         self.assertIn("tests/api/v1/probe/test_probe_api.py", selected["tests"])
         self.assertNotIn("tests/api/v1/catalog/test_catalog_api.py", selected["tests"])
-        contract = self.root / "contracts/openapi.json"
+        contract = self.root / "src/contracts/openapi.json"
         schema = json.loads(contract.read_text())
         schema["paths"]["/api/v1/probe"] = {
             "get": {"responses": {"200": {"description": "ok"}}}
@@ -262,13 +269,13 @@ class BackendSelectionTests(unittest.TestCase):
 
     def test_persistence_requires_owned_integration_and_models_stay_broad(self):
         self.write(
-            "app/services/catalog.py", "from app.common.providers.database import get_db\n"
+            "app/services/catalog.py", "from app.infrastructure.database.provider import get_db\n"
         )
-        self.write("app/common/providers/database.py", "def get_db(): pass\n")
+        self.write("app/infrastructure/database/provider.py", "def get_db(): pass\n")
         self.commit()
         self.write(
             "app/services/catalog.py",
-            "from app.common.providers.database import get_db\ndef changed(): pass\n",
+            "from app.infrastructure.database.provider import get_db\ndef changed(): pass\n",
         )
         self.assertIsNone(self.impact())
         self.write(

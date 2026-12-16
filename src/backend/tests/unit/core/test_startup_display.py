@@ -7,10 +7,10 @@ import pytest
 from fastapi import FastAPI
 from rich.console import Console
 
+from app.common.logging import get_logger
 from app.config.runtime import redis_config
-from app.core.observability.display import DisplayOptions
-from app.core.observability.logging import get_logger
-from app.core.observability.startup_display import (
+from app.infrastructure.observability.display import DisplayOptions
+from app.infrastructure.observability.startup_display import (
     StartupDisplay,
     StartupPreludeFilter,
     configure_startup_console,
@@ -20,7 +20,7 @@ from app.core.observability.startup_display import (
 
 @pytest.fixture
 def settings():
-    from app.core.observability.display import display_options
+    from app.infrastructure.observability.display import display_options
 
     options = display_options()
     options.EMAIL_BRAND_NAME = "B4A"
@@ -33,14 +33,14 @@ def settings():
     options.oauth_provider_list = ["google", "github"]
     options.EMAIL_ENABLED = True
     options.SMTP_HOST = "smtp.gmail.com"
-    options.STRIPE_ENABLED = False
+    options.billing_enabled = False
     return options
 
 
 @pytest.mark.parametrize("mode", ["plain", "auto"])
 def test_configured_brand_replaces_logo_and_farewell(settings, console_logs, monkeypatch, mode):
     # Given: a configured project instead of the template's default brand.
-    from app.core.observability import startup_display as presentation
+    from app.infrastructure.observability import startup_display as presentation
 
     settings.EMAIL_BRAND_NAME = "Acme"
     settings.STARTUP_DISPLAY = mode
@@ -234,7 +234,7 @@ def test_storage_stack_follows_selected_provider(settings, provider, expected):
 
 def test_lifespan_failure_closes_storage_and_does_not_migrate(settings, monkeypatch, console_logs):
     """Scenario: SMTP failure aborts startup, closes storage and never initializes DB."""
-    import app.bootstrap.lifespan as lifecycle
+    import app.main as lifecycle
 
     # Given: real lifespan orchestration with isolated service boundaries.
     monkeypatch.setattr(lifecycle, "display_options", lambda: settings)
@@ -243,7 +243,8 @@ def test_lifespan_failure_closes_storage_and_does_not_migrate(settings, monkeypa
     monkeypatch.setattr(lifecycle.oauth_config, "OAUTH_ENABLED", False)
     storage = AsyncMock()
     monkeypatch.setattr(
-        "app.common.providers.storage.create_object_storage", AsyncMock(return_value=storage)
+        "app.infrastructure.object_storage.provider.create_object_storage",
+        AsyncMock(return_value=storage),
     )
     monkeypatch.setattr(
         lifecycle.mail_transport, "initialize", AsyncMock(side_effect=RuntimeError("SMTP failed"))
@@ -274,7 +275,7 @@ def test_shutdown_closes_resources_before_farewell(
     settings, monkeypatch, console_logs, cleanup_fails
 ):
     """Scenario: cleanup reports each resource and says goodbye only after complete success."""
-    import app.bootstrap.lifespan as lifecycle
+    import app.main as lifecycle
 
     # Given: successful startup with tracked cleanup order and a lazily unused Redis client.
     monkeypatch.setattr(lifecycle, "display_options", lambda: settings)
@@ -298,10 +299,11 @@ def test_shutdown_closes_resources_before_farewell(
 
     storage.close.side_effect = close_storage
     monkeypatch.setattr(
-        "app.common.providers.storage.create_object_storage", AsyncMock(return_value=storage)
+        "app.infrastructure.object_storage.provider.create_object_storage",
+        AsyncMock(return_value=storage),
     )
     monkeypatch.setattr(lifecycle.mail_transport, "initialize", AsyncMock())
-    monkeypatch.setattr(lifecycle.BillingService, "initialize", AsyncMock())
+    monkeypatch.setattr(lifecycle, "initialize_billing", AsyncMock(return_value=False))
     monkeypatch.setattr(lifecycle, "run_startup_schema_migrations", AsyncMock())
     monkeypatch.setattr(lifecycle, "init_db", AsyncMock())
     monkeypatch.setattr(lifecycle, "dispose_db", close_database)
@@ -364,7 +366,7 @@ def test_cache_failure_aborts_before_integrations_and_closes_storage(
     settings, monkeypatch, console_logs
 ):
     """Scenario: failed Redis startup cannot become a green check or reach SMTP/DB."""
-    import app.bootstrap.lifespan as lifecycle
+    import app.main as lifecycle
 
     # Given: a failing cache probe and safe cleanup boundaries.
     monkeypatch.setattr(lifecycle, "display_options", lambda: settings)
@@ -375,7 +377,8 @@ def test_cache_failure_aborts_before_integrations_and_closes_storage(
     monkeypatch.setattr(lifecycle.redis_manager, "close", redis_close)
     storage = AsyncMock()
     monkeypatch.setattr(
-        "app.common.providers.storage.create_object_storage", AsyncMock(return_value=storage)
+        "app.infrastructure.object_storage.provider.create_object_storage",
+        AsyncMock(return_value=storage),
     )
     mail = AsyncMock()
     monkeypatch.setattr(lifecycle.mail_transport, "initialize", mail)
@@ -403,7 +406,7 @@ def test_cache_failure_aborts_before_integrations_and_closes_storage(
 @pytest.mark.parametrize("error", [RuntimeError("failed"), asyncio.CancelledError()])
 def test_failed_cache_creation_closes_unpublished_client(monkeypatch, error):
     """Scenario: a failed/cancelled Redis PING closes its pool before propagating."""
-    from app.common.providers.redis import redis_manager
+    from app.infrastructure.redis.provider import redis_manager
 
     # Given: a newly constructed Redis client that cannot finish its first PING.
     client = AsyncMock()
@@ -423,7 +426,7 @@ def test_failed_cache_creation_closes_unpublished_client(monkeypatch, error):
 
 def test_existing_cache_client_is_pinged_again(monkeypatch):
     """Scenario: an existing client still needs fresh startup connection evidence."""
-    from app.common.providers.redis import redis_manager
+    from app.infrastructure.redis.provider import redis_manager
 
     # Given: an existing cached connection object.
     client = AsyncMock()

@@ -4,14 +4,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.bindings.session import tokens
-from app.common.providers.database import get_db
 from app.config.runtime import session_config
-from app.models.user import AuthIdentity, User, Users
-from app.modules.session.infrastructure.token_provider import JwtTokenProvider
-from app.modules.user.infrastructure.repository import SqlUserRepository
+from app.infrastructure.database.provider import get_db
+from app.injection import container
+from app.modules.auth.identity.infrastructure.schema import AuthIdentity
+from app.modules.auth.session.domain.token import TokenProvider
+from app.modules.auth.session.infrastructure.token_provider import JwtTokenProvider
+from app.modules.user.account.infrastructure.repository import SqlAccountRepository
+from app.modules.user.common.infrastructure.schema import User
 from app.usecases.request_access.authenticate_user import Input
 from tests.fixtures.payload_data import build_signup_payload
+
+tokens = container().resolve(TokenProvider)
+
 
 pytestmark = pytest.mark.primary_data
 
@@ -23,7 +28,7 @@ def me(client, token):
 def test_invalid_bearer_stops_before_user_lookup(integration_client, monkeypatch):
     """Expired or malformed tokens keep the bearer error contract and do not query users."""
     lookup = AsyncMock(side_effect=AssertionError("Unexpected account lookup"))
-    monkeypatch.setattr(SqlUserRepository, "find_by_id", lookup)
+    monkeypatch.setattr(SqlAccountRepository, "find_by_id", lookup)
     expired = JwtTokenProvider(
         session_config.SECRET_KEY, session_config.ALGORITHM, timedelta(minutes=-1)
     )
@@ -42,7 +47,9 @@ def test_bearer_uses_current_profile_and_rejects_disabled_user(integration_clien
     created = client.post("/api/v1/auth/signup", json=build_signup_payload()).json()
     token = tokens.access_token(str(created["id"]), "stale@example.com")
     legacy = AsyncMock(side_effect=AssertionError("Unexpected legacy user lookup"))
-    monkeypatch.setattr(Users, "get_user_response_by_id", legacy)
+    from app.modules.user.profile.infrastructure.repository import SqlProfileRepository
+
+    monkeypatch.setattr(SqlProfileRepository, "profile", legacy)
 
     async def update(*, active):
         async with get_db() as db:

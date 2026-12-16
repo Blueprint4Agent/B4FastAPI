@@ -24,7 +24,7 @@ Why is this change needed?
 ## Documentation
 
 - [ ] Documentation updated
-- [ ] Korean documentation updated, if user-facing behavior changed
+- [ ] Both READMEs updated if setup or usage changed
 - [ ] Not applicable
 
 ## Risk / Impact
@@ -37,6 +37,5 @@ Closes #
 
 ## Workflow evidence
 
-- Worklog path(s):
 - Design and affected loops (or reason not applicable):
 - Checks run and task-specific skips:

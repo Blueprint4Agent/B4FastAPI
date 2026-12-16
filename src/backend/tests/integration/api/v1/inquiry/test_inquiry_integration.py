@@ -5,8 +5,13 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from app.common.providers.database import get_db
-from app.models.user import User
+from app.infrastructure.database.provider import get_db
+from app.injection import container
+from app.modules.inquiry.infrastructure.schema import InquiryMessageRow, InquiryRow
+from app.modules.notification.inbox.module import InboxModuleImpl
+from app.modules.user.common.infrastructure.schema import User
+from app.routers.v1.inquiries import InquiryCreate
+from app.usecases.inquiry.create import CreateInquiry, Input as CreateInquiryInput
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -14,7 +19,8 @@ pytestmark = pytest.mark.primary_data
 
 def test_private_inquiry_lifecycle_and_notifications(integration_client, monkeypatch):
     client = integration_client
-    monkeypatch.setattr("app.services.inbox.publish_user_notification", AsyncMock())
+    publish = AsyncMock()
+    monkeypatch.setattr("app.infrastructure.realtime.provider.publish_user_notification", publish)
     headers = []
     for email in [
         "support-owner@example.com",
@@ -82,6 +88,12 @@ def test_private_inquiry_lifecycle_and_notifications(integration_client, monkeyp
     assert (
         client.patch(status_path, headers=headers[2], json={"status": "closed"}).status_code == 200
     )
+    publish.reset_mock()
+    assert (
+        client.patch(status_path, headers=headers[2], json={"status": "closed"}).status_code == 200
+    )
+    assert len(client.post(path, headers=headers[2], json=reply).json()["messages"]) == 2
+    publish.assert_not_awaited()
     assert (
         client.post(
             path, headers=headers[0], json={"body": "Again", "request_id": str(uuid4())}
@@ -104,3 +116,65 @@ def test_private_inquiry_lifecycle_and_notifications(integration_client, monkeyp
         ).status_code
         == 422
     )
+
+    async def fill_thread():
+        async with get_db() as db:
+            db.add_all(
+                [
+                    InquiryMessageRow(
+                        inquiry_id=inquiry_id,
+                        author_role="user",
+                        body="More",
+                        request_id=str(uuid4()),
+                    )
+                    for _ in range(197)
+                ]
+            )
+            await db.commit()
+
+    asyncio.run(fill_thread())
+    publish.reset_mock()
+    full = client.post(path, headers=headers[0], json={"body": "More", "request_id": str(uuid4())})
+    assert full.status_code == 409 and "INQUIRY_THREAD_FULL" in full.text
+    publish.assert_not_awaited()
+
+
+def test_inbox_failure_rolls_back_inquiry(integration_client, monkeypatch):
+    email = "atomic-support@example.com"
+    assert (
+        integration_client.post(
+            "/api/v1/auth/signup", json=build_signup_payload(email=email)
+        ).status_code
+        == 200
+    )
+    publish = AsyncMock()
+    monkeypatch.setattr("app.infrastructure.realtime.provider.publish_user_notification", publish)
+    record = InboxModuleImpl.record
+
+    def fail_after_record(self, **kwargs):
+        record(self, **kwargs)
+        raise RuntimeError("inbox failed")
+
+    monkeypatch.setattr(InboxModuleImpl, "record", fail_after_record)
+
+    async def exercise():
+        async with get_db() as db:
+            uid = await db.scalar(select(User.id).where(User.email == email))
+        form = InquiryCreate(request_id=uuid4(), subject="Atomic", body="Private")
+        with pytest.raises(RuntimeError, match="inbox failed"):
+            (
+                await container()
+                .resolve(CreateInquiry)
+                .execute(CreateInquiryInput(uid, str(form.request_id), form.subject, form.body))
+            )
+        async with get_db() as db:
+            assert await db.scalar(select(InquiryRow.id).where(InquiryRow.user_id == uid)) is None
+            assert (
+                await db.scalar(
+                    select(InquiryMessageRow.id).where(InquiryMessageRow.author_id == uid)
+                )
+                is None
+            )
+
+    asyncio.run(exercise())
+    publish.assert_not_awaited()

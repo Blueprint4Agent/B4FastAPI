@@ -1,8 +1,7 @@
 from dataclasses import dataclass
 
-from app.bindings.session import session
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.session.interface import SessionModule
+from app.modules.auth.session.interface import SessionModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,7 +21,3 @@ class Logout(BaseUseCase[Input, Output]):
     async def execute(self, data: Input) -> Output:
         await self._session.revoke_all(data.user_id)
         return Output()
-
-
-async def logout(user_id: int) -> None:
-    await Logout(session).execute(Input(user_id))

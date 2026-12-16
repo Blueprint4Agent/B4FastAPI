@@ -4,7 +4,6 @@
 .gitattributes
 .vscode
 .DS_Store
-worklog
 
 src/frontend/node_modules
 src/frontend/dist

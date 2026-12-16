@@ -10,7 +10,11 @@ from uuid import uuid4
 import pytest
 
 from app.config.runtime import billing_config, mail_config
-from app.models.billing import BillingCustomers
+from app.infrastructure.database.provider import get_db
+from app.injection import container
+from app.modules.billing.common.infrastructure.schema import BillingCustomer
+from app.modules.billing.subscription.interface import BillingSubscriptionModule
+from app.modules.notification.outbox.domain.publisher import OutboxWakeup
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
 from tests.integration.api.v1.billing.test_subscription_integration import (
@@ -104,6 +108,8 @@ def managed(provider, monkeypatch):
                 data=[
                     {
                         "id": "in_fixture",
+                        "customer": "cus_fixture",
+                        "livemode": False,
                         "number": "INV-1",
                         "created": now,
                         "status": "paid",
@@ -314,7 +320,12 @@ def test_tier_catalog_preserves_legacy_plus_and_upgrades_pro(
     assert changed.json()["plan"] == "pro_monthly"
     assert changed.json()["pending_plan"] is None
     owner = integration_client.get("/api/v1/auth/me", headers=headers).json()["id"]
-    stored = asyncio.run(BillingCustomers.get(owner, False))
+
+    async def stored_customer():
+        async with get_db() as db:
+            return await db.get(BillingCustomer, (owner, False))
+
+    stored = asyncio.run(stored_customer())
     assert stored.stripe_subscription_id == state["subscription"].id
     assert stored.subscription_snapshot == changed.json()
     params = provider.v1.subscriptions.update_async.call_args.kwargs["params"]
@@ -508,9 +519,7 @@ def test_server_reconciliation_repairs_missing_webhook(integration_client, manag
 
     from sqlalchemy import update
 
-    from app.common.providers.database import get_db
-    from app.models.billing import BillingCustomer
-    from app.services.billing_reconciliation import reconcile_subscriptions
+    from app.usecases.billing_subscription.reconcile_subscriptions import reconcile_subscriptions
 
     provider, _state = managed
     headers = ready(integration_client)
@@ -589,8 +598,9 @@ def test_billing_mail_deduplicates_and_ignores_obsolete_plan_event(
     """Scenario: duplicate starts and plan events queue once; delayed obsolete changes queue nothing."""
     from sqlalchemy import select
 
-    from app.common.providers.database import get_db
-    from app.models.notification import Notification
+    from app.modules.notification.outbox.infrastructure.schema import (
+        NotificationRow as Notification,
+    )
 
     # Given: real DB outbox and signed events, without broker or SMTP I/O.
     _provider, state = managed
@@ -598,7 +608,7 @@ def test_billing_mail_deduplicates_and_ignores_obsolete_plan_event(
     integration_client.get("/api/v1/billing/subscription", headers=headers)
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
-    monkeypatch.setattr("app.services.notifications.wake_notifications", AsyncMock())
+    monkeypatch.setattr(container().resolve(OutboxWakeup), "wake_lifecycle", AsyncMock())
     event = {
         "id": "evt_start",
         "type": "invoice.paid",
@@ -654,8 +664,9 @@ def test_late_initial_invoice_does_not_announce_a_later_plan(
     """Scenario: a delayed initial invoice cannot label a later subscription plan as newly purchased."""
     from sqlalchemy import select
 
-    from app.common.providers.database import get_db
-    from app.models.notification import Notification
+    from app.modules.notification.outbox.infrastructure.schema import (
+        NotificationRow as Notification,
+    )
 
     # Given: the customer has already changed from monthly to annual.
     _provider, state = managed
@@ -707,9 +718,11 @@ def test_same_second_plan_events_keep_distinct_identity_and_customer_locale(
 
     from sqlalchemy import select
 
-    from app.common.providers.database import get_db
-    from app.models.notification import Notification
-    from app.services.notifications import cipher
+    from app.config.runtime import session_config
+    from app.modules.notification.outbox.infrastructure.repository import outbox_cipher
+    from app.modules.notification.outbox.infrastructure.schema import (
+        NotificationRow as Notification,
+    )
 
     # Given: provider preference survives independently of subscription/invoice metadata.
     provider, state = managed
@@ -741,7 +754,10 @@ def test_same_second_plan_events_keep_distinct_identity_and_customer_locale(
             rows = list((await db.scalars(select(Notification))).all())
             assert len(rows) == 3
             assert all(
-                json.loads(cipher().decrypt(row.payload.encode()))["language"] == expected
+                json.loads(outbox_cipher(session_config.SECRET_KEY).decrypt(row.payload.encode()))[
+                    "language"
+                ]
+                == expected
                 for row in rows
             )
 
@@ -757,9 +773,11 @@ def test_cancellation_notice_requires_no_replacement_subscription(
 
     from sqlalchemy import select
 
-    from app.common.providers.database import get_db
-    from app.models.notification import Notification
-    from app.services.notifications import cipher
+    from app.config.runtime import session_config
+    from app.modules.notification.outbox.infrastructure.repository import outbox_cipher
+    from app.modules.notification.outbox.infrastructure.schema import (
+        NotificationRow as Notification,
+    )
 
     # Given: a signed cancellation completion and an optional replacement subscription.
     provider, _state = managed
@@ -791,6 +809,201 @@ def test_cancellation_notice_requires_no_replacement_subscription(
             rows = list((await db.scalars(select(Notification))).all())
             assert len(rows) == (0 if replacement else 1)
             if rows:
-                assert json.loads(cipher().decrypt(rows[0].payload.encode()))["plan"] == "Free"
+                assert (
+                    json.loads(
+                        outbox_cipher(session_config.SECRET_KEY).decrypt(rows[0].payload.encode())
+                    )["plan"]
+                    == "Free"
+                )
 
     asyncio.run(inspect())
+
+
+@pytest.mark.parametrize("field,value", [("customer", "cus_other"), ("livemode", True)])
+def test_sync_rejects_foreign_subscription_without_overwriting_snapshot(
+    integration_client, managed, field, value
+):
+    from app.modules.billing.common.exceptions import SessionNotFound
+    from app.usecases.billing_subscription.sync_subscription import sync_subscription
+
+    # Given: a stored plan and an inconsistent provider response.
+    provider, state = managed
+    headers = ready(integration_client)
+    owner = integration_client.get("/api/v1/auth/me", headers=headers).json()["id"]
+    path = "/api/v1/billing/subscription"
+    before = integration_client.get(path, headers=headers)
+    assert before.status_code == 200 and before.headers["cache-control"] == "no-store"
+    state["subscription"][field] = value
+    state["subscription"].cancel_at_period_end = True
+    # When: background synchronization and a change both encounter a mismatch.
+    with pytest.raises(SessionNotFound):
+        asyncio.run(sync_subscription(owner))
+    response = change(integration_client, headers, "free")
+    # Then: no mutation is sent and the original snapshot remains readable.
+    assert response.status_code == 404 and response.json()["detail"]["error"] == "BILLING_NOT_FOUND"
+    provider.v1.subscriptions.update_async.assert_not_awaited()
+    assert integration_client.get(path, headers=headers).json() == before.json()
+
+
+@pytest.mark.parametrize(
+    "field,value", [("customer", "cus_other"), ("livemode", True), ("livemode", None)]
+)
+def test_invoice_page_rejects_foreign_records(integration_client, managed, field, value):
+    # Given: a provider returns an unrelated invoice despite the customer filter.
+    provider, _ = managed
+    headers = ready(integration_client)
+    page = provider.v1.invoices.list_async.return_value
+    if value is None:
+        del page.data[0][field]
+    else:
+        page.data[0][field] = value
+    # When/Then: no invoice information is disclosed.
+    response = integration_client.get("/api/v1/billing/invoices", headers=headers)
+    assert response.status_code == 404 and response.json()["detail"]["error"] == "BILLING_NOT_FOUND"
+    assert "INV-1" not in response.text
+
+
+def test_portal_retries_keep_identity_and_redirect(integration_client, managed, monkeypatch):
+    # Given: the configured URL includes flags from earlier checkout attempts.
+    provider, _ = managed
+    headers = ready(integration_client)
+    monkeypatch.setattr(
+        billing_config,
+        "STRIPE_SETUP_CANCEL_URL",
+        "http://localhost/settings?section=profile&lang=ko&billing_setup=cancelled&billing_checkout=ok",
+    )
+    # When: the same payment method flow is retried.
+    for _ in range(2):
+        response = integration_client.post(
+            "/api/v1/billing/portal-sessions",
+            headers=headers,
+            json={**SETUP_REQUEST, "flow": "payment_method_update"},
+        )
+        assert response.status_code == 201 and response.headers["cache-control"] == "no-store"
+    # Then: both calls have the same customer-scoped key and server-controlled destination.
+    first, second = provider.v1.billing_portal.sessions.create_async.call_args_list
+    assert first == second
+    assert (
+        first.kwargs["options"]["idempotency_key"]
+        == "billing-portal:cus_fixture:" + SETUP_REQUEST["request_id"]
+    )
+    params = first.kwargs["params"]
+    assert params["return_url"] == "http://localhost/settings?lang=ko&section=billing"
+    assert params["flow_data"]["after_completion"]["redirect"]["return_url"] == params["return_url"]
+
+
+def test_portal_configuration_shared_by_startup_and_requests(integration_client, managed):
+    from app.usecases.startup.initialize_billing import initialize_billing
+
+    # Given: provider-side subscription updates could bypass local plan policy.
+    provider, _ = managed
+    headers = login(integration_client)
+    provider.v1.billing_portal.configurations.retrieve_async.return_value.features.subscription_update.enabled = True
+    # When/Then: startup and a request both reject this configuration before any write.
+    with pytest.raises(RuntimeError, match="portal policy"):
+        asyncio.run(initialize_billing())
+    response = integration_client.post(
+        "/api/v1/billing/portal-sessions", headers=headers, json=SETUP_REQUEST
+    )
+    assert (
+        response.status_code == 503
+        and response.json()["detail"]["error"] == "BILLING_PLAN_UNAVAILABLE"
+    )
+    provider.v1.billing_portal.sessions.create_async.assert_not_awaited()
+    provider.v1.customers.create_async.assert_not_awaited()
+
+
+def test_webhook_body_limit_and_configuration(integration_client, managed, monkeypatch):
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "")
+    post = integration_client.post
+    path = "/api/v1/billing/webhook"
+    assert post(path, content=b"x" * 262144).status_code == 503
+    assert post(path, content=b"x" * 262145).status_code == 400
+
+
+def test_webhook_ignores_unknown_and_inactive_owners(integration_client, managed, monkeypatch):
+    from sqlalchemy import select, update
+
+    from app.modules.user.common.infrastructure.schema import User
+
+    provider, _ = managed
+    ready(integration_client)
+    monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
+    provider.v1.subscriptions.list_async.reset_mock()
+    event = {
+        "id": "evt_owner",
+        "type": "invoice.payment_failed",
+        "livemode": True,
+        "data": {"object": {"customer": "cus_fixture"}},
+    }
+    assert signed_event(integration_client, event).status_code == 400
+    event["livemode"] = False
+    event["data"]["object"]["customer"] = "cus_unknown"
+    assert signed_event(integration_client, event).json() == {"status": "received"}
+
+    async def deactivate():
+        async with get_db() as db:
+            owner = await db.scalar(
+                select(BillingCustomer.user_id).where(
+                    BillingCustomer.stripe_customer_id == "cus_fixture"
+                )
+            )
+            assert owner is not None
+            await db.execute(update(User).where(User.id == owner).values(is_active=False))
+            await db.commit()
+
+    asyncio.run(deactivate())
+    event["data"]["object"]["customer"] = "cus_fixture"
+    assert signed_event(integration_client, event).json() == {"status": "received"}
+    provider.v1.subscriptions.list_async.assert_not_awaited()
+
+
+def test_reconciliation_selects_only_stale_mapped_customers_in_order(
+    integration_client, managed, monkeypatch
+):
+    """Scenario: the scheduled batch repairs the oldest test-mode snapshots first."""
+    from datetime import timedelta
+
+    billing = container().resolve(BillingSubscriptionModule)
+    from app.modules.user.common.infrastructure.schema import User
+    from app.usecases.billing_subscription.reconcile_subscriptions import reconcile_subscriptions
+
+    sync = AsyncMock()
+    monkeypatch.setattr(billing, "sync_subscription", sync)
+
+    async def scenario():
+        now = datetime.now(UTC)
+        stale = now - timedelta(minutes=6)
+        # Given: fresh, stale, unsynced, live and unmapped accounts.
+        rows = [
+            (now, False),
+            (stale, False),
+            (None, False),
+            (None, True),
+            (None, False),
+            (stale, False),
+            (stale - timedelta(minutes=1), False),
+        ]
+        async with get_db() as db:
+            users = [User(email=f"batch{i}@example.com", name="Batch") for i in range(len(rows))]
+            db.add_all(users)
+            await db.flush()
+            ids = [user.id for user in users]
+            for i, (synced, live) in enumerate(rows):
+                db.add(
+                    BillingCustomer(
+                        user_id=ids[i],
+                        livemode=live,
+                        creation_key=str(uuid4()),
+                        stripe_customer_id=None if i == 4 else f"cus_batch{i}",
+                        subscription_synced_at=synced,
+                        created_at=now,
+                    )
+                )
+            await db.commit()
+        # When: one batch runs without provider I/O.
+        assert await reconcile_subscriptions() == ()
+        # Then: null first, oldest next, and ties by user ID.
+        assert [c.args[0] for c in sync.await_args_list] == [ids[2], ids[6], ids[1], ids[5]]
+
+    asyncio.run(scenario())

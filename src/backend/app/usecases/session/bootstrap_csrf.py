@@ -1,9 +1,8 @@
 from dataclasses import dataclass, field
 
-from app.bindings.access import access_policy
-from app.bindings.session import session
-from app.common.usecase import BaseInput, errors
-from app.usecases.contracts.session import CsrfTokenResponse
+from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.session.interface import SessionModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,10 +12,20 @@ class Input(BaseInput):
     requested: bool
 
 
-@errors("LOGIN_DISABLED", "INVALID_TOKEN", "CSRF_INVALID")
-async def bootstrap_csrf(data: Input) -> CsrfTokenResponse:
-    access_policy().require_login()
-    proof = await session.bootstrap_csrf(
-        data.session_id or "", data.token, requested=data.requested
-    )
-    return CsrfTokenResponse(csrf_token=proof)
+@dataclass(frozen=True, slots=True)
+class Output(BaseOutput):
+    token: str = field(repr=False)
+
+
+class BootstrapCsrf(BaseUseCase[Input, Output]):
+    def __init__(self, access: AccessSettings, session: SessionModule):
+        self._access = access
+        self._session = session
+
+    async def execute(self, data: Input) -> Output:
+        self._access.require_login()
+        return Output(
+            await self._session.bootstrap_csrf(
+                data.session_id or "", data.token, requested=data.requested
+            )
+        )

@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.config.runtime import billing_config
+from app.injection import container
+from app.modules.billing.operations.interface import BillingOperationsModule
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
 from tests.integration.api.v1.billing.test_plan_management import (
@@ -80,6 +82,11 @@ def test_profile_edit_returns_structured_address_and_rejects_owner_override(
             "postal_code": "06943",
         },
     }
+    invalid = client.put(
+        "/api/v1/billing/profile", headers=headers, json={**form, "address": {"country": "kr"}}
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"][0]["loc"] == ["body", "address", "country"]
     response = client.put("/api/v1/billing/profile", headers=headers, json=form)
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
@@ -172,14 +179,15 @@ def test_card_setup_owner_mode_and_server_confirmation(integration_client, nativ
 
 
 def test_optional_public_key_and_mode_validation(monkeypatch):
-    from app.services.billing import BillingService
+
+    billing = container().resolve(BillingOperationsModule)
 
     monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "")
-    assert BillingService().config().publishable_key is None
+    assert billing.config().publishable_key is None
     monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
     monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")
     monkeypatch.setattr(billing_config, "STRIPE_PUBLISHABLE_KEY", "pk_live_wrongmode")
-    assert not BillingService().config().enabled
+    assert not billing.config().enabled
 
 
 def test_invoice_history_paging_and_detail_are_customer_scoped(integration_client, native):
@@ -220,3 +228,30 @@ def test_invoice_history_paging_and_detail_are_customer_scoped(integration_clien
         ).status_code
         == 404
     )
+
+
+@pytest.mark.parametrize("incomplete", [True, False])
+def test_removal_requires_complete_subscription_state_and_safe_default(
+    integration_client, native, incomplete
+):
+    # Given: the subscription default is expanded and differs from the customer default.
+    headers = mapped(integration_client)
+    page = native.v1.subscriptions.list_async.return_value
+    page.data[0].default_payment_method = stripe_object(id="pm_fixture")
+    page.has_more = incomplete
+    native.v1.customers.retrieve_async.return_value.invoice_settings.default_payment_method = (
+        "pm_other"
+    )
+    # When: the owner attempts to detach the active default.
+    response = integration_client.post(
+        "/api/v1/billing/payment-methods/pm_fixture",
+        headers=headers,
+        json={**SETUP_REQUEST, "action": "remove"},
+    )
+    # Then: incomplete data and an active default both prevent provider writes.
+    assert response.status_code == 409
+    expected = "BILLING_RECONCILIATION_REQUIRED" if incomplete else "BILLING_METHOD_REQUIRED"
+    assert response.json()["detail"]["error"] == expected
+    native.v1.payment_methods.detach_async.assert_not_awaited()
+    native.v1.customers.update_async.assert_not_awaited()
+    native.v1.subscriptions.update_async.assert_not_awaited()
