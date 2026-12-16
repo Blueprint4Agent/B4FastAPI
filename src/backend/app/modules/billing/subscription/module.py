@@ -1,6 +1,7 @@
 from dataclasses import asdict
 from datetime import UTC, datetime
 
+from app.common.logging import report_error
 from app.modules.billing.common.access import current_subscriptions, payment_session, price_id_for
 from app.modules.billing.common.domain.policy import BillingPolicy
 from app.modules.billing.common.domain.provider import PaymentProvider, PaymentSession
@@ -70,13 +71,13 @@ class BillingSubscriptionModuleImpl(BillingSubscriptionModule):
                 if len(records) == 1:
                     return await self._save_subscription(account, client, records[0])
                 # Multiple active subscriptions cannot be represented as one paid tier.
-                result = (
-                    SubscriptionInfo(
+                if records:
+                    report_error(code="BILLING_RECONCILIATION_REQUIRED")
+                    result = SubscriptionInfo(
                         plan="unknown", status="reconciliation_required", has_subscription=True
                     )
-                    if records
-                    else SubscriptionInfo(plan="free", status="none")
-                )
+                else:
+                    result = SubscriptionInfo(plan="free", status="none")
                 account.save(asdict(result), None)
                 return result
 

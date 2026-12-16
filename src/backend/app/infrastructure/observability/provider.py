@@ -3,14 +3,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 
 from app.common.health import DependencyCheck, DependencyProbe, IntegrationMonitor, StatusProbe
-from app.common.observability import OperationObserver
 from app.infrastructure.database.interface import OpenSession
 from app.infrastructure.database.provider import get_engine
 from app.infrastructure.mail.provider import mail_transport
 from app.infrastructure.object_storage.provider import request_storage, storage_connection
 from app.infrastructure.observability.health import check_dependencies
 from app.infrastructure.observability.integration_health import INTEGRATION_HEALTH
-from app.infrastructure.observability.service import observe_service
 from app.infrastructure.observability.startup_checks import STARTUP_CHECKS, StartupCheck
 from app.infrastructure.redis.interface import RedisSource
 from app.infrastructure.redis.provider import cache_connection
@@ -97,7 +95,3 @@ class SystemDependencies(DependencyProbe):
 
     async def __call__(self) -> dict[str, DependencyCheck]:
         return await check_dependencies(self._open_session, self._redis)
-
-
-def provide_operation_observer() -> OperationObserver:
-    return observe_service

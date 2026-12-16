@@ -206,7 +206,9 @@ def test_inactive_user_cannot_consume_links_or_request_more(email_enabled_integr
 
 
 @pytest.mark.email_enabled
-def test_welcome_failure_preserves_activation(email_enabled_integration_client, monkeypatch):
+def test_welcome_failure_preserves_activation(
+    email_enabled_integration_client, monkeypatch, caplog
+):
     """Scenario: a failed greeting cannot roll back an activated account."""
     client = email_enabled_integration_client
     client.post("/api/v1/auth/signup", json=build_signup_payload())
@@ -216,6 +218,7 @@ def test_welcome_failure_preserves_activation(email_enabled_integration_client, 
     result = client.post("/api/v1/auth/verify-email", json={"token": token})
     assert result.status_code == 200
     failed.assert_awaited_once()
+    assert caplog.text.count("WELCOME_EMAIL_QUEUE_FAILED") == 1
     assert client.post("/api/v1/auth/login", json=build_login_payload()).status_code == 200
 
 

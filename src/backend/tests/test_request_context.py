@@ -1,4 +1,5 @@
 import logging
+from contextlib import closing
 
 from fastapi.testclient import TestClient
 
@@ -65,115 +66,196 @@ def test_log_record_includes_request_context(caplog) -> None:
     assert matching_records[-1].trace_id == trace_id
 
 
-def test_metrics_access_filter_preserves_other_requests_and_diagnostics():
-    from app.infrastructure.observability.logging import MetricsAccessFilter
+def test_one_safe_route_log_per_request(caplog):
+    """Responses and exceptions share a single sanitized record, even under a prefix."""
+    from fastapi import FastAPI
 
-    access_filter = MetricsAccessFilter()
-    for path, expected in [
-        ("/metrics", False),
-        ("/metrics?format=text", False),
-        ("/api/v1/billing/subscription", True),
-        ("/metrics-extra", True),
-    ]:
+    from app.http.exception_handlers import register_exception_handlers
+    from app.http.middleware import PrefixPathMiddleware, RequestLoggingMiddleware
+    from app.modules.auth.credential.exceptions import InvalidCredentials
+
+    application = FastAPI(root_path="/demo")
+    register_exception_handlers(application)
+    application.add_middleware(RequestLoggingMiddleware)
+    application.add_middleware(PrefixPathMiddleware, base_path="/demo")
+
+    @application.post("/items/{key}")
+    async def item(key: str):
+        if key == "private-domain":
+            raise InvalidCredentials()
+        if key == "private-failure":
+            raise RuntimeError("private-detail")
+        return {"value": key}
+
+    client = TestClient(application, raise_server_exceptions=False)
+    for key, expected, level, error in (
+        ("private-ok", 200, logging.INFO, ""),
+        ("private-domain", 401, logging.WARNING, "INVALID_CREDENTIALS"),
+        ("private-failure", 500, logging.ERROR, "INTERNAL_ERROR"),
+    ):
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger="uvicorn.access"):
+            response = client.post(
+                f"/items/{key}?code=private-query",
+                headers={
+                    "Authorization": "Bearer private-auth",
+                    "Cookie": "session=private-cookie",
+                },
+                json={"password": "private-body"},
+            )
+        assert response.status_code == expected
+        (record,) = [r for r in caplog.records if r.name == "uvicorn.access"]
+        assert record.http_route == "/items/{key}" and record.endpoint == "item"
+        assert record.http_status == expected and record.levelno == level
+        assert record.error_code == error and record.duration_ms >= 0
+        assert "private" not in repr(record.__dict__)
+
+
+def test_error_location_is_only_exposed_in_debug(caplog):
+    """Use a real domain failure to check the origin rather than the logging call site."""
+    from linecache import getline
+    from pathlib import Path
+    from unittest.mock import AsyncMock
+
+    from fastapi import FastAPI
+
+    from app.http.exception_handlers import register_exception_handlers
+    from app.http.middleware import RequestLoggingMiddleware
+    from app.modules.auth.credential.module import CredentialModuleImpl
+
+    application = FastAPI()
+    register_exception_handlers(application)
+    application.add_middleware(RequestLoggingMiddleware)
+    repository = AsyncMock()
+    repository.find.return_value = None
+    credentials = CredentialModuleImpl(repository, AsyncMock())
+
+    @application.get("/owner")
+    async def owner():
+        return await credentials.password_owner(1)
+
+    client = TestClient(application)
+    for level in (logging.INFO, logging.DEBUG):
+        caplog.clear()
+        with caplog.at_level(level, logger="uvicorn.access"):
+            response = client.get("/owner")
+        assert response.status_code == 401
+        (record,) = [r for r in caplog.records if r.name == "uvicorn.access"]
+        assert "INVALID_CREDENTIALS" in record.getMessage()
+        assert "module.py" not in response.text
+        if level == logging.INFO:
+            assert not record.error_location and "module.py" not in record.getMessage()
+        else:
+            location, function = record.error_location.split()
+            file, line = location.split(":")
+            assert file == "app/modules/auth/credential/module.py"
+            assert function == "_current"
+            assert "raise InvalidCredentials" in getline(
+                str(Path(__file__).parents[1] / file), int(line)
+            )
+            assert record.error_location in record.getMessage()
+
+
+def test_uvicorn_exception_detail_is_debug_only(monkeypatch):
+    from app.infrastructure.observability import logging as log_config
+
+    for debug in (False, True):
+        monkeypatch.setattr(log_config, "_REQUEST_CONTEXT_LOG_ENABLED", debug)
+        error = RuntimeError("private-detail")
         record = logging.LogRecord(
-            "uvicorn.access",
-            logging.INFO,
+            "uvicorn.error",
+            logging.ERROR,
             "",
             0,
-            "%s %s %s %s %s",
-            ("127.0.0.1", "GET", path, "1.1", 200),
-            None,
+            "Exception in ASGI application\n",
+            (),
+            (RuntimeError, error, None),
         )
-        assert access_filter.filter(record) is expected
-    diagnostic = logging.LogRecord(
-        "uvicorn.error", logging.ERROR, "", 0, "metrics failed", (), None
-    )
-    assert access_filter.filter(diagnostic)
+        assert log_config.RequestContextFilter().filter(record)
+        assert bool(record.exc_info) == debug
 
 
-def test_metrics_filter_registration_is_idempotent():
-    from app.infrastructure.observability.logging import MetricsAccessFilter
+def test_request_logging_is_correlated_and_does_not_log_unknown_paths(caplog):
+    with caplog.at_level(logging.INFO, logger="uvicorn.access"):
+        client = TestClient(app)
+        response = client.get("/ping", headers={REQUEST_ID_HEADER: "correlated"})
+        client.get("/api/v1/hidden-value?token=secret")
+    ping, unknown = [r for r in caplog.records if r.name == "uvicorn.access"]
+    assert ping.request_id == "correlated"
+    assert ping.trace_id == response.headers[TRACE_ID_HEADER]
+    assert ping.http_route == "/ping"
+    assert "hidden-value" not in unknown.getMessage() and "secret" not in unknown.getMessage()
 
-    configure_request_context_logging()
-    configure_request_context_logging()
-    filters = logging.getLogger("uvicorn.access").filters
-    assert sum(isinstance(item, MetricsAccessFilter) for item in filters) == 1
 
-
-def test_compact_access_console_preserves_original_file_records(monkeypatch, tmp_path):
-    """Scenario: compact console output hides successful preflight without losing original file logs."""
+def test_access_console_and_export_receive_only_route_summaries(monkeypatch, tmp_path):
+    """Drop raw Uvicorn access duplicates, but keep diagnostics and file preflights."""
     import io
-    import re
 
-    from app.infrastructure.observability.logging import SuccessfulPreflightConsoleFilter
+    from app.infrastructure.observability.logging import RouterAccessFilter
 
-    # Given: independent console and file sinks on the same Uvicorn access logger.
     output = io.StringIO()
-    console_handler = logging.StreamHandler(output)
-    file_path = tmp_path / "access.log"
-    file_handler = logging.FileHandler(file_path)
+    console = logging.StreamHandler(output)
+    path = tmp_path / "access.log"
     access = logging.getLogger("uvicorn.access")
-    monkeypatch.setattr(access, "handlers", [console_handler, file_handler])
-    monkeypatch.setattr(access, "level", logging.INFO)
-    configure_request_context_logging()
-    configure_request_context_logging()
-    message = '%s - "%s %s HTTP/%s" %d'
-    query_path = "/api/v1/auth/admin/users?page=1&page_size=10&search=test"
-    # When: successful/failed preflights and normal requests reach both sinks.
-    try:
-        for method, path, status in [
-            ("OPTIONS", "/api/v1/admin/status", 200),
-            ("OPTIONS", "/api/v1/admin/status", 204),
-            ("OPTIONS", "/api/v1/admin/status", 400),
-            ("GET", query_path, 200),
-            ("GET", "/api/v1/admin/status", 500),
-        ]:
-            access.info(message, "127.0.0.1:55894", method, path, "1.1", status)
-        file_handler.flush()
-        # Then: full paths and failures remain visible, while original file messages are intact.
-        rendered = output.getvalue()
-        lines = rendered.splitlines()
-        assert len(lines) == 3
-        assert all(re.match(r"\d{2}:\d{2}:\d{2}  (GET|OPTIONS)\s+", line) for line in lines)
-        assert query_path in rendered
-        assert "400 Bad Request" in rendered
-        assert "500 Internal Server Error" in rendered
-        assert "127.0.0.1" not in rendered
-        assert "HTTP/1.1" not in rendered
-        assert "INFO:" not in rendered
-        assert "\x1b" not in rendered
-        original = file_path.read_text()
-        assert len(original.splitlines()) == 5
-        assert '127.0.0.1:55894 - "OPTIONS /api/v1/admin/status HTTP/1.1" 200' in original
-        assert query_path in original
-        assert (
-            sum(isinstance(f, SuccessfulPreflightConsoleFilter) for f in console_handler.filters)
-            == 1
+    with closing(logging.FileHandler(path)) as file_handler:
+        monkeypatch.setattr(access, "handlers", [console, file_handler])
+        monkeypatch.setattr(access, "level", logging.INFO)
+        configure_request_context_logging()
+        configure_request_context_logging()
+        assert sum(isinstance(f, RouterAccessFilter) for f in access.filters) == 1
+        access.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1", "GET", "/ping?token=secret", "1.1", 200)
+        client = TestClient(app)
+        client.get("/ping?token=secret")
+        access.info(
+            "preflight",
+            extra={
+                "http_route": "<unmatched>",
+                "http_method": "OPTIONS",
+                "http_status": 204,
+                "duration_ms": 0.1,
+                "error_code": "",
+            },
         )
-        assert not file_handler.filters
-    finally:
-        file_handler.close()
+        access.warning("diagnostic")
+    rendered = output.getvalue()
+    assert "200 OK" in rendered and "ms" in rendered
+    assert "preflight" not in rendered and "OPTIONS" not in rendered
+    assert "preflight" in path.read_text()
+    for text in (rendered, path.read_text()):
+        assert text.count("/ping") == 1 and "secret" not in text
+        assert "diagnostic" in text
 
 
-def test_compact_access_formatter_keeps_args_and_nonstandard_messages():
-    """Scenario: formatting never removes client/protocol evidence from the original record."""
-    from app.infrastructure.observability.logging import CompactAccessFormatter
+def test_stream_logs_headers_before_reading_body_and_skips_metrics(caplog):
+    import asyncio
 
-    # Given: a standard Uvicorn record and an unexpected diagnostic on its logger.
-    formatter = CompactAccessFormatter(
-        fmt="%(asctime)s %(method)s %(path)s %(status_code)s", datefmt="%H:%M:%S", use_colors=False
-    )
-    args = ("127.0.0.1:55894", "POST", "/api/v1/example", "1.1", 201)
-    record = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, "%s %s %s %s %s", args, None)
-    original = record.getMessage()
-    # When: the compact console formatter processes the record.
-    rendered = formatter.format(record)
-    # Then: status names remain readable and exporters can still inspect the original data.
-    assert "201 Created" in rendered
-    assert record.args == args
-    assert record.getMessage() == original
-    diagnostic = logging.LogRecord("uvicorn.access", logging.WARNING, "", 0, "diagnostic", (), None)
-    assert formatter.format(diagnostic) == "diagnostic"
+    from fastapi import FastAPI
+    from fastapi.responses import StreamingResponse
+
+    from app.http.middleware import RequestLoggingMiddleware
+
+    application = FastAPI()
+    application.add_middleware(RequestLoggingMiddleware)
+
+    @application.get("/metrics", include_in_schema=False)
+    async def metrics():
+        return {}
+
+    @application.get("/stream")
+    async def stream():
+        async def frames():
+            assert any(getattr(r, "http_route", "") == "/stream" for r in caplog.records)
+            await asyncio.sleep(0)
+            yield "data: private-event\n\n"
+
+        return StreamingResponse(frames(), media_type="text/event-stream")
+
+    with caplog.at_level(logging.INFO, logger="uvicorn.access"):
+        client = TestClient(application)
+        client.get("/metrics")
+        assert "private-event" in client.get("/stream").text
+    (record,) = [r for r in caplog.records if r.name == "uvicorn.access"]
+    assert record.http_route == "/stream" and "private-event" not in record.getMessage()
 
 
 def test_compact_levels_keep_error_context_traceback_and_file_formatter(monkeypatch, tmp_path):
@@ -277,11 +359,16 @@ def test_request_field_colors_preserve_visible_alignment_and_original_records():
         record = logging.LogRecord(
             "uvicorn.access", logging.INFO, "", 0, "%s %s %s %s %s", args, None
         )
+        record.http_method = method
+        record.http_route = "/api/v1/example"
+        record.http_status = 200
+        record.duration_ms = 1
+        record.error_code = ""
         rendered = colored.format(record)
         visible = Text.from_ansi(rendered).plain
         # Then: the requested palette is distinct while visible text and original args stay intact.
         assert f"\x1b[{ansi_color}m{method}" in rendered
-        assert "\x1b[38;5;75m/api/v1/example?q=test" in rendered
+        assert "\x1b[38;5;75m/api/v1/example" in rendered
         assert rendered.startswith("\x1b[38;5;245m")
         assert visible == plain.format(record)
         assert record.args == args
@@ -308,3 +395,52 @@ def test_console_color_detection_respects_no_color_and_redirected_streams(monkey
     assert _console_uses_colors(logging.StreamHandler(Terminal()))
     monkeypatch.setenv("NO_COLOR", "1")
     assert not _console_uses_colors(logging.StreamHandler(Terminal()))
+
+
+def test_internal_failure_reports_keep_correlation_and_redact_details(caplog):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from app.common.logging import report_error
+    from app.infrastructure.observability.task_context import task_log_context
+    from app.modules.auth.verification.module import VerificationModuleImpl
+
+    repository = AsyncMock()
+    repository.clear.side_effect = RuntimeError("sensitive@example.com")
+    tokens = set_request_context(request_id="request-test", trace_id="trace-test")
+    try:
+        for level in (logging.INFO, logging.DEBUG):
+            caplog.clear()
+            with caplog.at_level(level, logger="uvicorn.app.recovery"):
+                asyncio.run(VerificationModuleImpl(repository).cleanup_deleted(42))
+                with task_log_context(task_id="task-test", trace_id="worker-trace"):
+                    report_error(code="PHOTO_STORAGE_MISMATCH")
+                    report_error(code="sensitive@example.com")
+            failure, task, unknown = [r for r in caplog.records if r.name == "uvicorn.app.recovery"]
+            assert failure.request_id == "request-test" and failure.trace_id == "trace-test"
+            assert failure.error_code == "VERIFICATION_CLEANUP_FAILED"
+            assert failure.levelno == logging.ERROR and failure.exc_info is None
+            assert task.task_id == "task-test" and task.trace_id == "worker-trace"
+            assert task.request_id == "" and task.levelno == logging.WARNING
+            assert unknown.error_code == "INTERNAL_ERROR"
+            assert "sensitive@example.com" not in repr(
+                [r.__dict__ for r in (failure, task, unknown)]
+            )
+            if level == logging.DEBUG:
+                assert "app/modules/auth/verification/module.py:" in failure.error_location
+                assert "RuntimeError" in failure.getMessage()
+            else:
+                assert failure.getMessage() == "VERIFICATION_CLEANUP_FAILED"
+                assert not failure.error_location
+    finally:
+        reset_request_context(tokens)
+
+
+def test_provider_redirect_logs_one_safe_error(caplog):
+    response = TestClient(app).get(
+        "/api/v1/auth/oauth/google/callback?error=private-provider-message", follow_redirects=False
+    )
+    assert response.status_code == 307
+    (record,) = [r for r in caplog.records if r.name == "uvicorn.access"]
+    assert record.error_code == "OAUTH_PROVIDER_ERROR" and record.levelno == logging.WARNING
+    assert "private-provider-message" not in record.getMessage()

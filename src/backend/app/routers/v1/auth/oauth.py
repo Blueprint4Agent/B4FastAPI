@@ -5,7 +5,6 @@ from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
-from app.common.logging import get_logger
 from app.http.dependencies.client import CurrentClient
 from app.http.dependencies.language import AcceptLanguage
 from app.http.openapi import error_responses
@@ -37,7 +36,6 @@ class OAuthProvidersResponse(BaseModel):
 OAUTH_ERRORS = ("LOGIN_DISABLED", "OAUTH_PROVIDER_CONFIG_INVALID", "OAUTH_PROVIDER_NOT_ENABLED")
 
 router = APIRouter()
-logger = get_logger("app.router.oauth")
 REDIRECT_HEADERS = {
     "Location": {"description": "Redirect destination", "schema": {"type": "string"}}
 }
@@ -109,9 +107,6 @@ async def oauth_callback(
 ) -> RedirectResponse:
     # Provider-side errors are returned as a frontend redirect, not raised as API JSON errors.
     if error:
-        logger.error(
-            "OAuth callback returned provider error (provider=%s, error=%s).", provider, error
-        )
         failure_query = urlencode({"error": error})
         failure_url = failure_destination()
         return RedirectResponse(

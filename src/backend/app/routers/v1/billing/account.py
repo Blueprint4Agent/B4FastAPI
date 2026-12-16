@@ -6,7 +6,6 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.billing import CheckoutId, IntentId, MethodCursor, MethodId
 from app.http.dependencies.cache import no_store
-from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.requests import BillingSetupForm, EmailInput, RequestModel
@@ -101,7 +100,6 @@ router = APIRouter(dependencies=[Depends(no_store)])
     status_code=status.HTTP_201_CREATED,
     responses=error_responses(*BILLING_ERRORS, "BILLING_RECONCILIATION_REQUIRED"),
 )
-@observe_service("billing.create_setup")
 @inject
 async def create_setup(
     form: BillingSetupForm, current_user: CurrentUser, *, operation: CreateSetup
@@ -114,7 +112,6 @@ async def create_setup(
     response_model=BillingSetupStatusResponse,
     responses=error_responses(*BILLING_ERRORS, "BILLING_NOT_FOUND"),
 )
-@observe_service("billing.setup_status")
 @inject
 async def setup_status(
     session_id: CheckoutId,
@@ -130,7 +127,6 @@ async def setup_status(
     response_model=BillingPaymentMethodsResponse,
     responses=error_responses(*BILLING_ERRORS),
 )
-@observe_service("billing.list_payment_methods")
 @inject
 async def list_payment_methods(
     current_user: CurrentUser,
@@ -152,7 +148,6 @@ async def list_payment_methods(
     response_model=BillingProfileResponse,
     responses=error_responses(*BILLING_ERRORS, "BILLING_RECONCILIATION_REQUIRED"),
 )
-@observe_service("billing.profile")
 @inject
 async def billing_profile(current_user: CurrentUser, *, operation: GetProfile):
     return (await operation.execute(GetProfileInput(current_user.id))).result
@@ -167,7 +162,6 @@ async def billing_profile(current_user: CurrentUser, *, operation: GetProfile):
         "BILLING_NOT_FOUND",
     ),
 )
-@observe_service("billing.update_profile")
 @inject
 async def update_billing_profile(
     form: BillingProfileForm, current_user: CurrentUser, *, operation: UpdateProfile
@@ -195,7 +189,6 @@ async def update_billing_profile(
         "BILLING_METHOD_REQUIRED",
     ),
 )
-@observe_service("billing.manage_method")
 @inject
 async def manage_billing_method(
     method_id: MethodId,
@@ -221,7 +214,6 @@ async def manage_billing_method(
         "BILLING_PLAN_UNAVAILABLE",
     ),
 )
-@observe_service("billing.create_card_setup")
 @inject
 async def create_card_setup(
     form: BillingSetupForm, current_user: CurrentUser, *, operation: CreateCardSetup
@@ -236,7 +228,6 @@ async def create_card_setup(
     response_model=BillingCardSetupStatus,
     responses=error_responses(*BILLING_ERRORS, "BILLING_NOT_FOUND"),
 )
-@observe_service("billing.card_setup_status")
 @inject
 async def card_setup_status(
     intent_id: IntentId,

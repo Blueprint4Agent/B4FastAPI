@@ -102,13 +102,13 @@ def test_enabled_startup_uses_read_only_sdk_probe(configured, transport, monkeyp
     # When: the actual SDK receives a synthetic successful HTTP response.
     with caplog.at_level(logging.INFO, logger="uvicorn"):
         assert asyncio.run(initialize_billing()) is True
-    # Then: the probe is one bounded read, logs only mode/result, and closes transport.
+    # Then: the probe is one bounded read, does not log credentials, and closes transport.
     transport.assert_awaited_once()
     method, url = transport.call_args.args[:2]
     assert method.lower() == "get"
     assert url == "https://api.stripe.com/v1/checkout/sessions?limit=1"
     assert key not in caplog.text
-    assert "Stripe startup verification succeeded" in caplog.text
+    assert "Stripe startup verification" not in caplog.text
     close.assert_awaited_once()
     assert operations.validated_price.await_count == 4
 

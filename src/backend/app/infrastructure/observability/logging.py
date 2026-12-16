@@ -114,37 +114,40 @@ def _request_context_log_record_factory(*args, **kwargs) -> logging.LogRecord:
 
 class RequestContextFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
+        # Uvicorn separately reports unhandled ASGI exceptions after a 500.
+        # Keep the server diagnostic without exporting a traceback outside DEBUG.
+        if (
+            record.name == UVICORN_ERROR_LOGGER_NAME
+            and record.exc_info
+            and str(record.msg).strip() == "Exception in ASGI application"
+            and not _REQUEST_CONTEXT_LOG_ENABLED
+        ):
+            record.exc_info = None
+            record.exc_text = None
         _populate_log_context(record)
         return True
 
 
-class MetricsAccessFilter(logging.Filter):
+class RouterAccessFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        # Uvicorn access args: client, method, full path, HTTP version, status.
-        args = record.args
-        if record.name == "uvicorn.access" and isinstance(args, tuple) and len(args) == 5:
-            path = args[2]
-            if isinstance(path, str) and path.partition("?")[0] == "/metrics":
-                return False
-        return True
+        # Uvicorn's original five-field access record contains the raw URL.
+        # Keep diagnostics and the middleware's sanitized route summaries.
+        return hasattr(record, "http_route") or not (
+            record.name == "uvicorn.access"
+            and isinstance(record.args, tuple)
+            and len(record.args) == 5
+        )
 
 
 class SuccessfulPreflightConsoleFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        args = record.args
-        if record.name == "uvicorn.access" and isinstance(args, tuple) and len(args) == 5:
-            _, method, _, _, status_code = args
-            if (
-                method == "OPTIONS"
-                and isinstance(status_code, int)
-                and record.levelno == logging.INFO
-            ):
-                return not 200 <= status_code < 300
-        return True
+        return not (
+            getattr(record, "http_method", None) == "OPTIONS" and 200 <= record.http_status < 300
+        )
 
 
 class CompactAccessFormatter(AccessFormatter):
-    """Leave the original client/protocol/message intact for non-console handlers."""
+    """Format sanitized route fields without mutating the exported record."""
 
     def get_status_code(self, status_code: int) -> str:
         try:
@@ -157,20 +160,24 @@ class CompactAccessFormatter(AccessFormatter):
         return status_text
 
     def formatMessage(self, record: logging.LogRecord) -> str:
-        args = record.args
-        if not isinstance(args, tuple) or len(args) != 5:
+        if not hasattr(record, "http_route"):
             return record.getMessage()
-        _, method, full_path, _, status_code = args
+        method = record.http_method
         record_copy = copy(record)
-        method_text = str(method).ljust(8)
-        path_text = str(full_path).ljust(52)
+        method_text = method.ljust(8)
+        path_text = record.http_route.ljust(52)
         record_copy.method = method_text
         record_copy.path = path_text
         if self.use_colors:
             record_copy.asctime = _TIME_STYLE.render(record.asctime)
             record_copy.method = _METHOD_STYLES.get(str(method), Style()).render(method_text)
             record_copy.path = _PATH_STYLE.render(path_text)
-        record_copy.status_code = self.get_status_code(int(status_code))
+        record_copy.status_code = self.get_status_code(record.http_status)
+        record_copy.elapsed = f"{record.duration_ms:.2f}ms"
+        record_copy.failure = f" {record.error_code}" if record.error_code else ""
+        if location := getattr(record, "error_location", ""):
+            record_copy.failure += f" {location}"
+        record_copy.request_context = getattr(record, "request_context", "")
         return logging.Formatter.formatMessage(self, record_copy)
 
 
@@ -213,15 +220,15 @@ def configure_request_context_logging() -> None:
         _REQUEST_CONTEXT_RECORD_FACTORY_CONFIGURED = True
 
     access_logger = logging.getLogger("uvicorn.access")
-    if not any(isinstance(item, MetricsAccessFilter) for item in access_logger.filters):
-        access_logger.addFilter(MetricsAccessFilter())
+    if not any(isinstance(item, RouterAccessFilter) for item in access_logger.filters):
+        access_logger.addFilter(RouterAccessFilter())
     for handler in access_logger.handlers:
         if isinstance(handler, logging.StreamHandler) and not isinstance(
             handler, logging.FileHandler
         ):
             handler.setFormatter(
                 CompactAccessFormatter(
-                    fmt="%(asctime)s  %(method)s %(path)s %(status_code)s",
+                    fmt="%(asctime)s  %(method)s %(path)s %(status_code)s %(elapsed)s%(failure)s%(request_context)s",
                     datefmt=LOG_DATE_FORMAT,
                     use_colors=_console_uses_colors(handler),
                 )

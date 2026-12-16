@@ -3,9 +3,7 @@ from datetime import datetime
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.common.logging import get_logger
 from app.http.dependencies.authentication import CurrentUser
-from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.requests import RequestModel
@@ -40,7 +38,6 @@ class APIKeyStatusUpdateForm(RequestModel):
 
 
 router = APIRouter()
-logger = get_logger("app.router.api_key")
 
 
 @router.post(
@@ -48,7 +45,6 @@ logger = get_logger("app.router.api_key")
     response_model=APIKeyCreateResponse,
     responses=error_responses("API_KEY_CREATE_FAILED", "API_KEY_NAME_ALREADY_EXISTS"),
 )
-@observe_service("api_key.create")
 @inject
 async def create_api_key(
     form: APIKeyCreateForm, current_user: CurrentUser, *, operation: CreateAPIKey
@@ -59,7 +55,6 @@ async def create_api_key(
 
 
 @router.get("", response_model=APIKeysResponse)
-@observe_service("api_key.list")
 @inject
 async def list_api_keys(current_user: CurrentUser, *, operation: ListAPIKeys):
     return await operation.execute(ListAPIKeysInput(current_user.id))
@@ -70,7 +65,6 @@ async def list_api_keys(current_user: CurrentUser, *, operation: ListAPIKeys):
     response_model=APIKeyResponse,
     responses=error_responses("API_KEY_NOT_FOUND"),
 )
-@observe_service("api_key.delete")
 @inject
 async def delete_api_key(api_key_id: int, current_user: CurrentUser, *, operation: DeleteAPIKey):
     return (
@@ -83,7 +77,6 @@ async def delete_api_key(api_key_id: int, current_user: CurrentUser, *, operatio
     response_model=APIKeyResponse,
     responses=error_responses("API_KEY_NOT_FOUND", "API_KEY_UPDATE_FAILED"),
 )
-@observe_service("api_key.update_status")
 @inject
 async def update_api_key_status(
     api_key_id: int,

@@ -3,11 +3,10 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
-from app.common.logging import get_logger
+from app.common.logging import report_error
 from app.infrastructure.realtime.events import build_realtime_event, user_channel
 from app.infrastructure.realtime.interface import EventBus
 
-logger = get_logger("app.infrastructure.realtime.publisher")
 NOTIFICATION_TIMEOUT_SECONDS = 2
 
 
@@ -23,10 +22,5 @@ async def publish_user_notification(
     try:
         async with asyncio.timeout(NOTIFICATION_TIMEOUT_SECONDS):
             await event_bus.publish(user_channel(user_id), event.model_dump_json())
-    except OSError as error:
-        logger.warning(
-            "Realtime notification failed after commit (user_id=%s, event_type=%s, error_type=%s).",
-            user_id,
-            event_type,
-            type(error).__name__,
-        )
+    except OSError as exc:
+        report_error(exc, code="REALTIME_PUBLISH_FAILED")

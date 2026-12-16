@@ -55,7 +55,6 @@ def qualified(node: ast.expr, bindings: dict[str, str]) -> str:
 # External ports available to each infrastructure adapter.
 ADAPTER_IMPORTS = {
     "profile_photo": {
-        "app.common.logging.get_logger",
         "app.infrastructure.object_storage.base.ObjectStorage", "app.infrastructure.object_storage.base.StorageError",
         "app.infrastructure.object_storage.base.StorageErrorCode",
     },
@@ -64,8 +63,6 @@ ADAPTER_IMPORTS = {
         "app.infrastructure.mail.interface.MailMessage",
         "app.infrastructure.mail.interface.MailTransport",
         "app.infrastructure.celery.interface.TaskPublisher",
-        "app.common.logging.get_logger",
-        "app.common.logging.mask_email",
     },
 }
 
@@ -112,6 +109,14 @@ def module_depth(parts: list[str]) -> int:
 
 
 def modular_import_allowed(module: str, target: str) -> bool:
+    if target == "app.common.logging.report_error" and not within(module, "app.infrastructure"):
+        return module.startswith("app.modules.") and (
+            module.endswith(".module") or ".infrastructure." in module
+        ) and not module.endswith(".repository")
+    if module.startswith(("app.routers.", "app.usecases.", "app.modules.")) and (
+        within(target, "logging") or within(target, "app.common.logging")
+    ):
+        return False
     if target == "app.injection.transactional":
         return within(module, "app.usecases") and len(module.split(".")) == 4
     if within(target,"app.injection") and target != "app.injection.inject":
@@ -224,8 +229,6 @@ def modular_import_allowed(module: str, target: str) -> bool:
         )
     ):
         return False
-    if module == "app.modules.billing.common.infrastructure.stripe.provider" and target == "app.common.logging.get_logger":
-        return True
     if within(module, "app.usecases.user_directory") and target == "app.modules.user.directory.exceptions.DirectoryFailed":
         return True
     if within(module, "app.usecases.admin") and target in {
@@ -282,8 +285,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         if standard or within(target, "fastapi"):
             return True
         return target in {
-            "app.common.logging.get_logger",
-            "app.http.observation.observe_service", "app.http.openapi.error_responses",
+            "app.http.openapi.error_responses",
             "app.http.dependencies.client.CurrentClient", "app.http.dependencies.forms.PasswordForm",
             "app.http.dependencies.cache.no_store", "app.http.dependencies.cookies.CurrentRefreshCookies",
             "app.http.dependencies.language.PreferredLanguage", "app.http.dependencies.language.AppLanguage",
@@ -353,8 +355,6 @@ def modular_import_allowed(module: str, target: str) -> bool:
     if owner == "notification" and dependency[0] in {"smtplib", "celery", "redis"}:
         return False
     if standard:
-        return True
-    if layer == "module" and owner in {"session", "verification"} and target == "app.common.logging.get_logger":
         return True
     if layer == "module" and parts[2] == "billing" and target in {
         "app.modules.billing.common.access.billing_settings",
@@ -553,7 +553,7 @@ def main() -> int:
                 ) or any(
                     within(target, prefix) for prefix in (
                         "app.common.exceptions", "app.common.transaction", "app.common.usecase",
-                        "app.common.logging", "app.common.events", "app.common.observability", "app.common.health", "app.common.application"
+                        "app.common.logging", "app.common.events", "app.common.health", "app.common.application"
                     )
                 )
             ):

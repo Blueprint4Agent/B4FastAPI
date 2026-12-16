@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, status
 
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.cache import no_store
-from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.requests import BillingSetupForm
@@ -33,7 +32,6 @@ router = APIRouter(dependencies=[Depends(no_store)])
         "BILLING_RECONCILIATION_REQUIRED",
     ),
 )
-@observe_service("billing.portal")
 @inject
 async def billing_portal(
     form: BillingPortalForm, current_user: CurrentUser, *, operation: CreatePortalSession

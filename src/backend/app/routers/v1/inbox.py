@@ -5,7 +5,6 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
-from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.requests import RequestModel
@@ -49,7 +48,6 @@ router = APIRouter()
 
 
 @router.get("", response_model=InboxPage)
-@observe_service("inbox.list")
 @inject
 async def list_notifications(
     user: CurrentUser,
@@ -65,7 +63,6 @@ async def list_notifications(
 
 
 @router.get("/summary", response_model=InboxSummary)
-@observe_service("inbox.summary")
 @inject
 async def summary(response: Response, user: CurrentUser, *, operation: GetSummary):
     response.headers["Cache-Control"] = "no-store"
@@ -73,7 +70,6 @@ async def summary(response: Response, user: CurrentUser, *, operation: GetSummar
 
 
 @router.post("/read-all", response_model=InboxSummary)
-@observe_service("inbox.read_all")
 @inject
 async def read_all(
     form: InboxReadAllForm, response: Response, user: CurrentUser, *, operation: ReadAll
@@ -87,7 +83,6 @@ async def read_all(
     response_model=InboxItem,
     responses=error_responses("INBOX_NOT_FOUND"),
 )
-@observe_service("inbox.read")
 @inject
 async def read(notification_id: int, response: Response, user: CurrentUser, *, operation: ReadItem):
     response.headers["Cache-Control"] = "no-store"
@@ -95,7 +90,6 @@ async def read(notification_id: int, response: Response, user: CurrentUser, *, o
 
 
 @router.post("/read-selected", response_model=InboxSummary)
-@observe_service("inbox.update_selected")
 @inject
 async def read_selected(
     form: InboxSelectionForm, response: Response, user: CurrentUser, *, operation: UpdateSelected
@@ -109,7 +103,6 @@ async def read_selected(
 
 
 @router.delete("/selected", response_model=InboxSummary)
-@observe_service("inbox.update_selected")
 @inject
 async def delete_selected(
     form: InboxSelectionForm, response: Response, user: CurrentUser, *, operation: UpdateSelected

@@ -1,8 +1,8 @@
-import logging
 from collections.abc import AsyncIterable
 from uuid import uuid4
 
 from app.common.domain.photo import PhotoReference
+from app.common.logging import report_error
 
 from .domain.storage import PhotoEncoder, PhotoStorage
 from .exceptions import (
@@ -16,7 +16,6 @@ from .exceptions import (
 from .interface import ProfilePhotoModule
 from .repository import PhotoPersistenceError, PhotoRepository
 
-logger = logging.getLogger(__name__)
 PHOTO_PATH = "/api/v1/auth/me/photo"
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 
@@ -37,10 +36,8 @@ class ProfilePhotoModuleImpl(ProfilePhotoModule):
             current = await self._repository.get(user_id)
         except PhotoOwnerMissing:
             pass
-        except PhotoPersistenceError:
-            logger.warning(
-                "Profile photo compensation requires DB review (key=%s).", reference["key"]
-            )
+        except PhotoPersistenceError as exc:
+            report_error(exc, code="PHOTO_COMPENSATION_FAILED")
             return
         else:
             if current.reference == reference:

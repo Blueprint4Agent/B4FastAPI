@@ -6,7 +6,6 @@ from pydantic import BaseModel
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.billing import InvoiceCursor, InvoiceId
 from app.http.dependencies.cache import no_store
-from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.usecases.billing_invoices.invoice_detail import (
@@ -60,7 +59,6 @@ router = APIRouter(dependencies=[Depends(no_store)])
         *INVOICE_ERRORS,
     ),
 )
-@observe_service("billing.invoices")
 @inject
 async def billing_invoices(
     current_user: CurrentUser,
@@ -81,7 +79,6 @@ async def billing_invoices(
         *INVOICE_ERRORS,
     ),
 )
-@observe_service("billing.invoice_detail")
 @inject
 async def invoice_detail(
     invoice_id: InvoiceId,

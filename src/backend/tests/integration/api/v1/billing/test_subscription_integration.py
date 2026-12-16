@@ -327,7 +327,9 @@ def test_checkout_requires_expanded_subscription_mode(integration_client, provid
     assert response.json()["paid"] is False
 
 
-def test_multiple_subscriptions_persist_nonpurchasable_unknown(integration_client, provider):
+def test_multiple_subscriptions_persist_nonpurchasable_unknown(
+    integration_client, provider, caplog
+):
     """Scenario: ambiguous provider subscriptions cannot advertise absence of a subscription."""
     # Given: two active subscriptions belonging to the same customer.
     headers = login(integration_client)
@@ -344,6 +346,7 @@ def test_multiple_subscriptions_persist_nonpurchasable_unknown(integration_clien
     snapshot = response.json()
     assert snapshot["plan"] == "unknown"
     assert snapshot["status"] == "reconciliation_required"
+    assert caplog.text.count("BILLING_RECONCILIATION_REQUIRED") == 1
     assert snapshot["has_subscription"] is True
     assert snapshot["can_manage"] is False
     assert (

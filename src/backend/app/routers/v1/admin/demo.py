@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends, Response
 
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
-from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.responses import AdminUserListResponse
@@ -22,7 +21,6 @@ router = APIRouter()
     dependencies=[Depends(require_demo_enabled)],
     responses=error_responses(*DEMO_ERRORS),
 )
-@observe_service("admin.demo_users")
 @inject
 async def demo_users(
     response: Response,
@@ -54,7 +52,6 @@ async def demo_users(
     dependencies=[Depends(require_demo_enabled)],
     responses=error_responses(*DEMO_ERRORS),
 )
-@observe_service("admin.demo_status")
 @inject
 async def demo_status(response: Response, *, operation: GetDemoStatus):
     response.headers["Cache-Control"] = "no-store"

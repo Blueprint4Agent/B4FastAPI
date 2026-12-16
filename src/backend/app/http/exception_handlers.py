@@ -1,4 +1,3 @@
-import logging
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
@@ -7,10 +6,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.common.exceptions import DomainError, InvalidField
-from app.common.logging import get_logger
+from app.http.middleware import set_request_error
 from app.usecases.oauth.complete_login import failure_destination
-
-logger = get_logger("app.main")
 
 
 @dataclass(frozen=True)
@@ -193,27 +190,6 @@ HTTP_ERRORS = {
 }
 
 
-_SECURITY_ERROR_CODES = {
-    "INVALID_CREDENTIALS",
-    "INVALID_TOKEN",
-    "ACCOUNT_LOCKED",
-    "INSUFFICIENT_ROLE",
-    "OAUTH_IDENTITY_CONFLICT",
-    "API_KEY_INVALID",
-    "API_KEY_USER_MISMATCH",
-}
-
-
-def exception_log_level(status_code: int, *, error_code: str) -> int:
-    if status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR:
-        return logging.ERROR
-    if error_code in _SECURITY_ERROR_CODES or status_code == status.HTTP_429_TOO_MANY_REQUESTS:
-        return logging.WARNING
-    if status.HTTP_400_BAD_REQUEST <= status_code < status.HTTP_500_INTERNAL_SERVER_ERROR:
-        return logging.INFO
-    return logging.ERROR
-
-
 INTERNAL_ERROR = {"error": "INTERNAL_ERROR", "message": "An unexpected error occurred."}
 
 
@@ -226,19 +202,21 @@ def _internal_error() -> JSONResponse:
 
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
-    async def request_validation_handler(_request: Request, exc: RequestValidationError):
+    async def request_validation_handler(request: Request, exc: RequestValidationError):
         # Pydantic input and context may contain credentials or the entire request body.
         errors = []
         for error in exc.errors():
             cause = error.get("ctx", {}).get("error")
             message = cause.public_message if isinstance(cause, InvalidField) else error["msg"]
             errors.append({"type": error["type"], "loc": error["loc"], "msg": message})
+        set_request_error(request.scope, "REQUEST_VALIDATION_ERROR", exc)
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": errors}
         )
 
     @app.exception_handler(InvalidField)
-    async def invalid_field_handler(_request: Request, exc: InvalidField):
+    async def invalid_field_handler(request: Request, exc: InvalidField):
+        set_request_error(request.scope, exc.code, exc)
         error = {
             "type": "value_error",
             "loc": ["body", exc.field, *exc.path],
@@ -252,16 +230,9 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def domain_exception_handler(request: Request, exc: DomainError):
         spec = HTTP_ERRORS.get(exc.code)
         if spec is None:
-            logger.error("Unmapped domain error (%s).", type(exc).__name__)
+            set_request_error(request.scope, "INTERNAL_ERROR", exc)
             return _internal_error()
-        logger.log(
-            exception_log_level(spec.status, error_code=exc.code),
-            "Domain error handled (method=%s, path=%s, status=%s, code=%s).",
-            request.method,
-            request.url.path,
-            spec.status,
-            exc.code,
-        )
+        set_request_error(request.scope, exc.code, exc)
         message = exc.public_message or spec.message
         detail: dict[str, object] = {"error": exc.code, "message": message}
         if (
@@ -275,5 +246,4 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def default_exception_handler(_request: Request, _exc: Exception):
-        logger.exception("Unhandled server exception.")
         return _internal_error()

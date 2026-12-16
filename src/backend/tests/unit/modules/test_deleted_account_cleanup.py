@@ -8,7 +8,7 @@ from app.modules.auth.verification.module import VerificationModuleImpl
 from app.usecases.my_account.delete_account import DeleteAccount, Input, Output
 
 
-def test_deleted_session_failure_allows_verification_cleanup_and_outbox_wakeup():
+def test_deleted_session_failure_allows_verification_cleanup_and_outbox_wakeup(caplog):
     # Given a committed deletion and a failed session store.
     sessions = AsyncMock()
     sessions.revoke_all.side_effect = OSError("offline")
@@ -28,3 +28,6 @@ def test_deleted_session_failure_allows_verification_cleanup_and_outbox_wakeup()
     sessions.revoke_all.assert_awaited_once_with(42)
     verification.clear.assert_awaited_once_with(42)
     notification.wake_delivery.assert_awaited_once_with()
+    (record,) = [r for r in caplog.records if r.name == "uvicorn.app.recovery"]
+    assert record.error_code == "SESSION_CLEANUP_FAILED"
+    assert "offline" not in record.getMessage()

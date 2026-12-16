@@ -1,11 +1,9 @@
 from app.common.domain.photo import PhotoReference
-from app.common.logging import get_logger
+from app.common.logging import report_error
 from app.infrastructure.object_storage.base import ActiveStorage, StorageError, StorageErrorCode
 
 from ..domain.storage import PhotoStorage
 from ..exceptions import PhotoNotFound, PhotoUnavailable
-
-logger = get_logger(__name__)
 
 
 class StoredProfilePhotos(PhotoStorage):
@@ -34,15 +32,9 @@ class StoredProfilePhotos(PhotoStorage):
         if not reference:
             return
         if reference.get("storage") != self.identity:
-            logger.warning(
-                "Profile photo cleanup requires original storage (key=%s).", reference.get("key")
-            )
+            report_error(code="PHOTO_STORAGE_MISMATCH")
             return
         try:
             await self._storage.client.delete(reference["key"])
         except StorageError as exc:
-            logger.warning(
-                "Profile photo cleanup deferred (key=%s, code=%s).",
-                reference["key"],
-                exc.code.value,
-            )
+            report_error(exc, code="PHOTO_CLEANUP_FAILED")

@@ -1,4 +1,3 @@
-from app.common.logging import get_logger, mask_email
 from app.config.runtime import celery_config, mail_config
 from app.infrastructure.mail.interface import MailMessage, MailTransport
 
@@ -13,8 +12,6 @@ from .templates import (
     build_verification_email,
     build_welcome_email,
 )
-
-logger = get_logger(__name__)
 
 
 class NotificationDelivery(MailDelivery):
@@ -50,7 +47,6 @@ class NotificationDelivery(MailDelivery):
                 language=job.language,
             )
         await self._send(job.to_email, content)
-        logger.info("Email delivered (type=%s, to=%s).", job.kind, mask_email(job.to_email))
 
     async def send_lifecycle_email(
         self, *, kind: str, email: str, name: str, language: str, plan: str

@@ -300,7 +300,7 @@ call or framework type alone is not evidence that a new module is needed.
   workflows that combine user lookup, authentication/session issuance or provider
   decisions belong in use cases. Handlers parse and render HTTP.
 - Routers may directly use pure technical/transport utilities: random session ID
-  generation, cookie helpers, language/header parsing, URL construction, logging
+  generation, cookie helpers, language/header parsing, URL construction,
   and error-response builders. Do not add forwarding layers just to wrap these.
   Core imports are reviewed by their responsibility, not prohibited by directory.
 - Route guards in `app/http/dependencies/authentication.py` pass the authenticated role and requested permission
@@ -453,24 +453,13 @@ See [request boundaries](../../notes/architecture.md) for list contracts and pag
 - Responsibility split:
 
 1. Repositories normalize database failure causes; modules own business recovery and other provider failure mapping
-2. `app/http/exception_handlers.py` performs shared domain-exception HTTP conversion and error logging
+2. `app/http/exception_handlers.py` maps domain errors to HTTP and sets the stable error code on request state
 3. Routers handle only endpoint-specific transport behavior
 
-- Current project logging behavior:
-
-1. The global `DomainError` handler uses `exception_log_level` and `logger.log(... code=...)`
-2. Unexpected errors use `logger.exception(...)` to keep stack traces
-3. Sensitive data (for example email) must use masking helpers
-4. HTTP request correlation uses `X-Request-ID` and `X-Trace-ID`; logs include both values through request context logging
-5. Runtime log formatting uses a key-value prefix: `level`, `logger`, `request_id`, `trace_id`, then `message`
-
-- Recommended operational conventions:
-
-1. Always include error code in failure logs
-2. Avoid duplicate error logs for the same failure path
-3. Preserve original cause on re-raise (`raise ... from error`)
-4. Preserve inbound `X-Request-ID` when present and prefer the active OpenTelemetry trace ID; without an active span, use the existing header fallback
-5. Keep application log messages in the existing event style: `Event description (key=%s, other_key=%s).`
+- HTTP logs belong to [request middleware](#http-operation-observation).
+  Routers, use cases, modules and their adapters must not import loggers or
+  observation decorators. Preserve causes when translating failures. Keep recovery
+  and retry state in the owning workflow when an HTTP outcome cannot express it.
 
 ## 6) Mandatory Pre-Commit Checks
 
@@ -539,27 +528,42 @@ are defined in `src/backend/TEST.md`. Record selected checks and justified omiss
 
 ## HTTP operation observation
 
-Use `@observe_service("api_key.create")` from `app.http.observation` on
-async HTTP handlers. API Key create/list/delete/status operations use it.
-It emits one DEBUG completion log with a static operation name, outcome
-(`success`, `error`, `cancelled`, or `aborted`), duration in milliseconds, and a
-domain error code or `INTERNAL_ERROR`. Existing request context logging applies.
-Detailed error logging remains owned by the global handler.
+The ASGI RequestLoggingMiddleware in `app/http/middleware.py` records one access
+summary at response start, including for SSE. Duration measures time to headers.
+Failures before headers are recorded as 500 and re-raised. Later stream failures
+cannot change the recorded HTTP status. With `LOG_LEVEL=DEBUG`, the request summary includes the innermost available
+application file, line and function, following explicit exception causes. Framework
+validation may have no application frame. Other levels omit this location and
+suppress Uvicorn's ASGI exception traceback. Debug server diagnostics may include
+the full traceback. Do not enable DEBUG for production traffic.
 
-With `TRACING_ENABLED=true`, it creates a span under the active context, including
-SQL/Redis child spans when their existing instrumentation is enabled. Startup must
-configure the existing tracing provider/exporter. With tracing disabled, completion
-logs require DEBUG logging. Span name and native timestamps provide the operation
-and duration; only outcome and error code are custom span attributes. Successful
-spans keep the default UNSET status. No new Prometheus metrics are introduced.
+The access logger includes method, route template, endpoint name, status, elapsed
+milliseconds and any mapped domain error code. Unmatched requests use a fixed
+label. Never log raw URLs, path values, bodies, cookies or credentials. The Uvicorn
+access filter drops native duplicate records before console or OTLP export.
+Metrics are excluded. Successful preflights stay out of the console.
+FastAPI instrumentation provides the HTTP server span. SQL and Redis spans retain
+their existing instrumentation. No per-handler child span is created.
 
-Never use request-derived operation names. The decorator does not capture arguments,
-return values, exception messages, or stack traces; this restriction applies to this
-decorator, not other instrumentation. It preserves results, exceptions, cancellation,
-and function metadata. Span lifecycle uses `start_as_current_span`; telemetry errors
-are not silently suppressed by this decorator.
-Sync functions and async generators are rejected. Use it on ordinary HTTP handlers. Keep SSE iterators separate. Success means the entire method returned,
-including awaited event publication; it does not add transaction or delivery guarantees.
+## Contained failures
+
+A module or adapter that handles a failure locally can call
+`report_error(exc, code="SESSION_CLEANUP_FAILED")` from `app.common.logging`.
+Use a fixed code from the shared level map. A condition without an exception
+can use the code alone. Unknown codes are replaced with `INTERNAL_ERROR`.
+Only DEBUG adds the application location and exception class. Never pass
+identifiers, payloads, provider messages or user data.
+
+- ERROR covers failed account cleanup, welcome mail publication, exhausted
+  outbox delivery and conflicting active subscriptions.
+- WARNING covers photo cleanup or compensation, outbox wake-up and retry,
+  realtime publication and invalid event payloads.
+- OAuth provider redirects retain HTTP 307 and carry one sanitized warning
+  code in the access log.
+- Propagated transaction and post-commit failures are recorded by the HTTP
+  or worker boundary. A rollback alone is not a separate failure. Do not
+  report the same failure before re-raising it or returning it to a worker
+  that already owns the report.
 
 ## Trace ID Correlation
 
@@ -584,7 +588,7 @@ and failure semantics. The legacy RedisTaskQueueWorker has been removed.
 
 ## Global Exception Log Levels
 
-`app/http/exception_handlers.py` owns severity for the global exception handlers:
+RequestLoggingMiddleware selects the access level from the response and mapped code:
 
 - HTTP 5xx domain failures: ERROR, regardless of domain code.
 - INVALID_CREDENTIALS, INVALID_TOKEN, ACCOUNT_LOCKED, INSUFFICIENT_ROLE,
@@ -593,16 +597,12 @@ and failure semantics. The legacy RedisTaskQueueWorker has been removed.
 - Other domain 4xx responses: INFO, including duplicate names/emails, missing resources,
   LOGIN_DISABLED, EMAIL_DISABLED, and EMAIL_NOT_VERIFIED.
 - FastAPI handles HTTP exceptions and request validation failures.
-- Unexpected non-domain exceptions retain ERROR with a stack trace.
-
-This policy changes only severity. Response shapes and error codes are unchanged. Framework validation/HTTP handlers and OAuth redirect
-logs retain their existing behavior. Mail/worker retry logging is outside this policy.
-HTTP INFO/WARNING context visibility still follows the existing formatter policy.
+- Other responses: INFO. Redirects keep their wire status. Provider-supplied
+  OAuth query values are never copied into the access log.
 
 ## Mail and Worker Log Ownership
 
-NotificationDelivery records delivery attempts at DEBUG and SMTP completion at INFO with a
-masked recipient. With raise_on_failure=True the worker owns failure handling.
+Delivery and queue adapters do not emit individual recipient or completion logs.
 Celery mail tasks log retry scheduling at WARNING and archival at ERROR, without
 raw exception text or payloads. Task/trace IDs remain available. Task completion
 must be distinguished from SMTP delivery success.
@@ -644,8 +644,7 @@ through app.http.dependencies.authentication and DTO/Enum imports remain valid. 
 ## API Key Notification Failure Policy
 
 After a successful transaction commit, API Key create/delete/status operations use
-`app.infrastructure.realtime.publisher.publish_user_notification`. Redis/OS/timeout delivery failures are
-logged once at WARNING with user/event/error type only and do not change the
+`app.infrastructure.realtime.publisher.publish_user_notification`. Redis/OS/timeout delivery failures emit one `REALTIME_PUBLISH_FAILED` warning and do not change the
 successful HTTP result. Publication is bounded to two seconds. Cancellation and
 programming/serialization errors still propagate. Raw keys and payloads are not
 logged. The strict publish_user_event path remains available for callers requiring

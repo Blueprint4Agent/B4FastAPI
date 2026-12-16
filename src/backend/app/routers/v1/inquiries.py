@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.http.dependencies.authentication import AdminUser, CurrentUser
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
-from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.requests import RequestModel
@@ -79,7 +78,6 @@ router = APIRouter()
 
 
 @router.get("", response_model=InquiryPage)
-@observe_service("inquiries.list")
 @inject
 async def list_own(
     user: CurrentUser,
@@ -100,7 +98,6 @@ async def list_own(
     "/admin",
     response_model=InquiryPage,
 )
-@observe_service("inquiries.list")
 @inject
 async def list_all(
     user: AdminUser,
@@ -121,7 +118,6 @@ async def list_all(
     "",
     response_model=InquiryDetail,
 )
-@observe_service("inquiries.create")
 @inject
 async def create(
     form: InquiryCreate, response: Response, user: CurrentUser, *, operation: CreateInquiry
@@ -139,7 +135,6 @@ async def create(
     response_model=InquiryDetail,
     responses=error_responses("INQUIRY_NOT_FOUND"),
 )
-@observe_service("inquiries.detail")
 @inject
 async def detail(inquiry_id: int, response: Response, user: CurrentUser, *, operation: GetInquiry):
     response.headers["Cache-Control"] = "no-store"
@@ -155,7 +150,6 @@ async def detail(inquiry_id: int, response: Response, user: CurrentUser, *, oper
         "INQUIRY_THREAD_FULL",
     ),
 )
-@observe_service("inquiries.reply")
 @inject
 async def reply(
     inquiry_id: int,
@@ -178,7 +172,6 @@ async def reply(
     response_model=InquiryDetail,
     responses=error_responses("INQUIRY_NOT_FOUND"),
 )
-@observe_service("inquiries.status")
 @inject
 async def change_status(
     inquiry_id: int,

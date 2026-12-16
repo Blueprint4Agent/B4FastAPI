@@ -110,6 +110,10 @@ def test_smtp_budget_manual_retry_and_success_erasure(integration_client, monkey
     asyncio.run(scenario())
     assert "private@example.com" not in caplog.text
     assert "Lifecycle mail retry requested" in caplog.text
+    reports = [r for r in caplog.records if r.name == "uvicorn.app.recovery"]
+    assert [(r.levelname, r.error_code) for r in reports] == [
+        ("WARNING", "OUTBOX_DELIVERY_RETRY")
+    ] * 4 + [("ERROR", "OUTBOX_DELIVERY_EXHAUSTED")]
 
 
 def test_expiry_and_disabled_mode_prevent_recovery(integration_client, monkeypatch):
@@ -166,7 +170,7 @@ def test_disabled_delivery_erases_without_smtp(integration_client, monkeypatch):
 
 @pytest.mark.parametrize("fail_commit", [False, True])
 def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
-    integration_client, monkeypatch, fail_commit
+    integration_client, monkeypatch, fail_commit, caplog
 ):
     """Scenario: deletion and encrypted recipient commit together; broker outage cannot undo deletion."""
     from app.modules.user.common.infrastructure.schema import User
@@ -197,6 +201,7 @@ def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
         json={"email": user["email"], "code": "123456"},
     )
     assert response.status_code == (500 if fail_commit else 204)
+    assert caplog.text.count("OUTBOX_WAKE_FAILED") == (0 if fail_commit else 1)
 
     # Then: either both deletion and notice commit or neither does.
     async def inspect():

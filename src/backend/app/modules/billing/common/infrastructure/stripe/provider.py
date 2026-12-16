@@ -4,7 +4,6 @@ from contextlib import asynccontextmanager
 
 import stripe
 
-from app.common.logging import get_logger
 from app.config.runtime import billing_config
 
 from ...domain.provider import PaymentProvider
@@ -19,8 +18,6 @@ from ...exceptions import (
 from .mapper import event
 from .session import StripeSession
 from .validator import valid_return_url
-
-logger = get_logger(__name__)
 
 
 class StripeProvider(PaymentProvider):
@@ -52,14 +49,11 @@ class StripeProvider(PaymentProvider):
     @asynccontextmanager
     async def startup_session(self) -> AsyncIterator[StripeSession | None]:
         if not self.enabled:
-            logger.info("Stripe integration is disabled.")
             yield None
             return
         errors = self.configuration_errors()
         if errors:
             raise RuntimeError("Invalid Stripe configuration: " + " ".join(errors))
-        mode = "live" if self.livemode else "test"
-        logger.info("Stripe startup verification started (mode=%s).", mode)
         try:
             async with self.session() as client:
                 yield client
@@ -83,7 +77,6 @@ class StripeProvider(PaymentProvider):
                 "Stripe startup verification failed: Billing API request failed or timed out. "
                 "Check network connectivity, Stripe availability and API key permissions."
             ) from None
-        logger.info("Stripe startup verification succeeded (mode=%s).", mode)
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[StripeSession]:

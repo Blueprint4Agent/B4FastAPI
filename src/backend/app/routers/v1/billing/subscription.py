@@ -6,7 +6,6 @@ from pydantic import BaseModel, Field
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.billing import CheckoutId
 from app.http.dependencies.cache import no_store
-from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.requests import BillingSetupForm
@@ -74,7 +73,6 @@ router = APIRouter(dependencies=[Depends(no_store)])
         "BILLING_NOT_FOUND",
     ),
 )
-@observe_service("billing.subscription")
 @inject
 async def subscription(current_user: CurrentUser, *, operation: GetSubscription):
     return (await operation.execute(GetSubscriptionInput(current_user.id))).result
@@ -91,7 +89,6 @@ async def subscription(current_user: CurrentUser, *, operation: GetSubscription)
         "BILLING_CHECKOUT_CONFLICT",
     ),
 )
-@observe_service("billing.create_checkout")
 @inject
 async def create_checkout(
     form: BillingCheckoutForm, current_user: CurrentUser, *, operation: CreateCheckout
@@ -110,7 +107,6 @@ async def create_checkout(
         "BILLING_NOT_FOUND",
     ),
 )
-@observe_service("billing.checkout_status")
 @inject
 async def checkout_status(
     session_id: CheckoutId,
@@ -132,7 +128,6 @@ async def checkout_status(
         "BILLING_NOT_FOUND",
     ),
 )
-@observe_service("billing.change_subscription")
 @inject
 async def change_subscription(
     form: BillingChangeForm, current_user: CurrentUser, *, operation: ChangeSubscription

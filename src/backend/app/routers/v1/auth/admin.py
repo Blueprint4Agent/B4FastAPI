@@ -2,7 +2,6 @@ from fastapi import APIRouter, Query
 
 from app.http.dependencies.authentication import DirectoryUser
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
-from app.http.observation import observe_service
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.responses import AdminUserListResponse, UserRoleStatsResponse
@@ -27,7 +26,6 @@ async def admin_user_role_stats(_current_admin_user: DirectoryUser, *, operation
     response_model=AdminUserListResponse,
     responses=error_responses("ADMIN_USERS_FAILED"),
 )
-@observe_service("auth.admin_users")
 @inject
 async def admin_users(
     _current_admin_user: DirectoryUser,

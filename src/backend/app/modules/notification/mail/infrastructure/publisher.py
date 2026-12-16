@@ -1,6 +1,6 @@
-import logging
 from urllib.parse import urlencode, urljoin
 
+from app.common.logging import report_error
 from app.config.runtime import application_config
 
 from ..domain.mail import MailQueue
@@ -35,9 +35,9 @@ class QueuedMailPublisher(MailJobPublisher):
     async def welcome(self, email: str, name: str, language: str) -> None:
         try:
             await self._queue.enqueue_welcome(to_email=email, user_name=name, language=language)
-        except Exception:
+        except Exception as exc:
             # Activation or OAuth signup has already committed.
-            logging.getLogger(__name__).exception("Welcome email publication failed.")
+            report_error(exc, code="WELCOME_EMAIL_QUEUE_FAILED")
 
     async def password_change(self, email: str, name: str, code: str, language: str) -> None:
         await self._queue.enqueue_password_change(

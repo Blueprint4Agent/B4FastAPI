@@ -11,6 +11,20 @@ import check_backend_architecture as checker
 
 
 class GenericSchemaBoundaryTests(unittest.TestCase):
+    def test_request_layers_do_not_configure_their_own_loggers(self):
+        for module in ("app.routers.v1.auth.login", "app.usecases.sign_in.login",
+                       "app.modules.auth.session.module", "app.modules.notification.mail.infrastructure.queue"):
+            for target in ("logging", "logging.getLogger", "app.common.logging.get_logger"):
+                self.assertFalse(checker.modular_import_allowed(module, target), (module, target))
+
+    def test_contained_error_reporting_is_limited_to_modules_and_adapters(self):
+        report = "app.common.logging.report_error"
+        for module in ("app.modules.auth.session.module", "app.modules.user.profile_photo.infrastructure.storage"):
+            self.assertTrue(checker.modular_import_allowed(module, report))
+        for module in ("app.routers.v1.auth.login", "app.usecases.sign_in.login",
+                       "app.modules.auth.session.domain.policy", "app.modules.auth.session.infrastructure.repository"):
+            self.assertFalse(checker.modular_import_allowed(module, report))
+
     def test_v1_registration_and_workflow_boundaries(self):
         allowed = checker.modular_import_allowed
         registry = "app.routers.v1.router"

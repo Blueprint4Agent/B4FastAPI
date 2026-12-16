@@ -1,15 +1,12 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from app.common.logging import get_logger, mask_email
 from app.config.runtime import verification_config
 from app.infrastructure.celery.interface import TaskPublisher
 from app.modules.notification.common.domain.mail import MailOptionsSource
 from app.modules.notification.common.interface import MAIL_TASK_NAME, MailKind
 
 from ..domain.mail import MailQueue
-
-logger = get_logger(__name__)
 
 
 @dataclass
@@ -112,4 +109,3 @@ class NotificationQueue(MailQueue):
                 }
             },
         )
-        logger.info("Email job queued (type=%s, to=%s).", kind, mask_email(to_email))

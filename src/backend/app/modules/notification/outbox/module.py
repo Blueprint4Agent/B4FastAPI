@@ -1,5 +1,4 @@
-import logging
-
+from app.common.logging import report_error
 from app.modules.notification.common.domain.mail import MailDelivery
 
 from .domain.outbox import DeliveryClaim, Notice
@@ -30,10 +29,8 @@ class OutboxModuleImpl(OutboxModule):
     async def wake_delivery(self) -> None:
         try:
             await self._wakeup.wake_lifecycle()
-        except Exception:
-            logging.getLogger(__name__).warning(
-                "Notification wake-up unavailable; durable outbox retained."
-            )
+        except Exception as exc:
+            report_error(exc, code="OUTBOX_WAKE_FAILED")
 
     async def enqueue(
         self,
@@ -65,12 +62,12 @@ class OutboxModuleImpl(OutboxModule):
         try:
             recipient = self._repository.recipient(claim)
             await self._delivery.send_lifecycle_email(kind=claim.kind, **recipient)
-        except Exception:
-            await self._repository.finish(
-                claim, state=self._policy.failure_state(claim.attempts), error="delivery_failed"
-            )
-            logging.getLogger(__name__).warning(
-                "Lifecycle mail delivery failed (id=%s, attempt=%s).", claim.id, claim.attempts
+        except Exception as exc:
+            state = self._policy.failure_state(claim.attempts)
+            await self._repository.finish(claim, state=state, error="delivery_failed")
+            report_error(
+                exc,
+                code="OUTBOX_DELIVERY_EXHAUSTED" if state == "failed" else "OUTBOX_DELIVERY_RETRY",
             )
         else:
             await self._repository.finish(claim, state="sent")

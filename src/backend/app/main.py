@@ -21,7 +21,7 @@ from app.config.runtime import (
 )
 from app.http.exception_handlers import register_exception_handlers
 from app.http.frontend import mount_frontend, validate_frontend_path
-from app.http.middleware import PrefixPathMiddleware
+from app.http.middleware import PrefixPathMiddleware, RequestLoggingMiddleware
 from app.http.openapi import register_openapi_contracts
 from app.infrastructure.database.migrations import run_startup_schema_migrations
 from app.infrastructure.database.provider import dispose_db, init_db
@@ -200,7 +200,6 @@ def create_app() -> FastAPI:
     logger.info("App log level set to %s.", log_level_name)
 
     app.state.bootstrap_user = None
-    app.add_middleware(PrefixPathMiddleware, base_path=application_config.APP_BASE_PATH)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=application_config.cors_origin_list,
@@ -209,6 +208,9 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         expose_headers=["X-Request-ID", "X-Trace-ID"],
     )
+
+    app.add_middleware(RequestLoggingMiddleware)
+    app.add_middleware(PrefixPathMiddleware, base_path=application_config.APP_BASE_PATH)
 
     @app.middleware("http")
     async def request_context_middleware(request: Request, call_next):
