@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Request
 
+from app.http.dependencies.billing import webhook_signature
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.usecases.billing_webhook.receive import Input as ReceiveWebhookInput, ReceiveWebhook
@@ -24,7 +25,7 @@ async def billing_webhook(request: Request, *, operation: ReceiveWebhook) -> dic
     return {
         "status": (
             await operation.execute(
-                ReceiveWebhookInput(request.stream(), request.headers.get("stripe-signature", ""))
+                ReceiveWebhookInput(request.stream(), webhook_signature(request))
             )
         ).status
     }

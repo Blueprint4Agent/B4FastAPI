@@ -14,16 +14,6 @@ class Price:
     usage: str | None
 
 
-class PaymentRecord(dict):
-    """Detached provider data for the remaining management operations."""
-
-    def __getattr__(self, key: str):
-        try:
-            return self[key]
-        except KeyError:
-            raise AttributeError(key) from None
-
-
 @dataclass(frozen=True, slots=True)
 class CustomerIdentity:
     customer_id: str | None

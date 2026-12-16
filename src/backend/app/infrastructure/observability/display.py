@@ -27,8 +27,9 @@ class DisplayOptions:
     EMAIL_ENABLED: bool
     OAUTH_ENABLED: bool
     oauth_provider_list: list[str]
-    STRIPE_ENABLED: bool
-    stripe_live: bool
+    billing_enabled: bool
+    billing_provider: str
+    billing_live: bool
 
     multiple_workers: Callable[[], bool]
 
@@ -50,6 +51,7 @@ def display_options() -> DisplayOptions:
         EMAIL_ENABLED=mail_config.EMAIL_ENABLED,
         OAUTH_ENABLED=oauth_config.OAUTH_ENABLED,
         oauth_provider_list=oauth_config.oauth_provider_list,
-        STRIPE_ENABLED=billing_config.STRIPE_ENABLED,
-        stripe_live=billing_config.STRIPE_SECRET_KEY.strip().startswith(("sk_live_", "rk_live_")),
+        billing_enabled=billing_config.enabled,
+        billing_live=billing_config.livemode,
+        billing_provider=billing_config.provider_name,
     )

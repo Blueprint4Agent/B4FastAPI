@@ -1,10 +1,10 @@
 from dataclasses import asdict
 
 from app.modules.billing.common.access import payment_session
-from app.modules.billing.common.domain.entity import PaymentRecord
 from app.modules.billing.common.domain.policy import BillingPolicy
 from app.modules.billing.common.domain.provider import PaymentProvider
-from app.modules.billing.common.exceptions import SessionNotFound
+from app.modules.billing.common.domain.records import Invoice
+from app.modules.billing.common.exceptions import ProviderUnavailable, SessionNotFound
 from app.modules.billing.common.repository import CustomerRepository
 
 from .interface import BillingInvoiceModule, InvoiceDetail, InvoiceLine, InvoicePage, InvoiceSummary
@@ -22,12 +22,10 @@ class BillingInvoiceModuleImpl(BillingInvoiceModule):
             owner = await self._customers.get(user_id, self._payments.livemode)
             if not owner or not owner.customer_id:
                 return InvoicePage(items=(), has_more=False)
-            params = {"customer": owner.customer_id, "limit": limit}
             if starting_after:
                 cursor = await client.get_invoice(starting_after)
                 BillingPolicy.check_owner(cursor, owner.customer_id, owner.livemode)
-                params["starting_after"] = starting_after
-            page = await client.list_invoices(params=params)
+            page = await client.list_invoices(owner.customer_id, limit, starting_after)
             for item in page.data:
                 BillingPolicy.check_owner(item, owner.customer_id, owner.livemode)
             return InvoicePage(
@@ -43,26 +41,28 @@ class BillingInvoiceModuleImpl(BillingInvoiceModule):
                 raise SessionNotFound()
             item = await client.get_invoice(invoice_id)
             BillingPolicy.check_owner(item, owner.customer_id, owner.livemode)
+            if item.total is None or item.subtotal is None:
+                raise ProviderUnavailable()
             return InvoiceDetail(
                 **asdict(self._invoice_summary(item)),
                 subtotal=item.subtotal,
                 total=item.total,
                 amount_paid=item.amount_paid,
                 amount_due=item.amount_due,
-                pdf_url=item.invoice_pdf,
+                pdf_url=item.pdf_url,
                 lines=tuple(
                     InvoiceLine(
                         description=line.description or "",
                         amount=line.amount,
                         quantity=line.quantity,
                     )
-                    for line in item.lines.data
+                    for line in item.lines
                 ),
-                lines_has_more=item.lines.has_more,
+                lines_has_more=item.lines_has_more,
             )
 
     @staticmethod
-    def _invoice_summary(item: PaymentRecord) -> InvoiceSummary:
+    def _invoice_summary(item: Invoice) -> InvoiceSummary:
         return InvoiceSummary(
             id=item.id,
             number=item.number,
@@ -70,5 +70,5 @@ class BillingInvoiceModuleImpl(BillingInvoiceModule):
             status=item.status or "draft",
             amount=item.amount_paid if item.status == "paid" else item.amount_due,
             currency=item.currency,
-            url=item.hosted_invoice_url,
+            url=item.url,
         )

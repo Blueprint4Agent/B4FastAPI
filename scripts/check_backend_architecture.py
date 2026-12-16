@@ -116,7 +116,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
     if within(module, "app.routers") and within(target, "app.modules"):
         return False
     if within(target, "stripe"):
-        return within(module, "app.modules.billing.common.infrastructure")
+        return within(module, "app.modules.billing.common.infrastructure.stripe")
     parts = module.split(".")
     dependency = target.split(".")
     depth = module_depth(parts)
@@ -204,7 +204,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         )
     ):
         return False
-    if module == "app.modules.billing.common.infrastructure.provider" and target == "app.common.logging.get_logger":
+    if module == "app.modules.billing.common.infrastructure.stripe.provider" and target == "app.common.logging.get_logger":
         return True
     if within(module, "app.usecases.user_directory") and target == "app.modules.user.directory.exceptions.DirectoryFailed":
         return True
@@ -261,7 +261,9 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.http.responses.cookies.REFRESH_COOKIE_HEADERS",
             "app.http.responses.cookies.REFRESH_COOKIE_NAME", "app.http.responses.cookies.REFRESH_SID_COOKIE_NAME",
             "app.http.responses.cookies.set_refresh_cookies", "app.http.responses.cookies.clear_refresh_cookies",
-        } or within(target, "app.http.dependencies.query")
+        } or within(target, "app.http.dependencies.query") or (
+            module.startswith("app.routers.v1.billing_") and within(target, "app.http.dependencies.billing")
+        )
     if module == "app.usecases.request_access.principal":
         return standard or target in {"app.common.usecase.BaseOutput", "app.modules.user.account.interface.UserInfo"}
     if within(module, "app.usecases"):
@@ -374,6 +376,22 @@ def modular_import_allowed(module: str, target: str) -> bool:
     }.get(layer, set())
 
 
+def payment_adapter_leak(module: str, node: ast.AST) -> bool:
+    if not module.startswith(("app.modules.billing.", "app.routers.v1.billing_",
+                              "app.usecases.billing_", "app.http.dependencies.billing")):
+        return False
+    if ".infrastructure." in module:
+        return False
+    if isinstance(node, ast.keyword):
+        return node.arg == "params" and module.startswith("app.modules.billing.")
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value.startswith(("^cs_", "^pm_", "^seti_", "^in_")) or node.value in {
+            "stripe-signature", "invoice.stripe.com", "pay.stripe.com", "proration_behavior",
+            "payment_behavior", "b4a_managed", "customer.subscription.updated", "invoice.paid",
+        }
+    return False
+
+
 def main() -> int:
     files = {}
     for path in sorted(APP.rglob("*.py")):
@@ -482,6 +500,8 @@ def main() -> int:
         }
         if not config_owner:
             for node in ast.walk(tree):
+                if payment_adapter_leak(module, node):
+                    errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: keep payment provider details in the adapter")
                 if isinstance(node, (ast.Attribute, ast.Name)) and qualified(node, bindings) in {
                     "os.getenv", "os.environ", "os.environb", "os.getenvb",
                     "dotenv.load_dotenv", "dotenv.dotenv_values", "pydantic_settings.BaseSettings",
@@ -510,6 +530,7 @@ def main() -> int:
                 reason = "shared infrastructure must be independent of domains and application wiring"
             adapter = within(module, "app.modules") and ".infrastructure." in module
             settings = {
+                "app.http.dependencies.billing": {"app.config.runtime.billing_inputs"},
                 "app.http.dependencies.client": {"app.config.runtime.trust_proxy_headers"},
                 "app.http.responses.cookies": {"app.config.runtime.cookie_path", "app.config.runtime.cookie_lifetime"},
             }

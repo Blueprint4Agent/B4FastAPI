@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel, Field
 
 from app.http.dependencies.authentication import AdminUser
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
@@ -58,7 +58,7 @@ class AdminEnvironmentValues(BaseModel):
     EMAIL_ENABLED: bool
     LOGIN_ENABLED: bool
     OAUTH_ENABLED: bool
-    STRIPE_ENABLED: bool
+    STRIPE_ENABLED: bool = Field(validation_alias=AliasChoices("BILLING_ENABLED", "STRIPE_ENABLED"))
     REDIS_IN_MEMORY: bool
 
 

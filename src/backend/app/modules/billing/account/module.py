@@ -49,15 +49,9 @@ class BillingAccountModuleImpl(BillingAccountModule):
             customer_id = await resolve_customer_id(
                 self._customers, self._payments, client, user_id
             )
-            session = await client.create_checkout_session(
-                params={
-                    "mode": "setup",
-                    "customer": customer_id,
-                    "client_reference_id": str(user_id),
-                    "payment_method_types": ["card", "link"],
-                    **self._payments.setup_urls(),
-                    "setup_intent_data": {"metadata": {"user_id": str(user_id)}},
-                },
+            session = await client.create_setup(
+                customer_id=customer_id,
+                user_id=user_id,
                 idempotency_key=f"billing-setup:{customer_id}:{request_id}",
             )
             if not session.url:
@@ -69,9 +63,7 @@ class BillingAccountModuleImpl(BillingAccountModule):
             row = await self._customers.get(user_id, self._payments.livemode)
             if row is None or row.customer_id is None:
                 raise SessionNotFound()
-            session = await client.get_checkout_session(
-                session_id, params={"expand": ["setup_intent"]}
-            )
+            session = await client.get_setup(session_id)
             registered = AccountPolicy.hosted_registration(
                 session, user_id, row.customer_id, row.livemode
             )
@@ -88,21 +80,19 @@ class BillingAccountModuleImpl(BillingAccountModule):
             row = await self._customers.get(user_id, self._payments.livemode)
             if row is None or row.customer_id is None:
                 return MethodPage(items=(), has_more=False)
-            params = {"type": method_type, "limit": limit}
-            if starting_after:
-                params["starting_after"] = starting_after
-            methods = await client.list_customer_methods(row.customer_id, params=params)
+            methods = await client.list_customer_methods(
+                row.customer_id, method_type, limit, starting_after
+            )
             items = []
             for method in methods.data:
-                card = method.card if method.type == "card" else None
                 items.append(
                     MethodSummary(
                         id=method.id,
                         type=method.type,
-                        brand=card.brand if card else None,
-                        last4=card.last4 if card else None,
-                        exp_month=card.exp_month if card else None,
-                        exp_year=card.exp_year if card else None,
+                        brand=method.brand,
+                        last4=method.last4,
+                        exp_month=method.exp_month,
+                        exp_year=method.exp_year,
                     )
                 )
             return MethodPage(
@@ -117,17 +107,16 @@ class BillingAccountModuleImpl(BillingAccountModule):
             if not row or not row.customer_id:
                 return Profile(portal_enabled=bool(self._payments.portal_id))
             customer = await client.get_customer(row.customer_id)
-            if getattr(customer, "deleted", False):
+            if customer.deleted:
                 raise ReconciliationRequired()
-            address = getattr(customer, "address", None)
             subscriptions = await current_subscriptions(client, row.customer_id)
             fields = {
-                key: getattr(address, key, None) or ""
+                key: customer.address.get(key) or ""
                 for key in ("line1", "line2", "city", "state", "postal_code", "country")
             }
             return Profile(
-                email=getattr(customer, "email", None),
-                name=getattr(customer, "name", None),
+                email=customer.email,
+                name=customer.name,
                 address=tuple(value for value in fields.values() if value),
                 address_fields=fields,
                 default_payment_method=AccountPolicy.default_method(customer, subscriptions),
@@ -146,13 +135,11 @@ class BillingAccountModuleImpl(BillingAccountModule):
             async with self._repository.locked(user_id, self._payments.livemode) as row:
                 if not row or row.customer_id != customer_id:
                     raise SessionNotFound()
-                await client.update_customer(
+                await client.update_profile(
                     customer_id,
-                    params={
-                        "email": billing_email.value,
-                        "name": name.strip(),
-                        "address": asdict(billing_address),
-                    },
+                    email=billing_email.value,
+                    name=name.strip(),
+                    address=asdict(billing_address),
                     idempotency_key=f"profile:{customer_id}:{request_id}",
                 )
         return await self.profile(user_id)
@@ -175,21 +162,17 @@ class BillingAccountModuleImpl(BillingAccountModule):
             if action == "remove":
                 await client.detach_payment_method(method_id, idempotency_key=prefix + ":detach")
                 if AccountPolicy.default_method(customer, []) == method_id:
-                    await client.update_customer(
-                        row.customer_id,
-                        params={"invoice_settings": {"default_payment_method": ""}},
-                        idempotency_key=prefix + ":clear",
+                    await client.set_default_method(
+                        row.customer_id, method_id=None, idempotency_key=prefix + ":clear"
                     )
             else:
-                await client.update_customer(
-                    row.customer_id,
-                    params={"invoice_settings": {"default_payment_method": method_id}},
-                    idempotency_key=prefix + ":customer",
+                await client.set_default_method(
+                    row.customer_id, method_id=method_id, idempotency_key=prefix + ":customer"
                 )
                 for subscription in subscriptions:
-                    await client.update_subscription(
+                    await client.set_subscription_method(
                         subscription.id,
-                        params={"default_payment_method": method_id},
+                        method_id=method_id,
                         idempotency_key=prefix + ":subscription",
                     )
         return await self.profile(user_id)
@@ -202,12 +185,8 @@ class BillingAccountModuleImpl(BillingAccountModule):
                 self._customers, self._payments, client, user_id
             )
             intent = await client.create_setup_intent(
-                params={
-                    "customer": customer_id,
-                    "payment_method_types": ["card"],
-                    "usage": "off_session",
-                    "metadata": {"b4a_user_id": str(user_id)},
-                },
+                customer_id=customer_id,
+                user_id=user_id,
                 idempotency_key=f"card-setup:{customer_id}:{request_id}",
             )
             return CardSetup(id=intent.id, client_secret=intent.client_secret)
@@ -219,6 +198,4 @@ class BillingAccountModuleImpl(BillingAccountModule):
                 raise SessionNotFound()
             intent = await client.get_setup_intent(intent_id)
             BillingPolicy.check_owner(intent, row.customer_id, self._payments.livemode)
-            return CardStatus(
-                registered=intent.status == "succeeded" and bool(intent.payment_method)
-            )
+            return CardStatus(registered=intent.status == "succeeded" and intent.registered)

@@ -33,7 +33,7 @@ def settings():
     options.oauth_provider_list = ["google", "github"]
     options.EMAIL_ENABLED = True
     options.SMTP_HOST = "smtp.gmail.com"
-    options.STRIPE_ENABLED = False
+    options.billing_enabled = False
     return options
 
 

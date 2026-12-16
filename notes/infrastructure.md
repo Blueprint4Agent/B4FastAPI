@@ -144,6 +144,14 @@ while assuming the new worker will consume their list envelopes.
 
 Subscription-start, plan-change and account-deleted mail use migration 0011 encrypted outbox. Deletion notice commits with deletion. One Celery Beat scans every minute; existing auth/welcome mail policy remains unchanged. See [billing setup](billing.md) for webhook activation, retention, key rotation and duplicate-delivery limitations.
 
+The current deployment supports one payment provider. Both `billing_customers`
+and `billing_checkouts` use `(user_id, livemode)`. The customer table retains
+`stripe_customer_id` (globally unique) and `stripe_subscription_id`. Switching
+providers requires reconciling customer mappings, prices, pending checkouts,
+stored snapshots and webhook routing before enabling writes. Concurrent providers
+require a provider discriminator in both keys and provider-scoped uniqueness.
+Changing the backend adapter alone does not replace the frontend payment SDK.
+
 Billing reconciliation (b4fastapi.billing.reconcile) runs every 300 seconds, reads at most 50 stale customer snapshots and refreshes them from Stripe. Apply migrations 0012–0013 first. One Beat plus workers is required; no frontend polling is used.
 Disabled billing skips the query. Customers with no prior sync come first, followed by snapshots older than five minutes, oldest first. The worker logs failed user IDs after the batch. A batch lookup failure fails the task.
 

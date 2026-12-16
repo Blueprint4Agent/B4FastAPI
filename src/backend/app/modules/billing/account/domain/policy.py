@@ -1,45 +1,47 @@
 from app.modules.billing.account.exceptions import PaymentMethodRequired
-from app.modules.billing.common.domain.entity import PaymentRecord
 from app.modules.billing.common.domain.policy import BillingPolicy
+from app.modules.billing.common.domain.records import (
+    Customer,
+    HostedSession,
+    Method,
+    SubscriptionData,
+)
 from app.modules.billing.common.exceptions import ReconciliationRequired, SessionNotFound
 
 
 class AccountPolicy:
     @staticmethod
     def hosted_registration(
-        session: PaymentRecord, user_id: int, customer_id: str, livemode: bool
+        session: HostedSession, user_id: int, customer_id: str, livemode: bool
     ) -> bool:
         BillingPolicy.check_owner(session, customer_id, livemode)
-        if session.mode != "setup" or session.client_reference_id != str(user_id):
+        if session.mode != "setup" or session.reference != str(user_id):
             raise SessionNotFound()
-        intent = session.setup_intent
         return bool(
             session.status == "complete"
-            and intent
-            and not isinstance(intent, str)
-            and intent.status == "succeeded"
-            and intent.customer == customer_id
-            and getattr(intent, "livemode", None) == livemode
-            and intent.payment_method
+            and session.linked_status == "succeeded"
+            and session.linked_customer == customer_id
+            and session.linked_live is livemode
+            and session.registered
         )
 
     @staticmethod
-    def default_method(customer: PaymentRecord, subscriptions: list[PaymentRecord]) -> str | None:
-        default = getattr(customer.invoice_settings, "default_payment_method", None)
+    def default_method(customer: Customer, subscriptions: list[SubscriptionData]) -> str | None:
+        default = customer.default_method
         if len(subscriptions) == 1:
-            default = getattr(subscriptions[0], "default_payment_method", None) or default
-        return default if isinstance(default, str) else getattr(default, "id", None)
+            default = subscriptions[0].default_method or default
+        return default
 
     @classmethod
     def check_method_change(
         cls,
-        customer: PaymentRecord,
-        subscriptions: list[PaymentRecord],
-        method: PaymentRecord,
+        customer: Customer,
+        subscriptions: list[SubscriptionData],
+        method: Method,
         method_id: str,
         action: str,
     ) -> None:
-        if len(subscriptions) > 1 or getattr(customer, "deleted", False):
+        if len(subscriptions) > 1 or customer.deleted:
             raise ReconciliationRequired()
         if action == "remove":
             default = cls.default_method(customer, subscriptions)

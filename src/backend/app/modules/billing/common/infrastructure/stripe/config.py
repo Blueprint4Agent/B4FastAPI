@@ -2,8 +2,27 @@ import os
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ...domain.inputs import BillingInputs
+from .validator import INPUTS
+
 
 class StripeConfig(BaseModel):
+    @property
+    def inputs(self) -> BillingInputs:
+        return INPUTS
+
+    @property
+    def enabled(self) -> bool:
+        return self.STRIPE_ENABLED
+
+    @property
+    def provider_name(self) -> str:
+        return "Stripe"
+
+    @property
+    def livemode(self) -> bool:
+        return self.STRIPE_SECRET_KEY.strip().startswith(("sk_live_", "rk_live_"))
+
     model_config = ConfigDict(hide_input_in_errors=True)
     STRIPE_ENABLED: bool = Field(
         default_factory=lambda: os.getenv("STRIPE_ENABLED", "false").lower() == "true"

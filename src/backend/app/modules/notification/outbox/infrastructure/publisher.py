@@ -20,4 +20,4 @@ class CeleryOutboxWakeup(OutboxWakeup):
 
 
 def provide_outbox_policy() -> DeliveryPolicy:
-    return OutboxPolicy(mail_config.EMAIL_ENABLED, billing_config.STRIPE_ENABLED)
+    return OutboxPolicy(mail_config.EMAIL_ENABLED, billing_config.enabled)

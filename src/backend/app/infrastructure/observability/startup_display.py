@@ -83,7 +83,7 @@ def _rows(settings: DisplayOptions) -> dict[str, StartupRow]:
         settings.OBJECT_STORAGE_PROVIDER
     ]
     smtp = "Gmail SMTP" if settings.SMTP_HOST.lower() == "smtp.gmail.com" else "SMTP"
-    stripe_mode = "Live" if settings.stripe_live else "Test"
+    billing_mode = "Live" if settings.billing_live else "Test"
     providers = (
         " · ".join(
             {"google": "Google", "github": "GitHub"}.get(provider, "Other")
@@ -98,7 +98,12 @@ def _rows(settings: DisplayOptions) -> dict[str, StartupRow]:
         ),
         "oauth": StartupRow("OAuth", "◎", providers, settings.OAUTH_ENABLED),
         "email": StartupRow("Email", "✉", smtp, settings.EMAIL_ENABLED),
-        "billing": StartupRow("Billing", "◈", f"Stripe · {stripe_mode}", settings.STRIPE_ENABLED),
+        "billing": StartupRow(
+            "Billing",
+            "◈",
+            f"{settings.billing_provider} · {billing_mode}",
+            settings.billing_enabled,
+        ),
         "database": StartupRow("Database", "▤", database, True),
     }
     for row in rows.values():

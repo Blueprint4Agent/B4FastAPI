@@ -39,7 +39,9 @@ def _sources() -> Iterable[ModuleType]:
 
 def _files(package: str) -> Iterable[ModuleType]:
     for item in iter_modules(import_module(package).__path__, package + "."):
-        if not item.ispkg and not item.name.endswith(".schema"):
+        if item.ispkg:
+            yield from _files(item.name)
+        elif not item.name.endswith(".schema"):
             yield import_module(item.name)
 
 

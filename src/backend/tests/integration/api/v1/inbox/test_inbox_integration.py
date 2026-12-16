@@ -191,7 +191,9 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         "livemode": False,
         "items": {"data": [{"price": {"id": "price_MONTHLY_KRW"}}]},
     }
-    provider = SimpleNamespace(get_subscription=AsyncMock(return_value=obj))
+    from app.modules.billing.common.infrastructure.stripe.mapper import subscription
+
+    provider = SimpleNamespace(get_subscription=AsyncMock(return_value=subscription(obj)))
 
     @asynccontextmanager
     async def context(self):

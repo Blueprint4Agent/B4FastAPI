@@ -1,9 +1,10 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.http.dependencies.authentication import CurrentUser
+from app.http.dependencies.billing import CheckoutId, IntentId, MethodCursor, MethodId
 from app.http.dependencies.cache import no_store
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
@@ -118,7 +119,7 @@ async def create_setup(
 @observe_service("billing.setup_status")
 @inject
 async def setup_status(
-    session_id: Annotated[str, Path(pattern=r"^cs_[A-Za-z0-9_]+$", max_length=255)],
+    session_id: CheckoutId,
     current_user: CurrentUser,
     *,
     operation: SetupStatus,
@@ -137,9 +138,7 @@ async def list_payment_methods(
     current_user: CurrentUser,
     method_type: Literal["card", "link"] = "card",
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    starting_after: Annotated[
-        str | None, Query(pattern=r"^pm_[A-Za-z0-9]+$", max_length=255)
-    ] = None,
+    starting_after: MethodCursor = None,
     *,
     operation: ListPaymentMethods,
 ):
@@ -205,7 +204,7 @@ async def update_billing_profile(
 @observe_service("billing.manage_method")
 @inject
 async def manage_billing_method(
-    method_id: Annotated[str, Path(pattern=r"^pm_[A-Za-z0-9]+$", max_length=255)],
+    method_id: MethodId,
     form: BillingMethodForm,
     current_user: CurrentUser,
     *,
@@ -247,7 +246,7 @@ async def create_card_setup(
 @observe_service("billing.card_setup_status")
 @inject
 async def card_setup_status(
-    intent_id: Annotated[str, Path(pattern=r"^seti_[A-Za-z0-9]+$", max_length=255)],
+    intent_id: IntentId,
     current_user: CurrentUser,
     *,
     operation: CardSetupStatus,

@@ -11,5 +11,5 @@ def provide_access_policy() -> AccessSettings:
         demo=application_config.DEMO_ENABLED,
         email=mail_config.EMAIL_ENABLED,
         oauth=oauth_config.OAUTH_ENABLED,
-        billing=billing_config.STRIPE_ENABLED,
+        billing=billing_config.enabled,
     )

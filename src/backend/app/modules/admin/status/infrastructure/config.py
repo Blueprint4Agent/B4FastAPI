@@ -9,6 +9,6 @@ def provide_status_policy() -> StatusReport:
         login=application_config.LOGIN_ENABLED,
         email=mail_config.EMAIL_ENABLED,
         oauth=oauth_config.OAUTH_ENABLED,
-        configured=billing_config.STRIPE_ENABLED,
+        configured=billing_config.enabled,
         providers=lambda: list(oauth_config.get_oauth_provider_configs()),
     )

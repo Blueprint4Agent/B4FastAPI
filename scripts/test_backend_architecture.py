@@ -123,7 +123,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
             for target in (
                 "app.services.billing.BillingService", "app.models.billing.BillingCustomers",
                 "app.modules.billing.common.billing", "app.modules.billing.common.interface.BillingModule",
-                "app.modules.billing.common.infrastructure.provider.StripeProvider",
+                "app.modules.billing.common.infrastructure.stripe.provider.StripeProvider",
             ):
                 self.assertFalse(allowed(route, target), target)
             operation = f"app.usecases.{workflow}.{action}"
@@ -171,7 +171,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
                        "app.usecases.startup.initialize_billing",
                        "app.usecases.health.check_billing_connection"):
             for target in ("app.services.billing.BillingService", "app.modules.billing.common.payments",
-                           "app.config.runtime.billing_config", "app.modules.billing.common.infrastructure.provider.StripeProvider"):
+                           "app.config.runtime.billing_config", "app.modules.billing.common.infrastructure.stripe.provider.StripeProvider"):
                 self.assertFalse(allowed(caller, target))
         self.assertTrue(allowed("app.main", "app.usecases.startup.bootstrap.initialize"))
         self.assertFalse(allowed("app.usecases.admin.status", "app.usecases.health.check_billing_connection.check_billing_connection"))
@@ -236,6 +236,16 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed(action, "app.modules.billing.common.billing"))
         self.assertFalse(allowed(action, "app.modules.billing.common.domain.provider.PaymentSession"))
 
+    def test_payment_provider_boundary(self):
+        import ast
+
+        stripe = "app.modules.billing.common.infrastructure.stripe"
+        self.assertFalse(checker.modular_import_allowed("app.modules.billing.common.infrastructure.repository", "stripe"))
+        for source in ('client.update(params={})', 'host = "pay.stripe.com"', 'pattern = "^pm_[a-z]+$"'):
+            nodes = list(ast.walk(ast.parse(source)))
+            self.assertTrue(any(checker.payment_adapter_leak("app.modules.billing.account.module", n) for n in nodes))
+            self.assertFalse(any(checker.payment_adapter_leak(stripe + ".session", n) for n in nodes))
+
     def test_billing_catalog_ownership(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing_catalog"
@@ -244,13 +254,13 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         for target in (
             "app.models.billing.BillingPlansResponse", "app.services.billing.BillingService",
             "app.modules.billing.common.billing", "app.modules.billing.catalog.interface.BillingCatalogModule",
-            "app.modules.billing.common.infrastructure.provider.StripeProvider",
+            "app.modules.billing.common.infrastructure.stripe.provider.StripeProvider",
         ):
             self.assertFalse(allowed(route, target), target)
         for source in (route, "app.services.billing", "app.services.billing_notifications",
                        "app.usecases.billing_catalog.plans", "app.modules.billing.account.module"):
             self.assertFalse(allowed(source, "stripe.StripeClient"), source)
-        self.assertTrue(allowed("app.modules.billing.common.infrastructure.provider", "stripe"))
+        self.assertTrue(allowed("app.modules.billing.common.infrastructure.stripe.provider", "stripe"))
         self.assertFalse(allowed("app.modules.billing.account.module", "app.modules.user.account.repository.AccountRepository"))
 
     def test_inquiry_ownership(self):

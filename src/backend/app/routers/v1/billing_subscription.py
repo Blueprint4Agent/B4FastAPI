@@ -1,9 +1,10 @@
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 
 from app.http.dependencies.authentication import CurrentUser
+from app.http.dependencies.billing import CheckoutId
 from app.http.dependencies.cache import no_store
 from app.http.observation import observe_service
 from app.http.openapi import error_responses
@@ -115,7 +116,7 @@ async def create_checkout(
 @observe_service("billing.checkout_status")
 @inject
 async def checkout_status(
-    session_id: Annotated[str, Path(pattern=r"^cs_[A-Za-z0-9_]+$", max_length=255)],
+    session_id: CheckoutId,
     current_user: CurrentUser,
     *,
     operation: GetCheckoutStatus,

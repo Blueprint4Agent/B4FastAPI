@@ -16,7 +16,7 @@ from app.modules.auth.login_attempt.infrastructure.config import LoginAttemptCon
 from app.modules.auth.oauth.infrastructure.config import OAuthConfig
 from app.modules.auth.session.infrastructure.config import SessionConfig
 from app.modules.auth.verification.infrastructure.config import VerificationConfig
-from app.modules.billing.common.infrastructure.config import StripeConfig
+from app.modules.billing.common.infrastructure.stripe.config import StripeConfig
 
 load_dotenv()
 application_config = ApplicationConfig()
@@ -27,6 +27,7 @@ celery_config = CeleryConfig(REDIS_URL=redis_config.REDIS_URL)
 telemetry_config = TelemetryConfig()
 storage_config = StorageConfig(APP_MODE=application_config.APP_MODE)
 billing_config = StripeConfig()
+billing_inputs = billing_config.inputs
 attempts_config = LoginAttemptConfig()
 verification_config = VerificationConfig()
 mail_config = MailConfig(APP_BASE_URL=application_config.APP_BASE_URL)

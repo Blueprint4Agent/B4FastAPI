@@ -2,10 +2,17 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
-from app.modules.billing.common.domain.entity import PaymentRecord
+from app.modules.billing.common.domain.records import Schedule, SubscriptionData
 from app.modules.billing.subscription.domain.policy import SubscriptionPolicy
 from app.modules.billing.subscription.exceptions import ChangeConflict
+
+
+@dataclass(frozen=True, slots=True)
+class PlanChange:
+    action: Literal["cancel", "resume", "upgrade", "schedule"]
+    target: str
 
 
 @dataclass(slots=True)
@@ -26,38 +33,34 @@ class Subscription:
     @classmethod
     def from_provider(
         cls,
-        subscription: PaymentRecord,
+        subscription: SubscriptionData,
         *,
         mapped: dict[str, tuple[str, str]],
         enabled: bool,
-        schedule: PaymentRecord | None,
+        schedule: Schedule | None,
         payment_url: str | None,
     ) -> "Subscription":
-        items = subscription["items"].data
-        item = items[0] if len(items) == 1 else None
-        match = mapped.get(item.price.id) if item else None
+        match = mapped.get(subscription.price_id)
         result = cls(
             plan=match[0] if match else "unknown",
             status=subscription.status,
             currency=subscription.currency,
-            current_period_end=getattr(item, "current_period_end", None),
+            current_period_end=subscription.period_end,
             cancel_at_period_end=subscription.cancel_at_period_end,
             has_subscription=True,
         )
 
-        pending_update = getattr(subscription, "pending_update", None)
-        result.payment_required = bool(pending_update)
+        result.payment_required = subscription.pending_update
         result.payment_url = payment_url
-        schedule_id = getattr(subscription, "schedule", None)
+        schedule_id = subscription.schedule
         owned = not schedule_id or bool(
             schedule
             and schedule.id == schedule_id
-            and getattr(schedule.metadata, "b4a_managed", None) == "period_end_v1"
+            and schedule.managed
             and schedule.customer == subscription.customer
         )
         result.can_manage = SubscriptionPolicy.can_manage_subscription(
             subscription,
-            item,
             enabled=enabled,
             owned=owned,
             plan=result.plan,
@@ -79,8 +82,7 @@ class Subscription:
             )
             if owned and future:
                 phase = future[0]
-                price = phase["items"][0].price if len(phase["items"]) == 1 else None
-                match = mapped.get(price if isinstance(price, str) else getattr(price, "id", None))
+                match = mapped.get(phase.price_id)
                 if match:
                     result.pending_plan = match[0]
                     result.pending_effective_at = phase.start_date
@@ -96,20 +98,33 @@ class Subscription:
                     "end": result.current_period_end,
                     "cancel": subscription.cancel_at_period_end,
                     "schedule": schedule_id,
-                    "future": [dict(phase) for phase in future],
-                    "pending_update_expires_at": getattr(pending_update, "expires_at", None),
+                    "future": [json.loads(phase.revision) for phase in future],
+                    "pending_update_expires_at": subscription.pending_expires_at,
                 },
                 sort_keys=True,
             ).encode()
         ).hexdigest()
         return result
 
-    def change_target(self, plan: str, expected_version: str, now: datetime) -> str:
+    def needs_schedule_recovery(self, schedule_id: str | None, plan: str) -> bool:
+        return bool(schedule_id) and not self.can_manage and plan in SubscriptionPolicy.PAID_PLANS
+
+    def require_change_version(self, expected_version: str) -> None:
         if not self.can_manage or self.change_version != expected_version:
             raise ChangeConflict()
-        if plan in SubscriptionPolicy.PAID_PLANS:
-            if not self.current_period_end or self.current_period_end <= int(now.timestamp()) + 60:
-                raise ChangeConflict()
-        elif plan not in ("free", "keep"):
+
+    def plan_change(self, plan: str, expected_version: str, now: datetime) -> PlanChange:
+        self.require_change_version(expected_version)
+        if plan == "free":
+            return PlanChange("cancel", plan)
+        if plan == "keep":
+            return PlanChange("resume", plan)
+        if plan not in SubscriptionPolicy.PAID_PLANS:
             raise ChangeConflict()
-        return "keep" if plan == self.plan else plan
+        if not self.current_period_end or self.current_period_end <= int(now.timestamp()) + 60:
+            raise ChangeConflict()
+        if plan == self.plan:
+            return PlanChange("resume", "keep")
+        if SubscriptionPolicy.is_upgrade(self.plan, plan):
+            return PlanChange("upgrade", plan)
+        return PlanChange("schedule", plan)

@@ -33,7 +33,7 @@ class StatusPolicy:
                 EMAIL_ENABLED=self.email,
                 LOGIN_ENABLED=self.login,
                 OAUTH_ENABLED=self.oauth,
-                STRIPE_ENABLED=self.configured,
+                BILLING_ENABLED=self.configured,
                 REDIS_IN_MEMORY=in_memory,
             ),
             environment=dict(

@@ -1,22 +1,24 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from urllib.parse import urlsplit
 
 import stripe
 
 from app.common.logging import get_logger
 from app.config.runtime import billing_config
 
-from ..domain.provider import PaymentProvider
-from ..exceptions import (
+from ...domain.provider import PaymentProvider
+from ...domain.records import BillingEvent
+from ...exceptions import (
     AuthenticationRejected,
     BillingError,
     PermissionDenied,
     PlanUnavailable,
     ProviderUnavailable,
 )
+from .mapper import event
 from .session import StripeSession
+from .validator import valid_return_url
 
 logger = get_logger(__name__)
 
@@ -27,11 +29,11 @@ class StripeProvider(PaymentProvider):
 
     @property
     def enabled(self) -> bool:
-        return self._config.STRIPE_ENABLED
+        return self._config.enabled
 
     @property
     def livemode(self) -> bool:
-        return self._config.STRIPE_SECRET_KEY.strip().startswith(("sk_live_", "rk_live_"))
+        return self._config.livemode
 
     @property
     def publishable_key(self) -> str | None:
@@ -46,18 +48,6 @@ class StripeProvider(PaymentProvider):
     @property
     def setup_cancel_url(self) -> str:
         return self._config.STRIPE_SETUP_CANCEL_URL
-
-    def setup_urls(self) -> dict[str, str]:
-        return {
-            "success_url": self._config.STRIPE_SETUP_SUCCESS_URL,
-            "cancel_url": self.setup_cancel_url,
-        }
-
-    def checkout_urls(self) -> dict[str, str]:
-        return {
-            "success_url": self._config.STRIPE_CHECKOUT_SUCCESS_URL,
-            "cancel_url": self._config.STRIPE_CHECKOUT_CANCEL_URL,
-        }
 
     @asynccontextmanager
     async def startup_session(self) -> AsyncIterator[StripeSession | None]:
@@ -103,7 +93,7 @@ class StripeProvider(PaymentProvider):
                 self._config.STRIPE_SECRET_KEY.strip(), http_client=http, max_network_retries=1
             )
             async with asyncio.timeout(20):
-                yield StripeSession(client)
+                yield StripeSession(client, self._config)
         except stripe.AuthenticationError:
             raise AuthenticationRejected() from None
         except stripe.PermissionError:
@@ -118,18 +108,20 @@ class StripeProvider(PaymentProvider):
     def webhook_enabled(self) -> bool:
         return self.enabled and bool(self._config.STRIPE_WEBHOOK_SECRET)
 
-    def verify_webhook(self, payload: bytes, signature: str) -> dict:
+    def verify_webhook(self, payload: bytes, signature: str) -> BillingEvent:
         try:
-            return stripe.Webhook.construct_event(
-                payload, signature, self._config.STRIPE_WEBHOOK_SECRET
-            ).to_dict()
+            return event(
+                stripe.Webhook.construct_event(
+                    payload, signature, self._config.STRIPE_WEBHOOK_SECRET
+                ).to_dict()
+            )
         except stripe.SignatureVerificationError:
             raise ValueError("Invalid webhook signature") from None
 
     def configuration_errors(self) -> list[str]:
         key = self._config.STRIPE_SECRET_KEY.strip()
         prefixes = ("sk_test_", "rk_test_", "sk_live_", "rk_live_")
-        livemode = key.startswith(("sk_live_", "rk_live_"))
+        livemode = self.livemode
         errors = []
         if not any(key.startswith(prefix) and len(key) > len(prefix) for prefix in prefixes):
             errors.append("STRIPE_SECRET_KEY must be a Stripe secret or restricted API key.")
@@ -137,14 +129,14 @@ class StripeProvider(PaymentProvider):
             ("STRIPE_SETUP_SUCCESS_URL", self._config.STRIPE_SETUP_SUCCESS_URL),
             ("STRIPE_SETUP_CANCEL_URL", self._config.STRIPE_SETUP_CANCEL_URL),
         ):
-            if not self._valid_url(url, livemode):
+            if not valid_return_url(url, livemode):
                 errors.append(
                     f"{name} must be an absolute HTTP(S) URL without credentials or a fragment; "
                     "live mode requires HTTPS."
                 )
-        if self._config.STRIPE_ENABLED:
+        if self._config.enabled:
             for name in ("STRIPE_CHECKOUT_SUCCESS_URL", "STRIPE_CHECKOUT_CANCEL_URL"):
-                if not self._valid_url(getattr(self._config, name), livemode):
+                if not valid_return_url(getattr(self._config, name), livemode):
                     errors.append(f"{name} must be a valid absolute return URL.")
             if "{CHECKOUT_SESSION_ID}" not in self._config.STRIPE_CHECKOUT_SUCCESS_URL:
                 errors.append("STRIPE_CHECKOUT_SUCCESS_URL must contain {CHECKOUT_SESSION_ID}.")
@@ -159,22 +151,6 @@ class StripeProvider(PaymentProvider):
                 "STRIPE_PUBLISHABLE_KEY must be a public key matching the secret key mode."
             )
         return errors
-
-    @staticmethod
-    def _valid_url(url: str, livemode: bool) -> bool:
-        try:
-            parsed = urlsplit(url)
-            _ = parsed.port  # Reject malformed/out-of-range ports during configuration validation.
-            return bool(
-                parsed.scheme in ("http", "https")
-                and parsed.hostname
-                and not parsed.username
-                and not parsed.password
-                and not parsed.fragment
-                and (not livemode or parsed.scheme == "https")
-            )
-        except ValueError:
-            return False
 
     def price_ids(self) -> dict[tuple[str, str], str]:
         prices = {}

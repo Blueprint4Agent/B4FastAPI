@@ -1,8 +1,8 @@
 from contextlib import AbstractAsyncContextManager
 
-from .domain.entity import PaymentRecord
 from .domain.policy import BillingPolicy
 from .domain.provider import PaymentProvider, PaymentSession
+from .domain.records import SubscriptionData
 from .exceptions import BillingDisabled, PlanUnavailable
 from .interface import BillingSettings, PlanPrice
 from .repository import CustomerRepository
@@ -30,14 +30,8 @@ def payment_session(payments: PaymentProvider) -> AbstractAsyncContextManager[Pa
     return payments.session()
 
 
-async def current_subscriptions(client: PaymentSession, customer_id: str) -> list[PaymentRecord]:
-    subscriptions = await client.list_subscriptions(
-        params={
-            "customer": customer_id,
-            "status": "all",
-            "limit": 100,
-        }
-    )
+async def current_subscriptions(client: PaymentSession, customer_id: str) -> list[SubscriptionData]:
+    subscriptions = await client.list_subscriptions(customer_id)
     return BillingPolicy.current_subscriptions(subscriptions)
 
 
@@ -71,7 +65,8 @@ async def resolve_customer_id(
         return row.customer_id
     BillingPolicy.check_reservation(row.created_at)
     customer = await client.create_customer(
-        params={"metadata": {"billing_identity": row.creation_key, "user_id": str(user_id)}},
+        user_id=user_id,
+        creation_key=row.creation_key,
         idempotency_key=f"billing-customer:{row.creation_key}",
     )
     return await customers.bind(user_id, livemode, customer.id)

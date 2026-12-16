@@ -1,14 +1,27 @@
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 from ..exceptions import (
     PlanUnavailable,
     ReconciliationRequired,
     SessionNotFound,
 )
-from .entity import PaymentRecord, Price
+from .entity import Price
+from .records import Page, Portal, SubscriptionData
+
+
+class OwnedResource(Protocol):
+    @property
+    def customer(self) -> str | None: ...
+    @property
+    def livemode(self) -> bool | None: ...
 
 
 class BillingPolicy:
+    @staticmethod
+    def billing_interval(plan: str) -> str:
+        return "month" if plan.endswith("monthly") else "year"
+
     @staticmethod
     def validated_amount(price: Price, plan: str, currency: str, livemode: bool) -> int:
         if (
@@ -18,7 +31,7 @@ class BillingPolicy:
             or price.amount is None
             or price.amount <= 0
             or price.scheme != "per_unit"
-            or price.interval != ("month" if plan.endswith("monthly") else "year")
+            or price.interval != BillingPolicy.billing_interval(plan)
             or price.interval_count != 1
             or price.usage != "licensed"
         ):
@@ -32,31 +45,31 @@ class BillingPolicy:
             raise ReconciliationRequired()
 
     @staticmethod
-    def check_owner(resource: PaymentRecord, customer_id: str, livemode: bool) -> None:
-        if (
-            getattr(resource, "customer", None) != customer_id
-            or getattr(resource, "livemode", None) is not livemode
-        ):
+    def check_owner(
+        resource: OwnedResource,
+        customer_id: str,
+        livemode: bool,
+    ) -> None:
+        if resource.customer != customer_id or resource.livemode is not livemode:
             raise SessionNotFound()
 
     @staticmethod
-    def current_subscriptions(page: PaymentRecord) -> list[PaymentRecord]:
+    def current_subscriptions(page: Page[SubscriptionData]) -> list[SubscriptionData]:
         if page.has_more:
             raise ReconciliationRequired()
         return [item for item in page.data if item.status not in ("canceled", "incomplete_expired")]
 
     @staticmethod
-    def check_portal(config: PaymentRecord, portal_id: str, livemode: bool) -> None:
-        features = config.features
+    def check_portal(config: Portal, portal_id: str, livemode: bool) -> None:
         if (
             config.id != portal_id
             or not config.active
             or config.livemode != livemode
-            or features.subscription_cancel.enabled
-            or features.subscription_update.enabled
-            or not features.customer_update.enabled
-            or not features.payment_method_update.enabled
-            or not features.invoice_history.enabled
-            or not {"email", "name", "address"}.issubset(features.customer_update.allowed_updates)
+            or config.cancellation
+            or config.plan_changes
+            or not config.profile
+            or not config.methods
+            or not config.invoices
+            or not {"email", "name", "address"}.issubset(config.editable)
         ):
             raise PlanUnavailable()

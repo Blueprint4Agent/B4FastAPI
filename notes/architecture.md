@@ -118,6 +118,11 @@ guard for existing reservations. The shared customer store handles provider cust
 identity in both directions, including webhook owner lookup. Checkout, account and
 subscription own their specific queries. Billing modules implement their own protocols
 directly. Shared payment operations in `billing/common/access.py` take explicit ports.
+The container discovers nested infrastructure packages. Only the active provider
+implements `PaymentProvider`. Its session accepts named business operations and
+returns detached records. The adapter maps signed events before webhook policy
+selects notices. HTTP reads the configured identifier patterns and header name
+once through the billing input contract. Provider-specific payloads stay in the adapter.
 
 Shared application, health and event contracts live in `common/application.py`,
 `common/health.py` and `common/events.py`. Shared directory projections and photo

@@ -115,7 +115,7 @@ Domain values enforce input rules for direct module calls and HTTP requests. Pro
 - `app/usecases/billing_subscription/` and `app/modules/billing/`
 1. The subscription router uses four use cases for reading the current plan, starting checkout, checking its status and changing plans. Checkout retries share a durable reservation per customer and mode.
 2. Read the stored snapshot first. On a miss, lock the customer and check again. Webhook and scheduled reconciliation callers use `sync_subscription` to refresh from the provider under the same lock.
-3. The subscription entity checks the requested version and effective date. After a change conflict, release the lock before refreshing the snapshot. Failed refreshes preserve the previous state.
+3. The subscription entity checks the version and renewal cutoff and chooses cancellation, resumption, immediate upgrade or a scheduled change. Only an unmodified schedule with the expected ID and customer can be recovered. Verify the reconstructed version before replaying the original creation key and check the returned identity again. After a change conflict, release the lock before refreshing the snapshot. Failed refreshes preserve the previous state.
 4. Celery calls the `reconcile_subscriptions` use case. Billing selects the batch policy and isolates each refresh. Its repository queries only customers in the configured mode.
 
 - `app/usecases/billing_account/` and `app/modules/billing/`
@@ -125,7 +125,8 @@ Domain values enforce input rules for direct module calls and HTTP requests. Pro
 - `app/usecases/billing_catalog/` and `app/modules/billing/`
 1. The catalog router invokes GetConfig and ListPlans through separate operations and catalog interfaces. Both require authentication and disable caching. Disabled or invalid configuration produces an empty catalog without opening a payment session.
 2. Billing validates prices against the configured currency, mode and recurring terms. Startup, checkout and plan changes share this policy.
-3. Inject `PaymentProvider` and use `PaymentSession` operations. Only Billing infrastructure imports the Stripe SDK, owns client cleanup and translates SDK errors.
+3. Inject `PaymentProvider` and use `PaymentSession` operations. The active adapter in `billing/common/infrastructure/stripe/` owns SDK configuration, request construction, client cleanup, error translation, signed event parsing and payment link checks. Return typed results from `billing/common/domain/records.py`. Keep ownership, subscription eligibility and notification decisions in their policies.
+4. HTTP path and cursor constraints and the signature header come from `BillingInputs` at startup. Keep provider patterns out of routers. Preserve the legacy admin status key for API compatibility.
 
 - `app/usecases/inquiry/` and `app/modules/inquiry/`
 1. User resolves requester contacts in a batch and supplies active administrator IDs. Inquiry owns thread access, duplicate requests, reply limits and notification recipients.

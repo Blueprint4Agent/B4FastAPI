@@ -44,17 +44,11 @@ class BillingCheckoutModuleImpl(BillingCheckoutModule):
             if await current_subscriptions(client, customer_id):
                 raise CheckoutConflict()
             expires_at = reservation.checked_expiry(price_id, datetime.now(UTC))
-            session = await client.create_checkout_session(
-                params={
-                    "mode": "subscription",
-                    "customer": customer_id,
-                    "client_reference_id": str(user_id),
-                    "line_items": [{"price": price_id, "quantity": 1}],
-                    "payment_method_types": ["card", "link"],
-                    **self._payments.checkout_urls(),
-                    "expires_at": expires_at,
-                    "subscription_data": {"metadata": {"user_id": str(user_id)}},
-                },
+            session = await client.create_checkout(
+                customer_id=customer_id,
+                user_id=user_id,
+                price_id=price_id,
+                expires_at=expires_at,
                 idempotency_key=f"billing-checkout:{customer_id}:{reservation.creation_key}",
             )
             CheckoutPolicy.check_checkout(session)
@@ -65,8 +59,6 @@ class BillingCheckoutModuleImpl(BillingCheckoutModule):
             row = await self._customers.get(user_id, self._payments.livemode)
             if not row or not row.customer_id:
                 raise SessionNotFound()
-            session = await client.get_checkout_session(
-                session_id, params={"expand": ["subscription"]}
-            )
+            session = await client.get_checkout(session_id)
             paid = CheckoutPolicy.checkout_paid(session, user_id, row.customer_id, row.livemode)
             return CheckoutStatus(id=session.id, status=session.status, paid=paid)

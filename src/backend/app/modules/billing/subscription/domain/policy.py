@@ -1,7 +1,8 @@
+from dataclasses import replace
 from datetime import timedelta
-from urllib.parse import urlsplit
 
-from app.modules.billing.common.domain.entity import PaymentRecord
+from app.modules.billing.common.domain.records import Schedule, SubscriptionData
+from app.modules.billing.subscription.exceptions import ChangeConflict
 
 
 class SubscriptionPolicy:
@@ -12,42 +13,38 @@ class SubscriptionPolicy:
     PAID_PLANS = ("monthly", "annual", "pro_monthly", "pro_annual")
 
     @staticmethod
-    def payment_url(url: str | None) -> str | None:
-        if not url:
-            return None
-        try:
-            parsed = urlsplit(url)
-            if (
-                parsed.scheme == "https"
-                and parsed.hostname in ("invoice.stripe.com", "pay.stripe.com")
-                and not parsed.username
-                and not parsed.password
-                and not parsed.port
-            ):
-                return url
-        except ValueError:
-            return None
-        return None
+    def single_for_change(records: list[SubscriptionData]) -> SubscriptionData:
+        if len(records) != 1:
+            raise ChangeConflict()
+        return records[0]
 
     @staticmethod
-    def can_recover_schedule(schedule: PaymentRecord, subscription: PaymentRecord) -> bool:
+    def require_matching_schedule(schedule: Schedule, subscription: SubscriptionData) -> None:
+        if schedule.id != subscription.schedule or schedule.customer != subscription.customer:
+            raise ChangeConflict()
+
+    @staticmethod
+    def before_schedule_creation(
+        schedule: Schedule, subscription: SubscriptionData
+    ) -> SubscriptionData:
+        """Reconstruct the state before an interrupted schedule change."""
+        SubscriptionPolicy.require_matching_schedule(schedule, subscription)
+        if not SubscriptionPolicy._is_unmodified_schedule(schedule, subscription):
+            raise ChangeConflict()
+        return replace(subscription, schedule=None)
+
+    @staticmethod
+    def _is_unmodified_schedule(schedule: Schedule, subscription: SubscriptionData) -> bool:
         # A failed second step may leave an unmodified schedule without our metadata.
         phases = schedule.phases
-        if (
-            schedule.customer != subscription.customer
-            or len(phases) > 1
-            or schedule.get("metadata", {})
-        ):
+        if len(phases) > 1 or schedule.annotated:
             return False
         if not phases:
             return True
-        items = phases[0]["items"]
-        current = subscription["items"].data
-        return (
-            len(items) == 1
-            and len(current) == 1
-            and items[0].price == current[0].price.id
-            and getattr(items[0], "quantity", 1) == 1
+        return bool(
+            subscription.price_id
+            and phases[0].price_id == subscription.price_id
+            and phases[0].quantity == 1
         )
 
     @staticmethod
@@ -56,8 +53,7 @@ class SubscriptionPolicy:
 
     @staticmethod
     def can_manage_subscription(
-        subscription: PaymentRecord,
-        item: PaymentRecord | None,
+        subscription: SubscriptionData,
         *,
         enabled: bool,
         owned: bool,
@@ -67,19 +63,12 @@ class SubscriptionPolicy:
         return bool(
             enabled
             and subscription.status == "active"
-            and not subscription.get("pending_update")
+            and not subscription.pending_update
             and plan in SubscriptionPolicy.PAID_PLANS
             and period_end
-            and item
-            and getattr(item, "quantity", 1) == 1
-            and getattr(subscription, "collection_method", "charge_automatically")
-            == "charge_automatically"
-            and not getattr(subscription, "discounts", [])
-            and not getattr(subscription, "default_tax_rates", [])
-            and not getattr(item, "discounts", [])
-            and not getattr(item, "tax_rates", [])
-            and not getattr(subscription, "trial_end", None)
-            and not getattr(subscription, "pause_collection", None)
-            and not getattr(subscription, "transfer_data", None)
+            and subscription.item_id
+            and subscription.quantity == 1
+            and subscription.automatic
+            and not subscription.has_adjustments
             and owned
         )

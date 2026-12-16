@@ -26,21 +26,11 @@ class BillingPortalModuleImpl(BillingPortalModule):
                 self._customers, self._payments, client, user_id
             )
             return_url = PortalPolicy.portal_return_url(self._payments.setup_cancel_url)
-            params = {
-                "customer": customer_id,
-                "configuration": configuration_id,
-                "return_url": return_url,
-            }
-            if flow == "payment_method_update":
-                params["flow_data"] = {
-                    "type": flow,
-                    "after_completion": {
-                        "type": "redirect",
-                        "redirect": {"return_url": return_url},
-                    },
-                }
             session = await client.create_portal_session(
-                params=params,
+                customer_id=customer_id,
+                configuration_id=configuration_id,
+                return_url=return_url,
+                flow=flow,
                 idempotency_key=f"billing-portal:{customer_id}:{request_id}",
             )
             return HostedSetup(id=session.id, url=session.url)
