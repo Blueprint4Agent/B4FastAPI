@@ -17,8 +17,8 @@ from app.infrastructure.object_storage.provider import request_storage
 from app.infrastructure.observability import health
 from app.injection import container
 from app.main import register_exception_handlers
-from app.modules.admin.domain.ports import DemoCache
-from app.modules.billing.catalog.interface import BillingCatalogModule
+from app.modules.admin.demo.domain.ports import DemoCache
+from app.modules.billing.operations.interface import BillingOperationsModule
 from app.routers.common.types import UserRole
 from app.routers.v1.admin import AdminStatusResponse, router
 from app.usecases.admin.status import GetStatus, Input as GetStatusInput
@@ -278,17 +278,13 @@ def test_storage_failure_is_sanitized_and_degrades_status(monkeypatch):
 def test_admin_billing_probe_is_gated_cached_and_sanitized(monkeypatch, enabled):
     from unittest.mock import AsyncMock
 
-    billing = container().resolve(BillingCatalogModule)
+    billing = container().resolve(BillingOperationsModule)
     from app.routers.v1.billing_catalog import BillingConfigResponse
 
     config = BillingConfigResponse(enabled=enabled, livemode=False)
     monkeypatch.setattr(billing, "config", lambda: config)
     probe = AsyncMock(side_effect=RuntimeError("private provider response"))
-    from importlib import import_module
-
-    monkeypatch.setattr(
-        import_module("app.usecases.admin.status"), "check_billing_connection", probe
-    )
+    monkeypatch.setattr(billing, "check_connection", probe)
     checks = {
         name: health.DependencyCheck(status="ok", latency_ms=1) for name in ("database", "redis")
     }

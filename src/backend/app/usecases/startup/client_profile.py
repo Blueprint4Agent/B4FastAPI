@@ -8,7 +8,7 @@ from app.modules.auth.credential.interface import CredentialModule
 from app.modules.auth.identity.interface import IdentityModule
 from app.modules.auth.oauth.interface import OAuthSettings
 from app.modules.auth.session.interface import SessionModule
-from app.modules.user.account.interface import AccountModule
+from app.modules.user.profile.interface import ProfileModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,15 +23,15 @@ class Output(BaseOutput):
 
 class ClientProfile(BaseUseCase[Input, Output]):
     def __init__(
-        self, accounts: AccountModule, identities: IdentityModule, credentials: CredentialModule
+        self, profiles: ProfileModule, identities: IdentityModule, credentials: CredentialModule
     ):
-        self._accounts = accounts
+        self._profiles = profiles
         self._identities = identities
         self._credentials = credentials
 
     @transactional
     async def execute(self, data: Input) -> Output:
-        profile = await self._accounts.find_profile(data.user_id)
+        profile = await self._profiles.find_profile(data.user_id)
         if profile is None:
             return Output(None)
         return Output(

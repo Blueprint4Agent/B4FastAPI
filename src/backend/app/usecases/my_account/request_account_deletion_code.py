@@ -5,9 +5,9 @@ from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.auth.authorization.interface import AccessSettings
 from app.modules.auth.verification.interface import VerificationModule
-from app.modules.notification.outbox.interface import NotificationModule
-from app.modules.user.user.exceptions import DeletionCodeSendFailed
-from app.modules.user.user.interface import UserModule
+from app.modules.notification.mail.interface import MailModule
+from app.modules.user.account.exceptions import DeletionCodeSendFailed
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,14 +27,14 @@ class Output(BaseOutput):
 class RequestAccountDeletionCode(BaseUseCase[Input, Output]):
     def __init__(
         self,
-        user: UserModule,
+        user: AccountModule,
         verification: VerificationModule,
-        notification: NotificationModule,
+        mail: MailModule,
         access: AccessSettings,
     ):
         self._user = user
         self._verification = verification
-        self._notification = notification
+        self._mail = mail
         self._access = access
 
     def before_execute(self, data: Input) -> None:
@@ -48,4 +48,4 @@ class RequestAccountDeletionCode(BaseUseCase[Input, Output]):
 
     async def after_commit(self, data: Input, result: Output) -> None:
         code = await self._verification.issue_deletion_code(result.user_id)
-        await self._notification.account_deletion(result.email, result.name, code, data.language)
+        await self._mail.account_deletion(result.email, result.name, code, data.language)

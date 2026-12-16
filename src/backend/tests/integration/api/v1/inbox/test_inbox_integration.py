@@ -14,8 +14,8 @@ from app.modules.notification.inbox.domain.message import Message
 from app.modules.notification.inbox.infrastructure.repository import SqlInboxRepository
 from app.modules.notification.inbox.infrastructure.schema import InboxRow as InboxNotification
 from app.modules.notification.inbox.interface import InboxModule
+from app.modules.user.account.interface import AccountModule
 from app.modules.user.common.infrastructure.schema import User
-from app.modules.user.user.interface import UserModule
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -44,7 +44,7 @@ def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, 
             )
         else:
             identities = container().resolve(IdentityModule)
-            users = container().resolve(UserModule)
+            users = container().resolve(AccountModule)
 
             session = container().resolve(SessionModule)
             from app.modules.auth.oauth.interface import OAuthModule, OAuthProfile
@@ -197,9 +197,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
     async def context(self):
         yield provider
 
-    monkeypatch.setattr(
-        "app.modules.billing.webhook.module.BillingWebhookModuleImpl._provider", context
-    )
+    monkeypatch.setattr("app.modules.billing.webhook.module.payment_session", context)
 
     monkeypatch.setattr(
         container().resolve(BillingSubscriptionModule), "sync_subscription", AsyncMock()
@@ -211,7 +209,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         async with get_db() as db:
             user = await db.scalar(select(User).where(User.email == email))
         monkeypatch.setattr(
-            "app.modules.billing.webhook.infrastructure.repository.SqlWebhookRepository.owner_id",
+            "app.modules.billing.common.infrastructure.repository.SqlCustomerRepository.owner_id",
             AsyncMock(return_value=user.id),
         )
         payload = {

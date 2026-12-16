@@ -5,13 +5,19 @@ from app.modules.notification.common.domain.mail import MailDelivery, MailOption
 from app.modules.notification.common.interface import MailJob
 
 from .domain.mail import MailFailureArchive
-from .interface import MailDispatchModule
+from .domain.publisher import MailJobPublisher
+from .interface import MailModule
 
 
-class MailDispatchModuleImpl(MailDispatchModule):
+class MailModuleImpl(MailModule):
     def __init__(
-        self, options: MailOptionsSource, delivery: MailDelivery, archive: MailFailureArchive
+        self,
+        publisher: MailJobPublisher,
+        options: MailOptionsSource,
+        delivery: MailDelivery,
+        archive: MailFailureArchive,
     ):
+        self._publisher = publisher
         self._options = options
         self._delivery = delivery
         self._archive = archive
@@ -46,3 +52,20 @@ class MailDispatchModuleImpl(MailDispatchModule):
             delivery_attempt=delivery_attempt,
             reason=reason,
         )
+
+    async def request_verification(self, email: str, name: str, token: str, language: str) -> None:
+        await self._publisher.verification(email, name, token, language)
+
+    async def request_password_reset(
+        self, email: str, name: str, token: str, language: str
+    ) -> None:
+        await self._publisher.password_reset(email, name, token, language)
+
+    async def welcome(self, email: str, name: str, language: str) -> None:
+        await self._publisher.welcome(email, name, language)
+
+    async def password_change(self, email: str, name: str, code: str, language: str) -> None:
+        await self._publisher.password_change(email, name, code, language)
+
+    async def account_deletion(self, email: str, name: str, code: str, language: str) -> None:
+        await self._publisher.account_deletion(email, name, code, language)

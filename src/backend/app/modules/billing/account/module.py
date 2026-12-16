@@ -2,7 +2,12 @@ from dataclasses import asdict
 
 from app.common.domain.email import Email
 from app.modules.billing.account.domain.policy import AccountPolicy
-from app.modules.billing.common.access import BillingAccess
+from app.modules.billing.common.access import (
+    billing_settings,
+    current_subscriptions,
+    payment_session,
+    resolve_customer_id,
+)
 from app.modules.billing.common.domain.policy import BillingPolicy
 from app.modules.billing.common.domain.provider import PaymentProvider
 from app.modules.billing.common.exceptions import (
@@ -28,19 +33,22 @@ from .interface import (
 from .repository import AccountRepository
 
 
-class BillingAccountModuleImpl(BillingAccess, BillingAccountModule):
+class BillingAccountModuleImpl(BillingAccountModule):
     def __init__(
         self,
         customers: CustomerRepository,
         repository: AccountRepository,
         payments: PaymentProvider,
     ):
-        super().__init__(customers, payments)
+        self._customers = customers
+        self._payments = payments
         self._repository = repository
 
     async def create_setup(self, user_id: int, request_id: str) -> HostedSetup:
-        async with self._provider() as client:
-            customer_id = await self.customer_id(client, user_id)
+        async with payment_session(self._payments) as client:
+            customer_id = await resolve_customer_id(
+                self._customers, self._payments, client, user_id
+            )
             session = await client.create_checkout_session(
                 params={
                     "mode": "setup",
@@ -57,7 +65,7 @@ class BillingAccountModuleImpl(BillingAccess, BillingAccountModule):
             return HostedSetup(id=session.id, url=session.url)
 
     async def setup_status(self, user_id: int, session_id: str) -> HostedStatus:
-        async with self._provider() as client:
+        async with payment_session(self._payments) as client:
             row = await self._customers.get(user_id, self._payments.livemode)
             if row is None or row.customer_id is None:
                 raise SessionNotFound()
@@ -76,7 +84,7 @@ class BillingAccountModuleImpl(BillingAccess, BillingAccountModule):
         limit: int,
         starting_after: str | None,
     ) -> MethodPage:
-        async with self._provider() as client:
+        async with payment_session(self._payments) as client:
             row = await self._customers.get(user_id, self._payments.livemode)
             if row is None or row.customer_id is None:
                 return MethodPage(items=(), has_more=False)
@@ -104,7 +112,7 @@ class BillingAccountModuleImpl(BillingAccess, BillingAccountModule):
             )
 
     async def profile(self, user_id: int) -> Profile:
-        async with self._provider() as client:
+        async with payment_session(self._payments) as client:
             row = await self._customers.get(user_id, self._payments.livemode)
             if not row or not row.customer_id:
                 return Profile(portal_enabled=bool(self._payments.portal_id))
@@ -112,7 +120,7 @@ class BillingAccountModuleImpl(BillingAccess, BillingAccountModule):
             if getattr(customer, "deleted", False):
                 raise ReconciliationRequired()
             address = getattr(customer, "address", None)
-            subscriptions = await self.current_subscriptions(client, row.customer_id)
+            subscriptions = await current_subscriptions(client, row.customer_id)
             fields = {
                 key: getattr(address, key, None) or ""
                 for key in ("line1", "line2", "city", "state", "postal_code", "country")
@@ -131,8 +139,10 @@ class BillingAccountModuleImpl(BillingAccess, BillingAccountModule):
     ) -> Profile:
         billing_email = Email.parse(email)
         billing_address = Address.from_mapping(address)
-        async with self._provider() as client:
-            customer_id = await self.customer_id(client, user_id)
+        async with payment_session(self._payments) as client:
+            customer_id = await resolve_customer_id(
+                self._customers, self._payments, client, user_id
+            )
             async with self._repository.locked(user_id, self._payments.livemode) as row:
                 if not row or row.customer_id != customer_id:
                     raise SessionNotFound()
@@ -151,7 +161,7 @@ class BillingAccountModuleImpl(BillingAccess, BillingAccountModule):
         self, user_id: int, method_id: str, request_id: str, action: str
     ) -> Profile:
         async with (
-            self._provider() as client,
+            payment_session(self._payments) as client,
             self._repository.locked(user_id, self._payments.livemode) as row,
         ):
             if not row or not row.customer_id:
@@ -159,7 +169,7 @@ class BillingAccountModuleImpl(BillingAccess, BillingAccountModule):
             method = await client.get_payment_method(method_id)
             BillingPolicy.check_owner(method, row.customer_id, self._payments.livemode)
             customer = await client.get_customer(row.customer_id)
-            subscriptions = await self.current_subscriptions(client, row.customer_id)
+            subscriptions = await current_subscriptions(client, row.customer_id)
             AccountPolicy.check_method_change(customer, subscriptions, method, method_id, action)
             prefix = f"method:{row.customer_id}:{request_id}"
             if action == "remove":
@@ -185,10 +195,12 @@ class BillingAccountModuleImpl(BillingAccess, BillingAccountModule):
         return await self.profile(user_id)
 
     async def create_card_setup(self, user_id: int, request_id: str) -> CardSetup:
-        if not self.config().publishable_key:
+        if not billing_settings(self._payments).publishable_key:
             raise PlanUnavailable()
-        async with self._provider() as client:
-            customer_id = await self.customer_id(client, user_id)
+        async with payment_session(self._payments) as client:
+            customer_id = await resolve_customer_id(
+                self._customers, self._payments, client, user_id
+            )
             intent = await client.create_setup_intent(
                 params={
                     "customer": customer_id,
@@ -201,7 +213,7 @@ class BillingAccountModuleImpl(BillingAccess, BillingAccountModule):
             return CardSetup(id=intent.id, client_secret=intent.client_secret)
 
     async def card_setup_status(self, user_id: int, intent_id: str) -> CardStatus:
-        async with self._provider() as client:
+        async with payment_session(self._payments) as client:
             row = await self._customers.get(user_id, self._payments.livemode)
             if not row or not row.customer_id:
                 raise SessionNotFound()

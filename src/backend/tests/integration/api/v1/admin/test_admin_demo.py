@@ -8,9 +8,9 @@ from sqlalchemy import select
 from app.config.runtime import application_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
-from app.modules.admin.domain.ports import DemoCache
-from app.modules.admin.infrastructure.cache import AdminDemoSnapshots
-from app.modules.admin.interface import AdminModule
+from app.modules.admin.demo.domain.ports import DemoCache
+from app.modules.admin.demo.infrastructure.cache import AdminDemoSnapshots
+from app.modules.admin.demo.interface import DemoModule
 from app.modules.user.common.infrastructure.schema import User
 from app.usecases.admin.demo_status import GetDemoStatus, Input as GetDemoStatusInput
 from app.usecases.admin.status import GetStatus, Input as GetStatusInput
@@ -154,7 +154,7 @@ def test_demo_status_is_public_but_off_switch_precedes_probe(integration_client,
 
 def test_demo_snapshot_failure_never_exposes_exception_or_stale_private_data(monkeypatch):
     """Scenario: failed projections return a typed safe error and are retried on next request."""
-    from app.modules.admin.exceptions import DemoFailed
+    from app.modules.admin.demo.exceptions import DemoFailed
 
     # Given: a projection that fails with a sensitive internal error message.
     async def run():
@@ -181,7 +181,7 @@ def test_demo_snapshot_failure_never_exposes_exception_or_stale_private_data(mon
 
 def test_demo_rechecks_access_after_load_and_only_caches_public_fields(monkeypatch):
 
-    from app.modules.admin.exceptions import DemoDisabled
+    from app.modules.admin.demo.exceptions import DemoDisabled
 
     asyncio.run(container().resolve(DemoCache).reset())
     snapshots = container().resolve(DemoCache)
@@ -193,7 +193,7 @@ def test_demo_rechecks_access_after_load_and_only_caches_public_fields(monkeypat
             return {"connections": [{"host": "private.example", "port": 123}]}
 
         with pytest.raises(DemoDisabled):
-            await container().resolve(AdminModule).demo_status(load)
+            await container().resolve(DemoModule).demo_status(load)
         cached = snapshots.cache["status"][1]
         assert cached["connections"] == [{"host": None, "port": None}]
         await snapshots.reset()
@@ -202,7 +202,7 @@ def test_demo_rechecks_access_after_load_and_only_caches_public_fields(monkeypat
 
 
 def test_demo_cache_expires_after_thirty_seconds(monkeypatch):
-    from app.modules.admin.infrastructure import cache
+    from app.modules.admin.demo.infrastructure import cache
 
     now = 100.0
     monkeypatch.setattr(cache, "monotonic", lambda: now)

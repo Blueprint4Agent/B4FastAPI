@@ -17,7 +17,7 @@ from app.modules.auth.identity.infrastructure.schema import AuthIdentity
 from app.modules.auth.session.infrastructure.repository import RedisSessionRepository
 from app.modules.notification.inbox.infrastructure.schema import InboxRow as InboxNotification
 from app.modules.notification.inbox.module import InboxModuleImpl
-from app.modules.notification.outbox.domain.mail import MailQueue
+from app.modules.notification.mail.domain.mail import MailQueue
 from app.modules.user.common.infrastructure.schema import User
 from tests.fixtures.payload_data import build_signup_payload
 

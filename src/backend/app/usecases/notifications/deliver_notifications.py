@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import inject
-from app.modules.notification.outbox.interface import NotificationModule
+from app.modules.notification.outbox.interface import OutboxModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,11 +16,11 @@ class Output(BaseOutput):
 
 
 class DeliverNotifications(BaseUseCase[Input, Output]):
-    def __init__(self, notification: NotificationModule):
-        self._notification = notification
+    def __init__(self, outbox: OutboxModule):
+        self._outbox = outbox
 
     async def execute(self, data: Input) -> Output:
-        await self._notification.deliver_pending()
+        await self._outbox.deliver_pending()
         return Output()
 
 

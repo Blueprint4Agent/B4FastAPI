@@ -9,16 +9,13 @@ import stripe
 from fastapi.testclient import TestClient
 
 from app.config.runtime import application_config, billing_config, oauth_config
-from app.injection import container
-from app.modules.billing.catalog.interface import BillingCatalogModule
+from app.modules.billing.operations import module as operations
 from app.usecases.startup.initialize_billing import initialize_billing
-
-billing = container().resolve(BillingCatalogModule)
 
 
 @pytest.fixture
 def configured(monkeypatch):
-    monkeypatch.setattr(billing, "price", AsyncMock())
+    monkeypatch.setattr(operations, "validated_price", AsyncMock())
     for key, value in {
         "STRIPE_ENABLED": True,
         "STRIPE_CHECKOUT_SUCCESS_URL": "https://example.com/?checkout={CHECKOUT_SESSION_ID}",
@@ -113,7 +110,7 @@ def test_enabled_startup_uses_read_only_sdk_probe(configured, transport, monkeyp
     assert key not in caplog.text
     assert "Stripe startup verification succeeded" in caplog.text
     close.assert_awaited_once()
-    assert billing.price.await_count == 4
+    assert operations.validated_price.await_count == 4
 
 
 @pytest.mark.parametrize(

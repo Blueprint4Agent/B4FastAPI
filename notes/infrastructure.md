@@ -86,7 +86,7 @@ app.workers.app:celery_app ...` (replace `...` with `inspect ping` or
 
 ## Authentication mail
 
-The notification queue in `modules/notification/outbox/infrastructure/queue.py` publishes via the shared `TaskPublisher`. `b4fastapi.mail.send` runs
+The notification queue in `modules/notification/mail/infrastructure/queue.py` publishes via the shared `TaskPublisher`. `b4fastapi.mail.send` runs
 `NotificationDelivery` in a standalone worker; the API no longer starts a BRPOP consumer.
 EMAIL_ENABLED=false skips both publication and consumption. Existing
 EMAIL_QUEUE_MAX_RETRIES (default 3) and EMAIL_QUEUE_RETRY_DELAY_SECONDS (default 2)

@@ -20,7 +20,7 @@ from app.http.openapi import register_openapi_contracts, swagger_schema
 from app.http.responses.sse import encode_sse_event
 from app.infrastructure.realtime.events import build_realtime_event
 from app.main import ReadinessResponse, create_app
-from app.modules.user.account.exceptions import ProfileUpdateFailed
+from app.modules.user.profile.exceptions import ProfileUpdateFailed
 from app.routers.v1 import my_account
 from app.routers.v1.events import RealtimeStreamEvent
 

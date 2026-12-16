@@ -7,8 +7,8 @@ from app.modules.auth.authorization.interface import AccessSettings
 from app.modules.auth.credential.interface import CredentialModule
 from app.modules.auth.session.interface import SessionModule
 from app.modules.auth.verification.interface import VerificationModule
-from app.modules.user.user.exceptions import PasswordChangeFailed
-from app.modules.user.user.interface import UserChangeModule
+from app.modules.user.account.exceptions import PasswordChangeFailed
+from app.modules.user.account.interface import AccountChangeModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,7 +26,7 @@ class Output(BaseOutput):
 class ChangePassword(BaseUseCase[Input, Output]):
     def __init__(
         self,
-        user: UserChangeModule,
+        user: AccountChangeModule,
         credential: CredentialModule,
         verification: VerificationModule,
         session: SessionModule,

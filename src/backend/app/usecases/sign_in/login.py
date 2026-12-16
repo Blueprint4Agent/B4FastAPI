@@ -8,7 +8,7 @@ from app.modules.auth.credential.interface import CredentialModule
 from app.modules.auth.identity.interface import IdentityModule
 from app.modules.auth.login_attempt.interface import LoginAttemptModule
 from app.modules.auth.session.interface import SessionModule
-from app.modules.user.user.interface import UserModule
+from app.modules.user.account.interface import AccountModule
 from app.usecases.request_access.principal import Principal
 
 
@@ -35,7 +35,7 @@ class Output(BaseOutput):
 class Login(BaseUseCase[Input, Output]):
     def __init__(
         self,
-        user: UserModule,
+        user: AccountModule,
         credential: CredentialModule,
         identity: IdentityModule,
         attempts: LoginAttemptModule,

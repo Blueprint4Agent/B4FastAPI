@@ -11,7 +11,8 @@ from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.auth.identity.infrastructure.schema import AuthIdentity
 from app.modules.auth.session.domain.token import TokenProvider
-from app.modules.user.common.infrastructure.schema import RoleChangeAudit, User
+from app.modules.user.common.infrastructure.schema import User
+from app.modules.user.directory.infrastructure.schema import RoleChangeAudit
 from app.routers.common.responses import UserResponse
 from app.routers.common.types import UserRole
 from app.usecases.startup.bootstrap import initialize

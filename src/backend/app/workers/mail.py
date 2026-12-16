@@ -11,7 +11,7 @@ from app.infrastructure.mail.provider import mail_transport
 from app.infrastructure.observability.task_context import get_task_context
 from app.injection import inject
 from app.modules.notification.common.interface import MAIL_TASK_NAME, MailJob, MailKind
-from app.modules.notification.mail.interface import MailDispatchModule
+from app.modules.notification.mail.interface import MailModule
 from app.workers.app import celery_app
 
 logger = get_logger("app.workers.mail")
@@ -43,7 +43,7 @@ def _archive_or_retry(
     message: dict[str, object],
     delivery_attempt: int,
     reason: str,
-    dispatch: MailDispatchModule,
+    dispatch: MailModule,
 ) -> None:
     task_id, trace_id = get_task_context()
     try:
@@ -91,7 +91,7 @@ def _deliver(
     message: dict[str, object],
     delivery_attempt: int,
     failure_reason: str | None,
-    dispatch: MailDispatchModule,
+    dispatch: MailModule,
 ) -> None:
     if failure_reason is not None:
         _archive_or_retry(

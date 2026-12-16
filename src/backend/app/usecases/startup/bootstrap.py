@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from app.common.application import ApplicationInfo
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
@@ -37,14 +37,14 @@ class BootstrapAccount(BaseUseCase[Input, Output]):
     @transactional
     async def execute(self, data: Input) -> Output:
         account, created = await self._accounts.bootstrap(data.email, data.name)
-        user_id = account["id"]
+        user_id = account.id
         owner = await self._identities.bootstrap_owner(data.email)
         if created and owner is None:
             await self._identities.register_bootstrap(user_id, data.email)
             await self._inbox.welcome(user_id)
             owner = user_id
         self._accounts.verify_bootstrap(account, owner, await self._credentials.has_record(user_id))
-        return Output(account)
+        return Output(asdict(account))
 
 
 @inject

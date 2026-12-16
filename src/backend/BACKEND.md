@@ -23,7 +23,7 @@ See the [current request flow and module layout](../../notes/architecture.md).
 
 - `app/common/` holds shared contracts. Each shared resource lives beside its implementation in `app/infrastructure/<resource>/provider.py`.
   Shared and module-specific `infrastructure/` directories own external library calls.
-- Keep all module package initializers empty. Group related modules under `auth/`, `user/`,
+- Keep all module package initializers empty. Group related modules under `admin/`, `auth/`, `user/`,
   `billing/` and `notification/` for navigation only. Each leaf owns its `interface.py`,
   `module.py` and any required policy, repository and adapter files.
   Never import a sibling, including its public interface, even within a group.
@@ -59,8 +59,8 @@ See the [current request flow and module layout](../../notes/architecture.md).
 5. `app/http/openapi.py` defines HTTP error responses and OpenAPI models.
 6. Transport lives in `app/infrastructure/realtime/`. The router encodes frames in `app/http/responses/sse.py`.
 7. `app/workers/` runs workers. Mail workers validate queue payloads, schedule Celery retries
-   and pass delivery decisions to `MailDispatchModule`. Notification owns expiry,
-   retry limits, delivery and failure archival. `app/modules/notification/outbox/infrastructure/` builds jobs and `notification/common/infrastructure/` renders mail.
+   and pass delivery decisions to `MailModule`. Mail owns expiry,
+   retry limits, delivery and failure archival. `app/modules/notification/mail/infrastructure/` builds jobs and `notification/common/infrastructure/` renders mail.
 8. Do not scatter direct `os.getenv(...)` usage across routers/use cases/modules
 
 - Shared resources and lifespan
@@ -75,12 +75,12 @@ See the [current request flow and module layout](../../notes/architecture.md).
 - `app/modules/<domain>/infrastructure/schema.py`
 1. Module infrastructure owns SQLAlchemy tables and queries. Alembic registers each schema explicitly. User owns the users and role audit tables. Identity, Credential and API Key each own their tables and use foreign keys with cascading deletes.
 2. Profile photo persistence maps only the required user columns locally. Keep revision checks and ambiguous write recovery. Do not import another module's repository.
-3. Use cases combine profile fields with password presence and provider names. Development bootstrap writes the account, login identity and welcome message in one transaction. Operator role changes retain the last-admin lock and audit.
+3. Account owns the user lifecycle and bootstrap. Profile owns editable settings. Directory owns contact projections, operator roles and role audit. Use cases combine profile fields with password presence and provider names. Development bootstrap writes the account, login identity and welcome message in one transaction. Operator role changes retain the last-admin lock and audit.
 4. Declare Pydantic models above the endpoints that use them. Group shared HTTP models in `app/routers/common/` by requests, responses (including `PageResponse`) and shared field types. The user domain owns the profile location catalog, license and validation policy. The architecture check rejects imports from the retired services and models packages.
 
-Keep local values in their owning domain and shared group values under the group’s `common/`, as in `auth/credential/domain/password.py` and `user/common/domain/nickname.py`. Reserve `common/domain` for values whose rules are shared by multiple modules. User, Identity and Billing validate addresses with the `Email` value in `common/domain` before registration, lookup or payment provider calls. Credential uses the same `Password` policy on signup, login, change and reset. A policy violation returns 422 before digest verification. User applies its Nickname value during signup and profile edits and validates profile locations. Pydantic validates field lengths, collection bounds and code formats before calling the use case. EmailInput builds a shared Email once. Account and billing inputs carry it to the owning module and email repositories unwrap it for SQL. Billing alone trims email whitespace. The HTTP handler returns 422 errors with type, location and message, omitting submitted values and exception context.
+Keep local values in their owning domain and shared group values under the group’s `common/`, as in `auth/credential/domain/password.py` and `user/common/domain/nickname.py`. Reserve `common/domain` for values whose rules are shared by multiple modules. User, Identity and Billing validate addresses with the `Email` value in `common/domain` before registration, lookup or payment provider calls. Credential uses the same `Password` policy on signup, login, change and reset. A policy violation returns 422 before digest verification. Account and Profile share Nickname validation. Profile validates locations. Pydantic validates field lengths, collection bounds and code formats before calling the use case. EmailInput builds a shared Email once. Account and billing inputs carry it to the owning module and email repositories unwrap it for SQL. Billing alone trims email whitespace. The HTTP handler returns 422 errors with type, location and message, omitting submitted values and exception context.
 
-Domain values enforce input rules for direct module calls and HTTP requests. User validates RegionCode and KeyboardShortcuts, including conflicts after resolving platform modifiers. VerificationCode preserves leading zeros and accepts six ASCII digits. InquirySubject and InquiryBody trim input before checking length. Billing validates Address before opening a payment session. HTTP models describe these constraints for OpenAPI and handle request structure.
+Domain values enforce input rules for direct module calls and HTTP requests. Profile validates RegionCode and KeyboardShortcuts, including conflicts after resolving platform modifiers. VerificationCode preserves leading zeros and accepts six ASCII digits. InquirySubject and InquiryBody trim input before checking length. Billing validates Address before opening a payment session. HTTP models describe these constraints for OpenAPI and handle request structure.
 
 - `app/routers/`
 1. HTTP transport layer only (request parsing, response mapping, status/response declarations)
@@ -93,19 +93,19 @@ Domain values enforce input rules for direct module calls and HTTP requests. Use
 
 - `app/usecases/` and `app/modules/`
 1. Use case constructors declare module interfaces. Modules enforce policy and use their own repository or adapter ports.
-2. The admin router exposes status and two demo reads. The admin module receives a status probe, a demo cache and a keyed alias generator. The probe reads request-scoped storage and shared health checks.
-3. User and Identity read separate projections in one transaction. The demo policy masks identifiers, rounds dates to UTC days and removes connection addresses before caching. Only aliases are searchable.
+2. The admin router exposes status and two demo reads. The status module receives a system probe. The demo module owns caching, public projections and aliases. The probe reads request-scoped storage and shared health checks.
+3. Directory and Identity read separate projections in one transaction. The demo policy masks identifiers, rounds dates to UTC days and removes connection addresses before caching. Only aliases are searchable.
 4. Concurrent reads share a 30-second snapshot per process. Check demo access before and after loading. Clear snapshots at startup and shutdown.
 
 - `app/http/responses/cookies.py` owns refresh cookie names, settings and cleanup. The reader in `dependencies/cookies.py` shares only `refresh_cookie_names`.
 - `app/cli/` contains role management, notification recovery and OpenAPI export commands.
 
-- `app/usecases/startup/` and `app/usecases/health/check_billing_connection.py`
+- `app/usecases/startup/` and `app/modules/billing/operations/`
 1. Startup validates the billing configuration, verifies read access and checks the configured portal and prices before migrations. The provider adapter handles disabled mode, transport cleanup and sanitized startup failures.
-2. Admin status uses the catalog configuration and a cached connection check. Both probes read at most one Checkout session. The status check skips portal and price checks.
+2. GetStatus gathers system observations and a cached billing connection check concurrently. Billing operations owns configuration and startup checks. Catalog owns plan listing. Both probes read at most one Checkout session. The status check skips portal and price checks.
 
 - `app/usecases/billing_webhook/`
-1. Billing limits streamed input to 256 KiB, verifies the signature and mode, and resolves the owner ID. The account module looks up the active profile before any subscription refresh.
+1. Billing limits streamed input to 256 KiB, verifies the signature and mode, and resolves the owner ID. The directory module looks up the active recipient before any subscription refresh.
 2. Refresh from the provider even when mail is disabled. Only confirmed changes create inbox entries and optional outbox mail. Preserve delivery keys across retries and publish inbox changes only for new entries.
 
 - `app/usecases/billing_invoices/` and `app/usecases/billing_portal/`
@@ -123,7 +123,7 @@ Domain values enforce input rules for direct module calls and HTTP requests. Use
 2. The SQL adapter commits the retry identity before provider calls, then binds the customer once. Changes use the same customer row lock as subscription management. Both billing tables are mapped in module infrastructure.
 
 - `app/usecases/billing_catalog/` and `app/modules/billing/`
-1. The catalog router invokes GetConfig and ListPlans. Both require authentication and disable caching. Disabled or invalid configuration produces an empty catalog without opening a payment session.
+1. The catalog router invokes GetConfig and ListPlans through separate operations and catalog interfaces. Both require authentication and disable caching. Disabled or invalid configuration produces an empty catalog without opening a payment session.
 2. Billing validates prices against the configured currency, mode and recurring terms. Startup, checkout and plan changes share this policy.
 3. Inject `PaymentProvider` and use `PaymentSession` operations. Only Billing infrastructure imports the Stripe SDK, owns client cleanup and translates SDK errors.
 
@@ -272,7 +272,7 @@ specialization of the repository boundary. Other paths still follow the existing
   adapters. Signup creates user, credential, identity and welcome inbox item atomically.
   The decorator runs verification mail work and login session storage only after commit.
   These external actions cannot roll back the database.
-- Use cases orchestrate public operations. UserModule.get_by_id checks existence and
+- Use cases orchestrate public operations. AccountModule.get_by_id checks existence and
   calls the entity's active-state check before returning UserInfo. Login validates the
   password before checking email verification and counts missing/inactive accounts as failures.
   Registration and Password apply their domain policies even outside HTTP.

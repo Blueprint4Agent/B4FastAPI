@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import inject
-from app.modules.notification.outbox.interface import NotificationModule
+from app.modules.notification.outbox.interface import OutboxModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,11 +22,11 @@ class Output(BaseOutput):
 
 
 class QueueNotification(BaseUseCase[Input, Output]):
-    def __init__(self, notification: NotificationModule):
-        self._notification = notification
+    def __init__(self, outbox: OutboxModule):
+        self._outbox = outbox
 
     async def execute(self, data: Input) -> Output:
-        queued = await self._notification.enqueue(
+        queued = await self._outbox.enqueue(
             data.key,
             data.kind,
             email=data.email,
@@ -36,7 +36,7 @@ class QueueNotification(BaseUseCase[Input, Output]):
             previous_key=data.previous_key,
         )
         if queued:
-            await self._notification.wake_delivery()
+            await self._outbox.wake_delivery()
         return Output()
 
 

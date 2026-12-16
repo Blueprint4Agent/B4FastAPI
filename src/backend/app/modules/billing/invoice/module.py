@@ -1,6 +1,6 @@
 from dataclasses import asdict
 
-from app.modules.billing.common.access import BillingAccess
+from app.modules.billing.common.access import payment_session
 from app.modules.billing.common.domain.entity import PaymentRecord
 from app.modules.billing.common.domain.policy import BillingPolicy
 from app.modules.billing.common.domain.provider import PaymentProvider
@@ -10,14 +10,15 @@ from app.modules.billing.common.repository import CustomerRepository
 from .interface import BillingInvoiceModule, InvoiceDetail, InvoiceLine, InvoicePage, InvoiceSummary
 
 
-class BillingInvoiceModuleImpl(BillingAccess, BillingInvoiceModule):
+class BillingInvoiceModuleImpl(BillingInvoiceModule):
     def __init__(self, customers: CustomerRepository, payments: PaymentProvider):
-        super().__init__(customers, payments)
+        self._customers = customers
+        self._payments = payments
 
     async def list_invoices(
         self, user_id: int, limit: int, starting_after: str | None
     ) -> InvoicePage:
-        async with self._provider() as client:
+        async with payment_session(self._payments) as client:
             owner = await self._customers.get(user_id, self._payments.livemode)
             if not owner or not owner.customer_id:
                 return InvoicePage(items=(), has_more=False)
@@ -36,7 +37,7 @@ class BillingInvoiceModuleImpl(BillingAccess, BillingInvoiceModule):
             )
 
     async def invoice_detail(self, user_id: int, invoice_id: str) -> InvoiceDetail:
-        async with self._provider() as client:
+        async with payment_session(self._payments) as client:
             owner = await self._customers.get(user_id, self._payments.livemode)
             if not owner or not owner.customer_id:
                 raise SessionNotFound()

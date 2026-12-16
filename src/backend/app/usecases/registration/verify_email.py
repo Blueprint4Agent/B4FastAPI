@@ -5,8 +5,8 @@ from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.auth.authorization.interface import AccessSettings
 from app.modules.auth.verification.interface import VerificationModule
-from app.modules.notification.outbox.interface import NotificationModule
-from app.modules.user.user.interface import UserModule
+from app.modules.notification.mail.interface import MailModule
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,14 +32,14 @@ class Output(BaseOutput):
 class VerifyEmail(BaseUseCase[Input, Output]):
     def __init__(
         self,
-        user: UserModule,
+        user: AccountModule,
         verification: VerificationModule,
-        notification: NotificationModule,
+        mail: MailModule,
         access: AccessSettings,
     ):
         self._user = user
         self._verification = verification
-        self._notification = notification
+        self._mail = mail
         self._access = access
 
     def before_execute(self, data: Input) -> None:
@@ -63,4 +63,4 @@ class VerifyEmail(BaseUseCase[Input, Output]):
         )
 
     async def after_commit(self, data: Input, result: Output) -> None:
-        await self._notification.welcome(result.email, result.name, data.language)
+        await self._mail.welcome(result.email, result.name, data.language)

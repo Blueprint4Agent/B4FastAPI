@@ -19,7 +19,8 @@ from app.modules.billing.common.infrastructure.schema import BillingCustomer  # 
 from app.modules.inquiry.infrastructure.schema import InquiryMessageRow, InquiryRow  # noqa: F401
 from app.modules.notification.inbox.infrastructure.schema import InboxRow  # noqa: F401
 from app.modules.notification.outbox.infrastructure.schema import NotificationRow  # noqa: F401
-from app.modules.user.common.infrastructure.schema import RoleChangeAudit, User  # noqa: F401
+from app.modules.user.common.infrastructure.schema import User  # noqa: F401
+from app.modules.user.directory.infrastructure.schema import RoleChangeAudit  # noqa: F401
 
 config = context.config
 

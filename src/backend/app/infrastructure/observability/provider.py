@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 
-from app.common.health import DependencyCheck, DependencyProbe, StatusProbe
+from app.common.health import DependencyCheck, DependencyProbe, IntegrationMonitor, StatusProbe
 from app.common.observability import OperationObserver
 from app.infrastructure.database.interface import OpenSession
 from app.infrastructure.database.provider import get_engine
@@ -16,6 +16,12 @@ from app.infrastructure.redis.interface import RedisSource
 from app.infrastructure.redis.provider import cache_connection
 
 
+class CachedIntegrationMonitor(IntegrationMonitor):
+    async def check(self, name: str, enabled: bool, probe: Callable[[], Awaitable[None]]) -> dict:
+        result = await INTEGRATION_HEALTH.check(name, enabled, probe)
+        return result.model_dump()
+
+
 class SystemProbe(StatusProbe):
     def __init__(self, check_dependencies: DependencyProbe):
         self._check_dependencies = check_dependencies
@@ -24,8 +30,6 @@ class SystemProbe(StatusProbe):
         self,
         *,
         email_enabled: bool,
-        billing_enabled: bool,
-        billing_probe: Callable[[], Awaitable[None]],
     ) -> dict:
         storage = request_storage.get()
 
@@ -34,10 +38,9 @@ class SystemProbe(StatusProbe):
                 raise RuntimeError("Storage is not initialized")
             await storage.check_connection()
 
-        checks, email_check, billing_check, storage_check = await asyncio.gather(
+        checks, email_check, storage_check = await asyncio.gather(
             self._check_dependencies(),
             INTEGRATION_HEALTH.check("email", email_enabled, mail_transport.check_connection),
-            INTEGRATION_HEALTH.check("billing", billing_enabled, billing_probe),
             INTEGRATION_HEALTH.check("object_storage", True, storage_probe),
         )
         provider, transport, storage_port = storage_connection()
@@ -51,7 +54,6 @@ class SystemProbe(StatusProbe):
             in_memory=in_memory,
             integration_checks={
                 "email": email_check.model_dump(),
-                "billing": billing_check.model_dump(),
             },
             startup_checks={
                 name: STARTUP_CHECKS.get(name, StartupCheck(status="unverified")).model_dump()

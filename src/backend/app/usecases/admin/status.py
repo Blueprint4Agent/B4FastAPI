@@ -1,11 +1,12 @@
+import asyncio
 from dataclasses import dataclass
 
 from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.admin.exceptions import StatusFailed
-from app.modules.admin.interface import AdminModule, AdminStatus
-from app.modules.billing.catalog.interface import BillingCatalogModule
-from app.usecases.health.check_billing_connection import check_billing_connection
+from app.modules.admin.common.interface import AdminStatus
+from app.modules.admin.status.exceptions import StatusFailed
+from app.modules.admin.status.interface import StatusModule
+from app.modules.billing.operations.interface import BillingOperationsModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,8 +20,8 @@ class Output(BaseOutput):
 
 
 class GetStatus(BaseUseCase[Input, Output]):
-    def __init__(self, admin: AdminModule, billing: BillingCatalogModule):
-        self._admin = admin
+    def __init__(self, status: StatusModule, billing: BillingOperationsModule):
+        self._status = status
         self._billing = billing
 
     @operation_failure(StatusFailed)
@@ -29,6 +30,7 @@ class GetStatus(BaseUseCase[Input, Output]):
 
     async def read(self) -> AdminStatus:
         config = self._billing.config()
-        return await self._admin.status(
-            enabled=config.enabled, live=config.livemode, billing_probe=check_billing_connection
+        observed, billing = await asyncio.gather(
+            self._status.observe(), self._billing.health(config.enabled)
         )
+        return self._status.report(observed, billing, enabled=config.enabled, live=config.livemode)

@@ -1,12 +1,12 @@
 from app.injection import inject
-from app.modules.admin.interface import AdminModule
+from app.modules.admin.demo.interface import DemoModule
 
 
 @inject
-async def reset_demo_cache(*, admin: AdminModule) -> None:
-    await admin.reset()
+async def reset_demo_cache(*, demo: DemoModule) -> None:
+    await demo.reset()
 
 
 @inject
-async def require_demo_enabled(*, admin: AdminModule) -> None:
-    admin.require_demo()
+async def require_demo_enabled(*, demo: DemoModule) -> None:
+    demo.require_demo()

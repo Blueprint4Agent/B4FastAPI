@@ -6,8 +6,8 @@ from app.modules.auth.authorization.interface import AccessSettings
 from app.modules.billing.subscription.interface import BillingSubscriptionModule
 from app.modules.billing.webhook.interface import BillingWebhookModule
 from app.modules.notification.inbox.interface import InboxModule
-from app.modules.notification.outbox.interface import NotificationModule
-from app.modules.user.account.interface import AccountModule
+from app.modules.notification.outbox.interface import OutboxModule
+from app.modules.user.directory.interface import DirectoryModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,23 +26,23 @@ class ReceiveWebhook(BaseUseCase[Input, Output]):
         self,
         billing: BillingWebhookModule,
         subscriptions: BillingSubscriptionModule,
-        accounts: AccountModule,
+        directory: DirectoryModule,
         inbox: InboxModule,
-        mail: NotificationModule,
+        outbox: OutboxModule,
         access: AccessSettings,
     ):
         self._billing = billing
         self._subscriptions = subscriptions
-        self._accounts = accounts
+        self._directory = directory
         self._inbox = inbox
-        self._mail = mail
+        self._outbox = outbox
         self._access = access
 
     async def execute(self, data: Input) -> Output:
         event = await self._billing.verify_webhook(data.chunks, data.signature)
         if event is None:
             return Output()
-        user = await self._accounts.notification_recipient(event.user_id)
+        user = await self._directory.notification_recipient(event.user_id)
         if user is None:
             return Output()
         await self._subscriptions.sync_subscription(event.user_id)
@@ -62,7 +62,7 @@ class ReceiveWebhook(BaseUseCase[Input, Output]):
         if not self._access.email:
             return Output()
         language = await self._billing.notification_language(event.customer_id)
-        if await self._mail.enqueue(
+        if await self._outbox.enqueue(
             notice.key,
             notice.kind,
             previous_key=notice.previous_key,
@@ -71,5 +71,5 @@ class ReceiveWebhook(BaseUseCase[Input, Output]):
             plan=plan,
             language=language,
         ):
-            await self._mail.wake_delivery()
+            await self._outbox.wake_delivery()
         return Output()

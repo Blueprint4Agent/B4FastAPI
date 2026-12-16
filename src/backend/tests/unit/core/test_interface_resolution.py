@@ -11,8 +11,8 @@ import pytest
 from app.infrastructure.object_storage.provider import request_storage
 from app.injection import Container, container
 from app.modules.auth.credential.interface import CredentialModule
+from app.modules.user.account.interface import AccountChangeModule, AccountModule
 from app.modules.user.profile_photo.domain.storage import PhotoStorage
-from app.modules.user.user.interface import UserChangeModule, UserModule
 from app.routers.v1.sign_in import login
 from app.usecases.sign_in.login import Input as LoginInput, Login
 
@@ -91,7 +91,7 @@ def test_login_uses_only_declared_interfaces():
     assert all(Protocol in port.__bases__ for port in get_type_hints(Login.__init__).values())
     operation = container().resolve(Login)
     assert operation._credential is container().resolve(CredentialModule)
-    assert container().resolve(UserModule) is not container().resolve(UserChangeModule)
+    assert container().resolve(AccountModule) is not container().resolve(AccountChangeModule)
 
 
 def test_storage_is_not_shared_across_requests():
@@ -132,6 +132,7 @@ def test_billing_workflows_resolve_separate_contracts():
     from app.modules.billing.catalog.interface import BillingCatalogModule
     from app.modules.billing.checkout.interface import BillingCheckoutModule
     from app.modules.billing.invoice.interface import BillingInvoiceModule
+    from app.modules.billing.operations.interface import BillingOperationsModule
     from app.modules.billing.portal.interface import BillingPortalModule
     from app.modules.billing.subscription.interface import BillingSubscriptionModule
     from app.modules.billing.webhook.interface import BillingWebhookModule
@@ -142,10 +143,39 @@ def test_billing_workflows_resolve_separate_contracts():
         BillingSubscriptionModule,
         BillingCheckoutModule,
         BillingInvoiceModule,
+        BillingOperationsModule,
         BillingPortalModule,
         BillingWebhookModule,
     )
     implementations = [container().resolve(contract) for contract in contracts]
     assert len({type(instance) for instance in implementations}) == len(contracts)
     for contract, implementation in zip(contracts, implementations, strict=True):
-        assert contract in type(implementation).__bases__
+        assert type(implementation).__bases__ == (contract,)
+
+
+def test_responsibilities_stay_on_their_own_public_contracts():
+    from app.modules.admin.demo.interface import DemoModule
+    from app.modules.admin.status.interface import StatusModule
+    from app.modules.billing.catalog.interface import BillingCatalogModule
+    from app.modules.billing.operations.interface import BillingOperationsModule
+    from app.modules.notification.mail.interface import MailModule
+    from app.modules.notification.outbox.interface import OutboxModule
+    from app.modules.user.directory.interface import DirectoryModule
+    from app.modules.user.profile.interface import ProfileModule
+
+    for owner, method, others in (
+        (AccountModule, "bootstrap", (ProfileModule, DirectoryModule)),
+        (ProfileModule, "update_profile", (AccountModule, DirectoryModule)),
+        (DirectoryModule, "set_operator_role", (AccountModule, ProfileModule)),
+        (DemoModule, "mask_users", (StatusModule,)),
+        (StatusModule, "observe", (DemoModule,)),
+        (BillingCatalogModule, "plans", (BillingOperationsModule,)),
+        (BillingOperationsModule, "initialize", (BillingCatalogModule,)),
+        (MailModule, "request_verification", (OutboxModule,)),
+        (OutboxModule, "deliver_pending", (MailModule,)),
+    ):
+        assert hasattr(owner, method)
+        assert callable(getattr(container().resolve(owner), method))
+        for other in others:
+            assert not hasattr(other, method)
+            assert not hasattr(container().resolve(other), method)

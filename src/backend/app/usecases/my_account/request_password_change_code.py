@@ -6,9 +6,9 @@ from app.injection import transactional
 from app.modules.auth.authorization.interface import AccessSettings
 from app.modules.auth.credential.interface import CredentialModule
 from app.modules.auth.verification.interface import VerificationModule
-from app.modules.notification.outbox.interface import NotificationModule
-from app.modules.user.user.exceptions import PasswordCodeSendFailed
-from app.modules.user.user.interface import UserModule
+from app.modules.notification.mail.interface import MailModule
+from app.modules.user.account.exceptions import PasswordCodeSendFailed
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,16 +28,16 @@ class Output(BaseOutput):
 class RequestPasswordChangeCode(BaseUseCase[Input, Output]):
     def __init__(
         self,
-        user: UserModule,
+        user: AccountModule,
         credential: CredentialModule,
         verification: VerificationModule,
-        notification: NotificationModule,
+        mail: MailModule,
         access: AccessSettings,
     ):
         self._user = user
         self._credential = credential
         self._verification = verification
-        self._notification = notification
+        self._mail = mail
         self._access = access
 
     def before_execute(self, data: Input) -> None:
@@ -52,4 +52,4 @@ class RequestPasswordChangeCode(BaseUseCase[Input, Output]):
 
     async def after_commit(self, data: Input, result: Output) -> None:
         code = await self._verification.issue_password_code(result.user_id)
-        await self._notification.password_change(result.email, result.name, code, data.language)
+        await self._mail.password_change(result.email, result.name, code, data.language)

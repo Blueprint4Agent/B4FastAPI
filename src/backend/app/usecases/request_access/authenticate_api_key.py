@@ -5,7 +5,7 @@ from app.injection import inject, transactional
 from app.modules.api_key.interface import APIKeyModule
 from app.modules.auth.credential.interface import CredentialModule
 from app.modules.auth.identity.interface import IdentityModule
-from app.modules.user.user.interface import UserModule
+from app.modules.user.account.interface import AccountModule
 from app.usecases.request_access.principal import Principal as Output
 
 
@@ -18,7 +18,7 @@ class AuthenticateAPIKey(BaseUseCase[Input, Output]):
     def __init__(
         self,
         keys: APIKeyModule,
-        user: UserModule,
+        user: AccountModule,
         credential: CredentialModule,
         identity: IdentityModule,
     ):

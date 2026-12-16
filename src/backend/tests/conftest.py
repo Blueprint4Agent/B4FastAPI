@@ -21,7 +21,7 @@ from app.injection import container
 from app.modules.auth.credential.infrastructure.password_hasher import StoredPasswordHasher
 from app.modules.auth.credential.infrastructure.schema import Credential
 from app.modules.auth.identity.infrastructure.schema import AuthIdentity
-from app.modules.notification.outbox.domain.mail import MailQueue
+from app.modules.notification.outbox.domain.publisher import OutboxWakeup
 from app.modules.user.common.infrastructure.schema import User
 from app.routers.common.responses import UserResponse
 from app.routers.common.types import UserRole
@@ -41,7 +41,7 @@ def isolate_object_storage(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def isolate_lifecycle_notification_publication(monkeypatch):
     """Lifecycle tests must not wake a developer's external worker/database."""
-    monkeypatch.setattr(container().resolve(MailQueue), "wake_lifecycle", AsyncMock())
+    monkeypatch.setattr(container().resolve(OutboxWakeup), "wake_lifecycle", AsyncMock())
 
 
 @pytest.fixture(autouse=True)

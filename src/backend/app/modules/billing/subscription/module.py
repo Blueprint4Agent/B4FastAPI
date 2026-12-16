@@ -1,7 +1,7 @@
 from dataclasses import asdict
 from datetime import UTC, datetime
 
-from app.modules.billing.common.access import BillingAccess
+from app.modules.billing.common.access import current_subscriptions, payment_session, price_id_for
 from app.modules.billing.common.domain.entity import PaymentRecord
 from app.modules.billing.common.domain.policy import BillingPolicy
 from app.modules.billing.common.domain.provider import PaymentProvider, PaymentSession
@@ -15,14 +15,15 @@ from .interface import BillingSubscriptionModule, SubscriptionInfo
 from .repository import LockedSubscription, SubscriptionRepository
 
 
-class BillingSubscriptionModuleImpl(BillingAccess, BillingSubscriptionModule):
+class BillingSubscriptionModuleImpl(BillingSubscriptionModule):
     def __init__(
         self,
         customers: CustomerRepository,
         repository: SubscriptionRepository,
         payments: PaymentProvider,
     ):
-        super().__init__(customers, payments)
+        self._customers = customers
+        self._payments = payments
         self._repository = repository
 
     async def subscription(self, user_id: int) -> SubscriptionInfo:
@@ -64,8 +65,8 @@ class BillingSubscriptionModuleImpl(BillingAccess, BillingSubscriptionModule):
                 return SubscriptionInfo(plan="free", status="none")
             if only_missing and account.snapshot is not None:
                 return SubscriptionInfo(**account.snapshot)
-            async with self._provider() as client:
-                records = await self.current_subscriptions(client, account.customer_id)
+            async with payment_session(self._payments) as client:
+                records = await current_subscriptions(client, account.customer_id)
                 if len(records) == 1:
                     return await self._save_subscription(account, client, records[0])
                 # Multiple active subscriptions cannot be represented as one paid tier.
@@ -110,12 +111,12 @@ class BillingSubscriptionModuleImpl(BillingAccess, BillingSubscriptionModule):
     ) -> SubscriptionInfo:
         try:
             async with (
-                self._provider() as client,
+                payment_session(self._payments) as client,
                 self._repository.subscription_lock(user_id, self._payments.livemode) as account,
             ):
                 if account is None:
                     raise SessionNotFound()
-                records = await self.current_subscriptions(client, account.customer_id)
+                records = await current_subscriptions(client, account.customer_id)
                 if len(records) != 1:
                     raise ChangeConflict()
                 record = records[0]
@@ -146,7 +147,7 @@ class BillingSubscriptionModuleImpl(BillingAccess, BillingSubscriptionModule):
         if target in ("free", "keep"):
             await self._set_cancellation(client, subscription, target, prefix)
         else:
-            price_id = await self._price_id(client, target, current.currency)
+            price_id = await price_id_for(self._payments, client, target, current.currency)
             if SubscriptionPolicy.is_upgrade(current.plan, target):
                 return await self._upgrade(client, subscription, price_id, prefix)
             await self._schedule_change(client, subscription, current, target, price_id, prefix)

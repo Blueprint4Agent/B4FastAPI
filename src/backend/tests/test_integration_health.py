@@ -123,7 +123,8 @@ def test_stripe_probe_only_reads_checkout_sessions(monkeypatch):
     import stripe
 
     from app.config.runtime import billing_config
-    from app.usecases.health.check_billing_connection import check_billing_connection
+    from app.injection import container
+    from app.modules.billing.operations.interface import BillingOperationsModule
 
     monkeypatch.setattr(billing_config, "STRIPE_ENABLED", True)
     monkeypatch.setattr(billing_config, "STRIPE_SECRET_KEY", "sk_test_fixture")
@@ -134,7 +135,7 @@ def test_stripe_probe_only_reads_checkout_sessions(monkeypatch):
     client = MagicMock()
     client.v1.checkout.sessions.list_async = AsyncMock()
     monkeypatch.setattr(stripe, "StripeClient", lambda *args, **kwargs: client)
-    asyncio.run(check_billing_connection())
+    asyncio.run(container().resolve(BillingOperationsModule).check_connection())
     client.v1.checkout.sessions.list_async.assert_awaited_once_with(params={"limit": 1})
     client.v1.prices.retrieve_async.assert_not_called()
     client.v1.billing_portal.configurations.retrieve_async.assert_not_called()

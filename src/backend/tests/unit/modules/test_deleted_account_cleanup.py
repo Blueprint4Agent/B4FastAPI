@@ -17,7 +17,7 @@ def test_deleted_session_failure_allows_verification_cleanup_and_outbox_wakeup()
         user=Mock(),
         verification=VerificationModuleImpl(verification),
         billing=Mock(),
-        notification=notification,
+        outbox=notification,
         photos=AsyncMock(),
         session=SessionModuleImpl(sessions, Mock()),
         access=Mock(),

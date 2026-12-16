@@ -14,10 +14,10 @@ class DependencyProbe(Protocol):
 
 
 class StatusProbe(Protocol):
-    async def read(
-        self,
-        *,
-        email_enabled: bool,
-        billing_enabled: bool,
-        billing_probe: Callable[[], Awaitable[None]],
+    async def read(self, *, email_enabled: bool) -> dict: ...
+
+
+class IntegrationMonitor(Protocol):
+    async def check(
+        self, name: str, enabled: bool, probe: Callable[[], Awaitable[None]]
     ) -> dict: ...

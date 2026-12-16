@@ -23,15 +23,15 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.usecases.sign_in.login", "pydantic.BaseModel"))
         self.assertFalse(allowed("app.usecases.sign_in.login", "app.routers.v1.sign_in.LoginResponse"))
         for target in (
-            "app.services.auth.AuthService", "app.modules.user.user.interface.UserModule",
-            "app.modules.user.user.users", "app.usecases.registration",
+            "app.services.auth.AuthService", "app.modules.user.account.interface.AccountModule",
+            "app.modules.user.account.users", "app.usecases.registration",
             "app.usecases.sign_in.login.login", "app.infrastructure.database",
             "app.infrastructure.object_storage.base.ObjectStorage", "app.models.user.UserResponse", "redis.Redis", "app.deps.get_object_storage",
         ):
             self.assertFalse(allowed(route, target), target)
-        self.assertFalse(allowed("app.usecases.sign_in", "app.modules.user.user.infrastructure.repository.SqlUserRepository"))
-        self.assertFalse(allowed("app.usecases.sign_in.login", "app.modules.user.user.users"))
-        self.assertFalse(allowed("app.modules.user.account.infrastructure.repository", "app.models.api_key.APIKey"))
+        self.assertFalse(allowed("app.usecases.sign_in", "app.modules.user.account.infrastructure.repository.SqlAccountRepository"))
+        self.assertFalse(allowed("app.usecases.sign_in.login", "app.modules.user.account.users"))
+        self.assertFalse(allowed("app.modules.user.profile.infrastructure.repository", "app.models.api_key.APIKey"))
 
     def test_account_routes_cannot_import_validation_policies(self):
         allowed = checker.modular_import_allowed
@@ -42,12 +42,12 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         password = "app.modules.auth.credential.domain.password.Password"
         nickname = "app.modules.user.common.domain.nickname.Nickname"
         self.assertTrue(allowed("app.modules.auth.credential.domain.entity", password))
-        self.assertTrue(allowed("app.modules.user.user.domain.entity", nickname))
-        self.assertFalse(allowed("app.modules.user.user.module", password))
+        self.assertTrue(allowed("app.modules.user.account.domain.entity", nickname))
+        self.assertFalse(allowed("app.modules.user.account.module", password))
         self.assertFalse(allowed("app.modules.auth.credential.module", nickname))
         self.assertFalse(allowed(route, password))
         self.assertFalse(allowed(route, nickname))
-        self.assertFalse(allowed(route, "app.modules.user.account.domain.profile_location.LOCATION_CODES"))
+        self.assertFalse(allowed(route, "app.modules.user.profile.domain.profile_location.LOCATION_CODES"))
         self.assertFalse(allowed(route, "app.routers.profile_location.LOCATION_CODES"))
 
     def test_shared_email_can_cross_workflow_and_repository_boundaries(self):
@@ -55,7 +55,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         email = "app.common.domain.email.Email"
         self.assertTrue(allowed("app.usecases.sign_in.login", email))
         self.assertTrue(allowed("app.modules.auth.identity.repository", email))
-        self.assertTrue(allowed("app.modules.user.user.infrastructure.repository", email))
+        self.assertTrue(allowed("app.modules.user.account.infrastructure.repository", email))
         self.assertFalse(allowed("app.usecases.sign_in.login", "pydantic.EmailStr"))
         self.assertFalse(allowed("app.routers.v1.sign_in", "app.modules.auth.credential.domain.password.Password"))
 
@@ -85,7 +85,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
             "app.infrastructure.redis.provider.redis_manager", "app.main.app", "app.deps.get_current_user",
         ):
             self.assertFalse(allowed("app.http.openapi", target), target)
-        for caller in ("app.usecases.session.refresh_token", "app.modules.user.user.module", "app.common.events"):
+        for caller in ("app.usecases.session.refresh_token", "app.modules.user.account.module", "app.common.events"):
             self.assertFalse(allowed(caller, "app.http.dependencies.cookies.CurrentRefreshCookies"), caller)
 
     def test_request_and_response_helpers_stay_separate(self):
@@ -174,7 +174,8 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
                            "app.config.runtime.billing_config", "app.modules.billing.common.infrastructure.provider.StripeProvider"):
                 self.assertFalse(allowed(caller, target))
         self.assertTrue(allowed("app.main", "app.usecases.startup.bootstrap.initialize"))
-        self.assertTrue(allowed("app.usecases.admin.status", "app.usecases.health.check_billing_connection.check_billing_connection"))
+        self.assertFalse(allowed("app.usecases.admin.status", "app.usecases.health.check_billing_connection.check_billing_connection"))
+        self.assertTrue(allowed("app.usecases.admin.status", "app.modules.billing.operations.interface.BillingOperationsModule"))
 
     def test_admin_ownership(self):
         allowed = checker.modular_import_allowed
@@ -182,11 +183,11 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertTrue(allowed(route, "app.usecases.admin.status.GetStatus"))
         for target in ("app.services.admin.AdminService", "app.models.admin.AdminStatusResponse",
                        "app.deps.StorageDependency", "app.modules.admin.admin_module",
-                       "app.modules.admin.interface.AdminModule", "app.usecases.health"):
+                       "app.modules.admin.demo.interface.DemoModule", "app.usecases.health"):
             self.assertFalse(allowed(route, target))
-        for target in ("app.modules.user.user.repository.UserRepository", "app.models.user.Users",
-                       "app.modules.auth.identity.repository.IdentityRepository", "app.modules.admin.infrastructure.cache.AdminDemoSnapshots"):
-            self.assertFalse(allowed("app.modules.admin.module", target))
+        for target in ("app.modules.user.account.repository.AccountRepository", "app.models.user.Users",
+                       "app.modules.auth.identity.repository.IdentityRepository", "app.modules.admin.demo.infrastructure.cache.AdminDemoSnapshots"):
+            self.assertFalse(allowed("app.modules.admin.demo.module", target))
             self.assertFalse(allowed("app.usecases.admin.demo_users", target))
 
     def test_billing_reconciliation_boundary(self):
@@ -229,7 +230,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
             self.assertFalse(allowed(route, target), target)
         repo = "app.modules.billing.common.infrastructure.repository"
         for target in ("app.models.billing.BillingCheckout", "app.models.user.User",
-                       "app.modules.user.user.repository.UserRepository"):
+                       "app.modules.user.account.repository.AccountRepository"):
             self.assertFalse(allowed(repo, target), target)
         action = "app.usecases.billing_account.manage_method"
         self.assertFalse(allowed(action, "app.modules.billing.common.billing"))
@@ -250,7 +251,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
                        "app.usecases.billing_catalog.plans", "app.modules.billing.account.module"):
             self.assertFalse(allowed(source, "stripe.StripeClient"), source)
         self.assertTrue(allowed("app.modules.billing.common.infrastructure.provider", "stripe"))
-        self.assertFalse(allowed("app.modules.billing.account.module", "app.modules.user.user.repository.UserRepository"))
+        self.assertFalse(allowed("app.modules.billing.account.module", "app.modules.user.account.repository.AccountRepository"))
 
     def test_inquiry_ownership(self):
         allowed = checker.modular_import_allowed
@@ -264,7 +265,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         ):
             self.assertFalse(allowed(route, target), target)
         self.assertFalse(allowed("app.modules.inquiry.infrastructure.repository", "app.models.user.User"))
-        self.assertFalse(allowed("app.modules.inquiry.infrastructure.repository", "app.modules.user.user.repository.UserRepository"))
+        self.assertFalse(allowed("app.modules.inquiry.infrastructure.repository", "app.modules.user.account.repository.AccountRepository"))
         self.assertFalse(allowed("app.usecases.inquiry.reply", "app.modules.inquiry.inquiries"))
 
     def test_inbox_ownership(self):
@@ -279,13 +280,13 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         ):
             self.assertFalse(allowed(route, target), target)
         self.assertFalse(allowed("app.modules.notification.inbox.infrastructure.repository", "app.models.user.User"))
-        self.assertFalse(allowed("app.modules.notification.inbox.infrastructure.repository", "app.modules.user.user.repository.UserRepository"))
+        self.assertFalse(allowed("app.modules.notification.inbox.infrastructure.repository", "app.modules.user.account.repository.AccountRepository"))
         self.assertFalse(allowed("app.usecases.inbox.read_item", "app.modules.notification.inbox.inbox"))
 
     def test_outbox_actions_only_consume_the_notification_contract(self):
         allowed = checker.modular_import_allowed
         action = "app.usecases.notifications.deliver_notifications"
-        self.assertTrue(allowed(action, "app.modules.notification.outbox.interface.NotificationModule"))
+        self.assertTrue(allowed(action, "app.modules.notification.outbox.interface.OutboxModule"))
         for target in (
             "app.modules.notification.outbox.outbox", "app.services.notifications.deliver_notifications",
             "app.modules.notification.outbox.infrastructure.schema.NotificationRow", "app.models.notification.Notification",
@@ -318,7 +319,7 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
                 self.assertEqual(checker.modular_import_allowed(
                     f"app.routers.v1.{other}", f"{package}.{action}"
                 ), name == other)
-        self.assertFalse(checker.modular_import_allowed("app.usecases.session.logout", "app.modules.user.user.users"))
+        self.assertFalse(checker.modular_import_allowed("app.usecases.session.logout", "app.modules.user.account.users"))
         self.assertFalse(checker.modular_import_allowed("app.usecases.session.logout", "app.modules.auth.session.session"))
 
     def check_fixture(self, models: str, imported: str) -> int:
@@ -394,8 +395,9 @@ class ModuleBoundaryTests(unittest.TestCase):
 
     def test_shared_providers_stay_outside_domain_adapters(self):
         allowed = checker.modular_import_allowed
-        self.assertTrue(allowed("app.modules.admin.module", "app.common.health.StatusProbe"))
-        for owner in ("app.modules.admin.infrastructure.status", "app.usecases.health.get_readiness", "app.routers.v1.admin"):
+        self.assertTrue(allowed("app.modules.admin.status.module", "app.common.health.StatusProbe"))
+        self.assertFalse(allowed("app.modules.admin.demo.module", "app.common.health.StatusProbe"))
+        for owner in ("app.modules.admin.status.infrastructure.config", "app.usecases.health.get_readiness", "app.routers.v1.admin"):
             self.assertFalse(allowed(owner, "app.infrastructure.database.provider.get_engine"))
         self.assertTrue(allowed("app.infrastructure.realtime.provider", "app.infrastructure.redis.provider.get_redis_client"))
 
@@ -403,7 +405,7 @@ class ModuleBoundaryTests(unittest.TestCase):
         for path, source in [
             ("common/usecase.py", "from app.modules.user import users"),
             ("common/usecase.py", "from app.infrastructure.mail.provider import mail_transport"),
-            ("infrastructure/mail/provider.py", "from app.modules.notification.outbox.module import NotificationModuleImpl"),
+            ("infrastructure/mail/provider.py", "from app.modules.notification.outbox.module import OutboxModuleImpl"),
             ("infrastructure/database/session.py", "from app.models.user import User"),
             ("infrastructure/redis/client.py", "from app.infrastructure.database.provider import get_db"),
             ("routers/v1/example.py", "from app.infrastructure.database.provider import get_db"),
@@ -419,16 +421,16 @@ class ModuleBoundaryTests(unittest.TestCase):
                     self.assertEqual(checker.main(), 1)
 
     def test_public_interface_uses_only_standard_library_types(self):
-        module = "app.modules.user.user.interface"
+        module = "app.modules.user.account.interface"
         self.assertTrue(checker.modular_import_allowed(module, "typing.Protocol"))
-        for target in ("app.modules.user.user.domain.entity.User", "app.models.user.User", "pydantic.BaseModel"):
+        for target in ("app.modules.user.account.domain.entity.User", "app.models.user.User", "pydantic.BaseModel"):
             with self.subTest(target=target):
                 self.assertFalse(checker.modular_import_allowed(module, target))
 
     def test_application_code_cannot_resolve_dependencies(self):
         allowed = checker.modular_import_allowed
         for source in ("app.usecases.registration", "app.usecases.sign_in.login",
-                       "app.modules.user.user.module", "app.modules.user", "app.routers.v1.admin"):
+                       "app.modules.user.account.module", "app.modules.user", "app.routers.v1.admin"):
             for target in ("app.injection.container", "app.injection.Container",
                            "app.modules.auth.credential.infrastructure.password_hasher.StoredPasswordHasher"):
                 self.assertFalse(allowed(source, target), (source,target))
@@ -441,8 +443,8 @@ class ModuleBoundaryTests(unittest.TestCase):
         self.assertTrue(allowed(workflow, "app.injection.transactional"))
         self.assertFalse(allowed(workflow, "app.common.transaction.Transactions"))
         self.assertFalse(allowed(workflow, "app.infrastructure.transaction.TransactionExecutor"))
-        for caller in ("app.routers.v1.registration", "app.modules.user.user.module",
-                       "app.modules.user.user.infrastructure.repository"):
+        for caller in ("app.routers.v1.registration", "app.modules.user.account.module",
+                       "app.modules.user.account.infrastructure.repository"):
             self.assertFalse(allowed(caller, "app.injection.transactional"))
 
     def test_module_package_boundaries(self):
@@ -460,7 +462,10 @@ class ModuleBoundaryTests(unittest.TestCase):
         allowed = checker.modular_import_allowed
         for group, left, right in (
             ("auth", "identity", "credential"),
-            ("user", "user", "account"),
+            ("admin", "demo", "status"),
+            ("user", "profile", "account"),
+            ("user", "account", "directory"),
+            ("billing", "operations", "catalog"),
             ("billing", "checkout", "subscription"),
             ("billing", "webhook", "subscription"),
             ("notification", "outbox", "mail"),
@@ -487,8 +492,8 @@ class ModuleBoundaryTests(unittest.TestCase):
             self.assertTrue(allowed(repository, f"{schema}.{row}"))
             self.assertFalse(allowed(repository, f"app.models.user.{row}"))
             self.assertFalse(allowed("app.modules.user.profile_photo.infrastructure.repository", f"{schema}.{row}"))
-        self.assertFalse(allowed("app.modules.user.account.infrastructure.repository", "app.modules.notification.inbox.inbox"))
-        self.assertFalse(allowed("app.modules.user.account.infrastructure.repository", "app.modules.auth.identity.infrastructure.schema.AuthIdentity"))
+        self.assertFalse(allowed("app.modules.user.profile.infrastructure.repository", "app.modules.notification.inbox.inbox"))
+        self.assertFalse(allowed("app.modules.user.profile.infrastructure.repository", "app.modules.auth.identity.infrastructure.schema.AuthIdentity"))
 
     def test_api_key_contracts(self):
         allowed = checker.modular_import_allowed
@@ -499,20 +504,20 @@ class ModuleBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.usecases.sign_in.login", "app.modules.api_key.interface.APIKeyInfo"))
         self.assertFalse(allowed("app.usecases.developer_access.create_api_key", "app.modules.api_key.domain.entity.NewAPIKey"))
         self.assertFalse(allowed("app.modules.api_key.infrastructure.repository", "app.models.user.User"))
-        self.assertFalse(allowed("app.modules.api_key.module", "app.modules.user.user.repository.UserRepository"))
+        self.assertFalse(allowed("app.modules.api_key.module", "app.modules.user.account.repository.AccountRepository"))
 
     def test_only_module_contracts_and_owned_adapters(self):
         for module, target in [
-            ("app.usecases.sign_in.login", "app.modules.user.user.repository.UserRepository"),
-            ("app.modules.auth.session.module", "app.modules.user.user.interface.UserModule"),
-            ("app.modules.user.user.module", "app.modules.user.user.infrastructure.repository.SqlUserRepository"),
-            ("app.modules.user.user.infrastructure.repository", "app.models.user.Credential"),
-            ("app.modules.auth.credential.infrastructure.repository", "app.modules.user.user.repository.UserRepository"),
+            ("app.usecases.sign_in.login", "app.modules.user.account.repository.AccountRepository"),
+            ("app.modules.auth.session.module", "app.modules.user.account.interface.AccountModule"),
+            ("app.modules.user.account.module", "app.modules.user.account.infrastructure.repository.SqlAccountRepository"),
+            ("app.modules.user.account.infrastructure.repository", "app.models.user.Credential"),
+            ("app.modules.auth.credential.infrastructure.repository", "app.modules.user.account.repository.AccountRepository"),
             ("app.modules.auth.session.module", "redis.asyncio.Redis"),
-            ("app.modules.user.user.module", "sqlite3.connect"),
+            ("app.modules.user.account.module", "sqlite3.connect"),
         ]:
             with self.subTest(module=module, target=target):
                 self.assertFalse(checker.modular_import_allowed(module, target))
         self.assertTrue(checker.modular_import_allowed(
-            "app.usecases.sign_in.login", "app.modules.user.user.interface.UserModule"
+            "app.usecases.sign_in.login", "app.modules.user.account.interface.AccountModule"
         ))

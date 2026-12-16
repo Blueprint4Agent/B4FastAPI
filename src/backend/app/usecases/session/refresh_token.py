@@ -4,7 +4,7 @@ from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.auth.authorization.interface import AccessSettings
 from app.modules.auth.session.interface import SessionModule
-from app.modules.user.user.interface import UserModule
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,7 +26,7 @@ class Output(BaseOutput):
 
 
 class RefreshToken(BaseUseCase[Input, Output]):
-    def __init__(self, user: UserModule, session: SessionModule, access: AccessSettings):
+    def __init__(self, user: AccountModule, session: SessionModule, access: AccessSettings):
         self._user = user
         self._session = session
         self._access = access

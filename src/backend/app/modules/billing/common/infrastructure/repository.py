@@ -85,3 +85,12 @@ class SqlCustomerRepository(CustomerRepository):
             if result is None:
                 raise ReconciliationRequired()
             return result
+
+    async def owner_id(self, customer_id: str, livemode: bool) -> int | None:
+        async with self._db() as db:
+            return await db.scalar(
+                select(BillingCustomer.user_id).where(
+                    BillingCustomer.stripe_customer_id == customer_id,
+                    BillingCustomer.livemode == livemode,
+                )
+            )

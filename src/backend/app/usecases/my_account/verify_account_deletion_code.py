@@ -4,7 +4,7 @@ from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.modules.auth.authorization.interface import AccessSettings
 from app.modules.auth.verification.interface import VerificationModule
-from app.modules.user.user.exceptions import AccountDeletionFailed
+from app.modules.user.account.exceptions import AccountDeletionFailed
 
 
 @dataclass(frozen=True, slots=True)

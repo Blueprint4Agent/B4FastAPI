@@ -6,7 +6,7 @@ import pytest
 from app.common.domain.email import Email, InvalidEmail
 from app.modules.auth.identity.module import IdentityModuleImpl
 from app.modules.auth.identity.repository import IdentityRepository
-from app.modules.user.user.domain.policy import UserPolicy
+from app.modules.user.account.domain.policy import UserPolicy
 
 
 @pytest.mark.parametrize("value", ["", "user@invalid", "a@@b.c", " a@b.c", "a" * 252 + "@b.c"])

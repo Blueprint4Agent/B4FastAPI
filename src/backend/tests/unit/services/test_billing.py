@@ -9,9 +9,9 @@ import stripe
 
 from app.config.runtime import billing_config
 from app.injection import container
-from app.modules.billing.catalog.interface import BillingCatalogModule
 from app.modules.billing.common.exceptions import BillingError
 from app.modules.billing.common.repository import CustomerRepository
+from app.modules.billing.operations.interface import BillingOperationsModule
 from app.modules.billing.subscription.interface import BillingSubscriptionModule
 from app.modules.billing.subscription.repository import SubscriptionRepository
 from app.usecases.billing_account.create_setup import CreateSetup, Input as CreateSetupInput
@@ -22,7 +22,7 @@ from app.usecases.billing_account.list_payment_methods import (
 from app.usecases.billing_account.setup_status import Input as SetupStatusInput, SetupStatus
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
 
-billing = container().resolve(BillingCatalogModule)
+billing = container().resolve(BillingOperationsModule)
 billing_repository = container().resolve(CustomerRepository)
 
 

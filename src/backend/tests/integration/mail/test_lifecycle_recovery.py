@@ -13,8 +13,8 @@ from app.config.runtime import billing_config, mail_config, session_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.notification.common.domain.mail import MailDelivery
-from app.modules.notification.outbox.domain.mail import MailQueue
 from app.modules.notification.outbox.domain.outbox import Notice
+from app.modules.notification.outbox.domain.publisher import OutboxWakeup
 from app.modules.notification.outbox.infrastructure.repository import notification_id, outbox_cipher
 from app.modules.notification.outbox.infrastructure.schema import NotificationRow as Notification
 from app.modules.notification.outbox.repository import NotificationRepository
@@ -23,7 +23,7 @@ from app.usecases.notifications.list_failures import list_failures
 from app.usecases.notifications.queue_notification import queue_notification
 
 mail_delivery = container().resolve(MailDelivery)
-mail_queue = container().resolve(MailQueue)
+outbox_wakeup = container().resolve(OutboxWakeup)
 outbox = container().resolve(NotificationRepository)
 
 pytestmark = pytest.mark.primary_data
@@ -181,7 +181,7 @@ def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
         AsyncMock(return_value=None),
     )
     monkeypatch.setattr(
-        mail_queue,
+        outbox_wakeup,
         "wake_lifecycle",
         AsyncMock(side_effect=RuntimeError("offline")),
     )

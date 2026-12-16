@@ -17,18 +17,18 @@ from app.injection import container
 from app.modules.billing.subscription.interface import BillingSubscriptionModule
 from app.modules.billing.webhook.exceptions import WebhookInvalid
 from app.modules.notification.common.domain.mail import MailDelivery
-from app.modules.notification.outbox.domain.mail import MailQueue
 from app.modules.notification.outbox.domain.outbox import Notice
+from app.modules.notification.outbox.domain.publisher import OutboxWakeup
 from app.modules.notification.outbox.infrastructure.repository import notification_id
 from app.modules.notification.outbox.infrastructure.schema import NotificationRow as Notification
 from app.modules.notification.outbox.repository import NotificationRepository
-from app.modules.user.account.interface import AccountModule
+from app.modules.user.directory.interface import DirectoryModule
 from app.usecases.billing_webhook.receive import Input as ReceiveWebhookInput, ReceiveWebhook
 from app.usecases.notifications.deliver_notifications import deliver_notifications
 from app.usecases.notifications.queue_notification import queue_notification
 
 mail_delivery = container().resolve(MailDelivery)
-mail_queue = container().resolve(MailQueue)
+outbox_wakeup = container().resolve(OutboxWakeup)
 outbox = container().resolve(NotificationRepository)
 
 
@@ -36,7 +36,7 @@ def test_outbox_deduplicates_encrypts_and_erases_after_delivery(integration_clie
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     publish = AsyncMock(side_effect=RuntimeError("offline"))
     send = AsyncMock()
-    monkeypatch.setattr(mail_queue, "wake_lifecycle", publish)
+    monkeypatch.setattr(outbox_wakeup, "wake_lifecycle", publish)
     monkeypatch.setattr(mail_delivery, "send_lifecycle_email", send)
 
     async def scenario():
@@ -82,7 +82,7 @@ def test_claim_excludes_other_workers_and_expired_payloads(integration_client):
 def test_disabled_mail_has_no_publication(monkeypatch):
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", False)
     publish = AsyncMock()
-    monkeypatch.setattr(mail_queue, "wake_lifecycle", publish)
+    monkeypatch.setattr(outbox_wakeup, "wake_lifecycle", publish)
     asyncio.run(queue_notification("disabled", "account_deleted", email="a@example.com", name="A"))
     publish.assert_not_called()
 
@@ -96,15 +96,13 @@ def test_signed_webhook_rejects_tampering_and_ignores_failure_renewal(monkeypatc
 
     monkeypatch.setattr(container().resolve(BillingSubscriptionModule), "sync_subscription", sync)
     queue = AsyncMock()
+    monkeypatch.setattr("app.modules.notification.outbox.module.OutboxModuleImpl.enqueue", queue)
     monkeypatch.setattr(
-        "app.modules.notification.outbox.module.NotificationModuleImpl.enqueue", queue
-    )
-    monkeypatch.setattr(
-        "app.modules.billing.webhook.infrastructure.repository.SqlWebhookRepository.owner_id",
+        "app.modules.billing.common.infrastructure.repository.SqlCustomerRepository.owner_id",
         AsyncMock(return_value=sample_user.id),
     )
     monkeypatch.setattr(
-        container().resolve(AccountModule),
+        container().resolve(DirectoryModule),
         "notification_recipient",
         AsyncMock(return_value={"email": sample_user.email, "name": sample_user.name}),
     )

@@ -7,9 +7,9 @@ from app.modules.auth.identity.interface import IdentityModule
 from app.modules.auth.oauth.interface import OAuthModule, OAuthSettings
 from app.modules.auth.session.interface import SessionModule
 from app.modules.notification.inbox.interface import InboxModule
-from app.modules.notification.outbox.interface import NotificationModule
-from app.modules.user.user.exceptions import OAuthSignupFailed
-from app.modules.user.user.interface import UserModule
+from app.modules.notification.mail.interface import MailModule
+from app.modules.user.account.exceptions import OAuthSignupFailed
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,10 +39,10 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
         self,
         oauth: OAuthModule,
         identity: IdentityModule,
-        user: UserModule,
+        user: AccountModule,
         inbox: InboxModule,
         session: SessionModule,
-        notification: NotificationModule,
+        mail: MailModule,
         access: AccessSettings,
         settings: OAuthSettings,
     ):
@@ -51,7 +51,7 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
         self._user = user
         self._inbox = inbox
         self._session = session
-        self._notification = notification
+        self._mail = mail
         self._access = access
         self._settings = settings
 
@@ -85,7 +85,7 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
 
     async def after_commit(self, data: Input, result: Output) -> None:
         if result.created:
-            await self._notification.welcome(result.email, result.name, data.language)
+            await self._mail.welcome(result.email, result.name, data.language)
         await self._session.store(
             result.user_id, result.session_id, result.refresh_token, remember=True
         )

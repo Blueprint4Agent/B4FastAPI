@@ -11,7 +11,7 @@ from app.infrastructure.database.provider import get_db, transactions
 from app.injection import container
 from app.modules.auth.session.infrastructure.repository import RedisSessionRepository
 from app.modules.notification.inbox.module import InboxModuleImpl
-from app.modules.notification.outbox.domain.mail import MailQueue
+from app.modules.notification.mail.domain.mail import MailQueue
 from app.modules.user.common.infrastructure.schema import User
 from tests.fixtures.credentials import stored_digest
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
@@ -224,8 +224,8 @@ def test_deletion_rollback_keeps_account_and_discards_notice(integration_client,
     from app.modules.notification.outbox.infrastructure.schema import (
         NotificationRow as Notification,
     )
+    from app.modules.user.account.infrastructure.repository import SqlAccountRepository
     from app.modules.user.profile_photo.module import ProfilePhotoModuleImpl
-    from app.modules.user.user.infrastructure.repository import SqlUserRepository
     from tests.fixtures.account import request_delete_code
 
     client = integration_client
@@ -246,7 +246,7 @@ def test_deletion_rollback_keeps_account_and_discards_notice(integration_client,
             )
 
     staged = []
-    original = SqlUserRepository.delete
+    original = SqlAccountRepository.delete
 
     async def fail(self, user_id):
         await original(self, user_id)
@@ -256,7 +256,7 @@ def test_deletion_rollback_keeps_account_and_discards_notice(integration_client,
 
     # Given a valid code, fail after both writes reach the same database transaction.
     with monkeypatch.context() as patch:
-        patch.setattr(SqlUserRepository, "delete", fail)
+        patch.setattr(SqlAccountRepository, "delete", fail)
         response = client.request("DELETE", "/api/v1/auth/me", headers=headers, json=payload)
     # Then both writes roll back, while the external proof remains consumed.
     assert response.json()["detail"]["error"] == "ACCOUNT_DELETE_FAILED"

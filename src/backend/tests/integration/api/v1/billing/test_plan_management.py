@@ -14,7 +14,7 @@ from app.infrastructure.database.provider import get_db
 from app.injection import container
 from app.modules.billing.common.infrastructure.schema import BillingCustomer
 from app.modules.billing.subscription.interface import BillingSubscriptionModule
-from app.modules.notification.outbox.domain.mail import MailQueue
+from app.modules.notification.outbox.domain.publisher import OutboxWakeup
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
 from tests.integration.api.v1.billing.test_subscription_integration import (
@@ -608,7 +608,7 @@ def test_billing_mail_deduplicates_and_ignores_obsolete_plan_event(
     integration_client.get("/api/v1/billing/subscription", headers=headers)
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     monkeypatch.setattr(billing_config, "STRIPE_WEBHOOK_SECRET", "whsec_fixture")
-    monkeypatch.setattr(container().resolve(MailQueue), "wake_lifecycle", AsyncMock())
+    monkeypatch.setattr(container().resolve(OutboxWakeup), "wake_lifecycle", AsyncMock())
     event = {
         "id": "evt_start",
         "type": "invoice.paid",

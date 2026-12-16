@@ -12,9 +12,9 @@ from app.modules.billing.account.module import BillingAccountModuleImpl
 from app.modules.inquiry.domain.text import InquiryBody, InquirySubject
 from app.modules.inquiry.exceptions import InvalidInquiryBody, InvalidInquirySubject
 from app.modules.inquiry.module import InquiryModuleImpl
-from app.modules.user.account.domain.keyboard_shortcuts import KeyboardShortcuts
-from app.modules.user.account.exceptions import InvalidKeyboardShortcuts
-from app.modules.user.account.module import AccountModuleImpl
+from app.modules.user.profile.domain.keyboard_shortcuts import KeyboardShortcuts
+from app.modules.user.profile.exceptions import InvalidKeyboardShortcuts
+from app.modules.user.profile.module import ProfileModuleImpl
 
 
 @pytest.mark.parametrize("code", ["12345", "1234567", "１２３４５６", "1234 5", 123456])
@@ -54,7 +54,7 @@ def test_shortcuts_are_immutable_and_conflicts_prevent_profile_write():
     original["openSettings"] = ["meta", "b"]
     with pytest.raises(InvalidKeyboardShortcuts):
         asyncio.run(
-            AccountModuleImpl(repository).update_profile(1, {"keyboard_shortcuts": original})
+            ProfileModuleImpl(repository).update_profile(1, {"keyboard_shortcuts": original})
         )
     # Then: the prior value stays valid and no write was attempted.
     assert shortcuts.as_dict()["openSettings"] == [","]

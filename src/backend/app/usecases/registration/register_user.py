@@ -9,9 +9,9 @@ from app.modules.auth.credential.interface import CredentialModule
 from app.modules.auth.identity.interface import IdentityModule
 from app.modules.auth.verification.interface import VerificationModule
 from app.modules.notification.inbox.interface import InboxModule
-from app.modules.notification.outbox.interface import NotificationModule
-from app.modules.user.user.exceptions import InvalidRegistration
-from app.modules.user.user.interface import UserModule
+from app.modules.notification.mail.interface import MailModule
+from app.modules.user.account.exceptions import InvalidRegistration
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,12 +38,12 @@ class Output(BaseOutput):
 class RegisterUser(BaseUseCase[Input, Output]):
     def __init__(
         self,
-        user: UserModule,
+        user: AccountModule,
         credential: CredentialModule,
         identity: IdentityModule,
         inbox: InboxModule,
         verification: VerificationModule,
-        notification: NotificationModule,
+        mail: MailModule,
         *,
         access: AccessSettings,
     ):
@@ -53,7 +53,7 @@ class RegisterUser(BaseUseCase[Input, Output]):
         self._identity = identity
         self._inbox = inbox
         self._verification = verification
-        self._notification = notification
+        self._mail = mail
         self._access = access
 
     def before_execute(self, data: Input) -> None:
@@ -73,6 +73,4 @@ class RegisterUser(BaseUseCase[Input, Output]):
     async def after_commit(self, data: Input, result: Output) -> None:
         if not result.is_verified:
             token = await self._verification.issue(result.id)
-            await self._notification.request_verification(
-                result.email, result.name, token, data.language
-            )
+            await self._mail.request_verification(result.email, result.name, token, data.language)

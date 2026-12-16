@@ -5,7 +5,7 @@ from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.auth.credential.interface import CredentialModule
 from app.modules.auth.identity.interface import IdentityModule
-from app.modules.user.account.interface import AccountModule, ProfileChanges, ProfileInfo
+from app.modules.user.profile.interface import ProfileChanges, ProfileInfo, ProfileModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,9 +37,9 @@ class Output(BaseOutput):
 
 class ProfileReader:
     def __init__(
-        self, accounts: AccountModule, identities: IdentityModule, credentials: CredentialModule
+        self, profiles: ProfileModule, identities: IdentityModule, credentials: CredentialModule
     ):
-        self._accounts = accounts
+        self._profiles = profiles
         self._identities = identities
         self._credentials = credentials
 
@@ -54,12 +54,12 @@ class ProfileReader:
 class GetProfile(ProfileReader, BaseUseCase[GetProfileInput, Output]):
     @transactional
     async def execute(self, data: GetProfileInput) -> Output:
-        profile = await self._accounts.profile(data.user_id)
+        profile = await self._profiles.profile(data.user_id)
         return await self._output(data.user_id, profile)
 
 
 class UpdateProfile(ProfileReader, BaseUseCase[Input, Output]):
     @transactional
     async def execute(self, data: Input) -> Output:
-        profile = await self._accounts.update_profile(data.user_id, data.changes)
+        profile = await self._profiles.update_profile(data.user_id, data.changes)
         return await self._output(data.user_id, profile)

@@ -99,22 +99,25 @@ types and technical dependencies, never workflow coordination or imports from le
 | Folder | Responsibilities |
 | --- | --- |
 | `auth/` | `credential` passwords, `identity` sign-in identities, `session` sessions, `authorization` access rules, `login_attempt` throttling, `verification` codes, `oauth` provider flows |
-| `user/` | `user` lifecycle and locking, `account` profiles, directory and roles, `profile_photo` photo storage |
-| `billing/` | `account` payment methods and billing details, `catalog` prices, `checkout` reservations and status, `subscription` plan changes and reconciliation, `invoice` invoices, `portal` hosted sessions, `webhook` verified events |
-| `notification/` | `inbox` in-app messages, `outbox` mail requests and durable delivery, `mail` worker delivery, retries and failure archival |
-| `api_key/`, `admin/`, `inquiry/` | Standalone modules for developer keys, administration and support |
+| `user/` | `account` lifecycle, bootstrap and locking, `profile` personal settings, `directory` contacts, roles and audit, `profile_photo` photo storage |
+| `billing/` | `account` payment methods and billing details, `catalog` prices, `operations` configuration, startup validation and connection checks, `checkout` reservations and status, `subscription` plan changes and reconciliation, `invoice` invoices, `portal` hosted sessions, `webhook` verified events |
+| `notification/` | `inbox` in-app messages, `outbox` durable notices and recovery, `mail` queue requests, worker delivery, retries and failure archival |
+| `admin/` | `status` system observations and reports, `demo` public projections, aliases and caching |
+| `api_key/`, `inquiry/` | Standalone modules for developer keys and support |
 
 Read the leaf's `interface.py` for operations and outputs, then the constructor in
 `module.py` for dependencies. Policies live in `domain/`, database contracts in
 `repository.py` and adapters in `infrastructure/`. Keep package initializers empty.
 `app/injection.py` discovers implementations recursively without registration lists.
-Keep variants sharing the same behavior together, such as UserModuleImpl and UserChangeModuleImpl.
+Keep variants sharing the same behavior together, such as AccountModuleImpl and AccountChangeModuleImpl.
 
 GetCheckoutStatus requests subscription synchronization only for completed checkouts.
 ReceiveWebhook requests it after resolving an active recipient, even without a notice.
 Neither module depends on the subscription interface. Checkout also owns the deletion
 guard for existing reservations. The shared customer store handles provider customer
-identity, while checkout, webhook, account and subscription own their specific queries.
+identity in both directions, including webhook owner lookup. Checkout, account and
+subscription own their specific queries. Billing modules implement their own protocols
+directly. Shared payment operations in `billing/common/access.py` take explicit ports.
 
 Shared application, health and event contracts live in `common/application.py`,
 `common/health.py` and `common/events.py`. Shared directory projections and photo
@@ -124,13 +127,16 @@ share text limits and normalization. User and Credential own the actual value ob
 After a successful commit the API key module selects and publishes its event.
 On account deletion, session cleanup and verification cleanup run independently before
 waking notification delivery.
-For mail, Notification declares queue and delivery contracts. Its dispatch module decides expiry and retry timing. Its adapters use shared
-`TaskPublisher` and `MailTransport` interfaces.
+Mail queues account messages and owns expiry, retry timing and failure archival.
+Outbox records durable notices and wakes delivery with an empty broker payload.
+Both rely on shared transport interfaces without calling each other.
 
 ## Other entry points
 
 - `main.py` owns lifespan and health routes. `health/get_readiness.py` probes database
-  and Redis. Admin status separately invokes `health/check_billing_connection.py`.
+  and Redis. The admin status use case runs system observation and billing operations
+  concurrently, then passes the results to the status module for reporting.
+  Demo caches only sanitized projections and loads data lazily on a cache miss.
 - HTTP authentication dependencies use `request_access/`. Login and authenticated
   requests share the [Principal output](../src/backend/app/usecases/request_access/principal.py).
 - The SSE route calls `events/stream_events.py` through the authenticated account.

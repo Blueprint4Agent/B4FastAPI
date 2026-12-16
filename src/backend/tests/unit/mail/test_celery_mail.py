@@ -13,7 +13,8 @@ from app.infrastructure.redis.hash_writer import RedisHashWriter
 from app.injection import container
 from app.modules.notification.common.domain.mail import MailOptions
 from app.modules.notification.mail.domain.mail import MailFailureArchive
-from app.modules.notification.outbox.infrastructure.queue import MAIL_TASK_NAME, NotificationQueue
+from app.modules.notification.mail.infrastructure.queue import MAIL_TASK_NAME, NotificationQueue
+from app.modules.notification.outbox.infrastructure.publisher import CeleryOutboxWakeup
 from app.workers import mail
 
 
@@ -265,11 +266,9 @@ def test_lifecycle_wake_uses_existing_queue_without_recipient_payload(monkeypatc
     """Scenario: the existing mail queue wakes lifecycle delivery without sending private broker data."""
     # Given: an isolated queue service and captured publication.
     publish = AsyncMock()
-    service = NotificationQueue(
+    service = CeleryOutboxWakeup(
         lambda: MailOptions(enabled, "http://localhost:5173", "Example"),
         Mock(publish=publish),
-        30,
-        15,
     )
     # When: a committed outbox asks for a worker wake-up.
     asyncio.run(service.wake_lifecycle())
