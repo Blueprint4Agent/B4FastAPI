@@ -16,19 +16,18 @@ from app.common.usecase import BaseUseCase
 T = TypeVar("T")
 
 
+def _module_sources(package: str) -> Iterable[ModuleType]:
+    for item in iter_modules(import_module(package).__path__, package + "."):
+        if item.name.endswith(".module"):
+            yield import_module(item.name)
+        elif item.name.endswith(".infrastructure"):
+            yield from _files(item.name)
+        elif item.ispkg and not item.name.endswith(".domain"):
+            yield from _module_sources(item.name)
+
+
 def _sources() -> Iterable[ModuleType]:
-    # Only application-owned module and adapter files participate in discovery.
-    for owner in iter_modules(import_module("app.modules").__path__, "app.modules."):
-        if not owner.ispkg:
-            continue
-        for part in iter_modules(import_module(owner.name).__path__, owner.name + "."):
-            if part.name == owner.name + ".module":
-                if part.ispkg:
-                    yield from _files(part.name)
-                else:
-                    yield import_module(part.name)
-            if part.name == owner.name + ".infrastructure":
-                yield from _files(part.name)
+    yield from _module_sources("app.modules")
     for package in iter_modules(
         import_module("app.infrastructure").__path__, "app.infrastructure."
     ):

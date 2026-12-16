@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.config.runtime import session_config
 from app.infrastructure.database.provider import get_db
 from app.modules.api_key.infrastructure.schema import APIKey
-from app.modules.user.infrastructure.schema import User
+from app.modules.user.common.infrastructure.schema import User
 from app.usecases.request_access.authenticate_api_key import api_key
 from tests.fixtures.api_contract_data import API_KEY_CREATE_PAYLOAD
 from tests.fixtures.payload_data import (

@@ -91,21 +91,30 @@ specific domain error for a database constraint failure. Keep SQLAlchemy in infr
 
 ## Finding an implementation
 
-| Path under `src/backend/app/` | What to inspect |
-| --- | --- |
-| `modules/user/interface.py` | Public user operations and return types |
-| `modules/user/module.py` | Module implementation and its declared dependencies |
-| `modules/user/domain/` | Entities, value objects and policy |
-| `modules/user/repository.py` | Persistence protocols |
-| `modules/user/infrastructure/` | SQL queries, ORM schemas and adapters |
-| `infrastructure/<resource>/provider.py` | Shared database, Redis, Celery and mail resources |
-| `injection.py` | Discovery of protocol implementations and providers for `@inject` |
+Start at `src/backend/app/modules/`. Groups organize navigation only. A module cannot
+import another module, even its public interface or a sibling in the same group.
+Use cases call each required interface directly. Group-local `common/` holds shared
+types and technical dependencies, never workflow coordination or imports from leaves.
 
-Keep package initializers empty. A new adapter implements its contract directly.
-The module constructor declares that contract. Avoid manual registration or factories.
-Discovery reads either a single `module.py` or the files inside a `module/` package.
-Billing separates account, catalog, subscription, checkout, invoice, portal and webhook
-operations. Checkout and webhook handlers use the subscription interface for synchronization.
+| Folder | Responsibilities |
+| --- | --- |
+| `auth/` | `credential` passwords, `identity` sign-in identities, `session` sessions, `authorization` access rules, `login_attempt` throttling, `verification` codes, `oauth` provider flows |
+| `user/` | `user` lifecycle and locking, `account` profiles, directory and roles, `profile_photo` photo storage |
+| `billing/` | `account` payment methods and billing details, `catalog` prices, `checkout` reservations and status, `subscription` plan changes and reconciliation, `invoice` invoices, `portal` hosted sessions, `webhook` verified events |
+| `notification/` | `inbox` in-app messages, `outbox` mail requests and durable delivery, `mail` worker delivery, retries and failure archival |
+| `api_key/`, `admin/`, `inquiry/` | Standalone modules for developer keys, administration and support |
+
+Read the leaf's `interface.py` for operations and outputs, then the constructor in
+`module.py` for dependencies. Policies live in `domain/`, database contracts in
+`repository.py` and adapters in `infrastructure/`. Keep package initializers empty.
+`app/injection.py` discovers implementations recursively without registration lists.
+Keep variants sharing the same behavior together, such as UserModuleImpl and UserChangeModuleImpl.
+
+GetCheckoutStatus requests subscription synchronization only for completed checkouts.
+ReceiveWebhook requests it after resolving an active recipient, even without a notice.
+Neither module depends on the subscription interface. Checkout also owns the deletion
+guard for existing reservations. The shared customer store handles provider customer
+identity, while checkout, webhook, account and subscription own their specific queries.
 
 Shared application, health and event contracts live in `common/application.py`,
 `common/health.py` and `common/events.py`. Shared directory projections and photo

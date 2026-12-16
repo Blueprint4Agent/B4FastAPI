@@ -1,6 +1,6 @@
 from app.config.runtime import mail_config
 from app.injection import container
-from app.modules.notification.domain.mail import MailQueue
+from app.modules.notification.outbox.domain.mail import MailQueue
 
 
 def request_delete_code(client, headers, monkeypatch):

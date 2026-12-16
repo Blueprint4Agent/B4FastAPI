@@ -2,7 +2,7 @@ from collections.abc import AsyncIterable
 from dataclasses import dataclass, field
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.profile_photo.interface import ProfilePhotoModule
+from app.modules.user.profile_photo.interface import ProfilePhotoModule
 
 from .profile import GetProfile, GetProfileInput, Output
 

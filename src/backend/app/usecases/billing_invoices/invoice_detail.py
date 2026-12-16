@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.billing.interface import BillingInvoiceModule, InvoiceDetail
+from app.modules.billing.invoice.interface import BillingInvoiceModule, InvoiceDetail
 
 
 @dataclass(frozen=True, slots=True)

@@ -77,11 +77,18 @@ ACCOUNT_ROUTES = SESSION_WORKFLOWS | {
 
 WORKFLOW_IMPORTS = {
     "app.common.exceptions.operation_failure",
-    "app.modules.user.exceptions.OAuthSignupFailed", "app.modules.user.exceptions.InvalidRegistration",
+    "app.modules.user.user.exceptions.OAuthSignupFailed", "app.modules.user.user.exceptions.InvalidRegistration",
     "app.modules.api_key.exceptions.KeyCreationFailed",
-    "app.modules.user.exceptions.AccountDeletionFailed", "app.modules.user.exceptions.DeletionCodeSendFailed",
-    "app.modules.user.exceptions.PasswordChangeFailed", "app.modules.user.exceptions.PasswordCodeSendFailed",
+    "app.modules.user.user.exceptions.AccountDeletionFailed", "app.modules.user.user.exceptions.DeletionCodeSendFailed",
+    "app.modules.user.user.exceptions.PasswordChangeFailed", "app.modules.user.user.exceptions.PasswordCodeSendFailed",
 }
+
+
+GROUPS = {"auth", "user", "notification", "billing"}
+
+
+def module_depth(parts: list[str]) -> int:
+    return 4 if len(parts) > 2 and parts[2] in GROUPS else 3
 
 
 def modular_import_allowed(module: str, target: str) -> bool:
@@ -109,40 +116,54 @@ def modular_import_allowed(module: str, target: str) -> bool:
     if within(module, "app.routers") and within(target, "app.modules"):
         return False
     if within(target, "stripe"):
-        return within(module, "app.modules.billing.infrastructure")
+        return within(module, "app.modules.billing.common.infrastructure")
     parts = module.split(".")
     dependency = target.split(".")
+    depth = module_depth(parts)
+    if within(module, "app.modules"):
+        if len(parts) <= depth:
+            return False
+        if within(target, "app.modules"):
+            # The parent groups related responsibilities but grants no sibling access.
+            shared = (
+                depth == 4 and dependency[:4] == [*parts[:3], "common"]
+                and parts[3] not in {"inbox", "profile_photo"}
+            )
+            if dependency[:depth] != parts[:depth] and not shared:
+                return False
+            if len(dependency) < depth + 2:
+                return False
     standard = dependency[0] in sys.stdlib_module_names and dependency[0] not in DB_MODULES
     if any(within(target, prefix) for prefix in ("app.services", "app.models", "app.bindings", "app.bootstrap", "app.utils", "app.core", "app.common.providers")):
         return False
     if within(target, "app.common.domain.directory"):
-        return (within(module, "app.modules") and parts[2] in {"user", "identity", "admin"}) or (
+        return (within(module, "app.modules") and parts[depth - 1] in {"user", "account", "identity", "admin"}) or (
             within(module, "app.usecases") and parts[2] in {"admin", "user_directory"}
         )
     if target == "app.common.domain.photo.PhotoReference":
-        return (within(module, "app.modules") and parts[2] in {"user", "profile_photo"}) or module == "app.usecases.my_account.delete_account"
-    if module == "app.modules.user.repository" and target in {
-        "app.modules.user.interface.ProfileChanges", "app.modules.user.interface.ProfileInfo",
-        "app.modules.user.interface.NotificationRecipient",
+        return (within(module, "app.modules") and parts[depth - 1] in {"user", "profile_photo"}) or module == "app.usecases.my_account.delete_account"
+    if module == "app.modules.user.account.repository" and target in {
+        "app.modules.user.account.interface.ProfileChanges", "app.modules.user.account.interface.ProfileInfo",
+        "app.modules.user.account.interface.NotificationRecipient",
     }:
         return True
-    if module == "app.modules.notification.domain.mail" and target == "app.modules.notification.interface.MailJob":
+    if module == "app.modules.notification.common.domain.mail" and target == "app.modules.notification.common.interface.MailJob":
         return True
     if target == "app.modules.admin.interface.AdminStatus" and (
         module == "app.modules.admin.domain.policy" or within(module, "app.usecases.admin")
     ):
         return True
     if module == "app.usecases.my_account.profile" and target in {
-        "app.modules.user.interface.ProfileChanges", "app.modules.user.interface.ProfileInfo",
+        "app.modules.user.account.interface.ProfileChanges", "app.modules.user.account.interface.ProfileInfo",
     }:
         return True
-    if module == "app.usecases.billing_account.update_profile" and target == "app.modules.billing.interface.AddressFields":
+    if module == "app.usecases.billing_account.update_profile" and target == "app.modules.billing.account.interface.AddressFields":
         return True
     if target == "app.common.domain.email.Email" and (
         (within(module, "app.usecases") and len(parts) == 4)
         or (within(module, "app.modules") and len(parts) >= 4
-            and parts[2] in {"identity", "user", "billing"}
-            and parts[3] in {"interface", "repository", "infrastructure"})
+            and (parts[depth - 1] == "identity" or parts[2] in {"user", "billing"})
+            and parts[depth] in {"interface", "repository", "infrastructure"})
     ):
         return True
     if within(target, "app.usecases.contracts"):
@@ -156,7 +177,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
             return len(parts) == 4
         if len(parts) == 4 and (target in WORKFLOW_IMPORTS or within(target, f"app.usecases.{parts[2]}")):
             return True
-        if target in {"app.modules.authorization.interface.AccessSettings", "app.modules.oauth.interface.OAuthSettings"}:
+        if target in {"app.modules.auth.authorization.interface.AccessSettings", "app.modules.auth.oauth.interface.OAuthSettings"}:
             return True
         if target in {
             "app.usecases.events": {"app.common.events.EventStream", "app.common.events.StreamItem"},
@@ -178,9 +199,9 @@ def modular_import_allowed(module: str, target: str) -> bool:
         )
     ):
         return False
-    if module == "app.modules.billing.infrastructure.provider" and target == "app.common.logging.get_logger":
+    if module == "app.modules.billing.common.infrastructure.provider" and target == "app.common.logging.get_logger":
         return True
-    if within(module, "app.usecases.user_directory") and target == "app.modules.user.exceptions.DirectoryFailed":
+    if within(module, "app.usecases.user_directory") and target == "app.modules.user.account.exceptions.DirectoryFailed":
         return True
     if within(module, "app.usecases.admin") and target in {
         "app.usecases.health.check_billing_connection.check_billing_connection",
@@ -238,30 +259,30 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.http.responses.cookies.set_refresh_cookies", "app.http.responses.cookies.clear_refresh_cookies",
         } or within(target, "app.http.dependencies.query")
     if module == "app.usecases.request_access.principal":
-        return standard or target in {"app.common.usecase.BaseOutput", "app.modules.user.interface.UserInfo"}
+        return standard or target in {"app.common.usecase.BaseOutput", "app.modules.user.user.interface.UserInfo"}
     if within(module, "app.usecases"):
         if len(parts) == 3:
             return within(target, module)
         if within(module, "app.usecases.billing_invoices") and target in {
-            "app.modules.billing.interface.InvoiceDetail", "app.modules.billing.interface.InvoicePage",
+            "app.modules.billing.invoice.interface.InvoiceDetail", "app.modules.billing.invoice.interface.InvoicePage",
         }:
             return True
-        if module in {"app.usecases.billing_portal", "app.usecases.billing_portal.create_portal_session"} and target == "app.modules.billing.interface.HostedSetup":
+        if module in {"app.usecases.billing_portal", "app.usecases.billing_portal.create_portal_session"} and target == "app.modules.billing.common.interface.HostedSetup":
             return True
         if within(module, "app.usecases.billing_subscription") and target in {
-            "app.modules.billing.interface.HostedSetup", "app.modules.billing.interface.CheckoutStatus",
-            "app.modules.billing.interface.SubscriptionInfo",
+            "app.modules.billing.common.interface.HostedSetup", "app.modules.billing.checkout.interface.CheckoutStatus",
+            "app.modules.billing.subscription.interface.SubscriptionInfo",
         }:
             return True
         if within(module, "app.usecases.billing_account") and target in {
-            "app.modules.billing.interface.HostedSetup", "app.modules.billing.interface.HostedStatus",
-            "app.modules.billing.interface.CardSetup", "app.modules.billing.interface.CardStatus",
-            "app.modules.billing.interface.MethodPage", "app.modules.billing.interface.Profile",
+            "app.modules.billing.common.interface.HostedSetup", "app.modules.billing.account.interface.HostedStatus",
+            "app.modules.billing.account.interface.CardSetup", "app.modules.billing.account.interface.CardStatus",
+            "app.modules.billing.account.interface.MethodPage", "app.modules.billing.account.interface.Profile",
         }:
             return True
-        if module in {"app.usecases.billing_catalog", "app.usecases.billing_catalog.config"} and target == "app.modules.billing.interface.BillingSettings":
+        if module in {"app.usecases.billing_catalog", "app.usecases.billing_catalog.config"} and target == "app.modules.billing.common.interface.BillingSettings":
             return True
-        if module in {"app.usecases.billing_catalog", "app.usecases.billing_catalog.plans"} and target == "app.modules.billing.interface.PlanCatalog":
+        if module in {"app.usecases.billing_catalog", "app.usecases.billing_catalog.plans"} and target == "app.modules.billing.catalog.interface.PlanCatalog":
             return True
         if within(module, "app.usecases.inquiry") and target in {
             "app.modules.inquiry.interface.InquiryChange", "app.usecases.inquiry.workflow.Output",
@@ -269,7 +290,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
         }:
             return True
         if within(module, "app.usecases.inbox") and target in {
-            "app.modules.inbox.interface.InboxItemInfo", "app.modules.inbox.interface.InboxSummaryInfo",
+            "app.modules.notification.inbox.interface.InboxItemInfo", "app.modules.notification.inbox.interface.InboxSummaryInfo",
         }:
             return True
         # Only public, immutable result types used in these operations may cross the boundary.
@@ -284,27 +305,30 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.common.usecase.BaseInput", "app.common.usecase.BaseOutput",
             "app.common.usecase.BaseUseCase",
         } or (
-            len(dependency) == 5 and dependency[:2] == ["app", "modules"]
-            and dependency[3] == "interface" and dependency[4].endswith("Module")
+            len(dependency) == module_depth(dependency) + 2 and dependency[:2] == ["app", "modules"]
+            and dependency[-3] != "common" and dependency[-2] == "interface"
+            and dependency[-1].endswith("Module")
         )
     if not within(module, "app.modules"):
         return True
-    if len(parts) < 4:
-        return False
-    owner, layer = parts[2:4]
+    owner, layer = parts[depth - 1:depth + 1]
+    if parts[2] == "notification" and owner != "inbox":
+        owner = "notification"
     if owner == "notification" and dependency[0] in {"smtplib", "celery", "redis"}:
         return False
     if standard:
         return True
     if layer == "module" and owner in {"session", "verification"} and target == "app.common.logging.get_logger":
         return True
-    if layer == "module" and owner == "billing" and target in {"app.modules.billing.module.access.BillingAccess", "app.modules.billing.module.access.PaymentAccess"}:
+    if layer == "module" and parts[2] == "billing" and target in {"app.modules.billing.common.access.BillingAccess", "app.modules.billing.common.access.PaymentAccess"}:
+        return True
+    if layer == "exceptions" and parts[2] == "billing" and target == "app.modules.billing.common.exceptions.BillingError":
         return True
     if layer == "exceptions":
         return target in {"app.common.exceptions.DomainError", "app.common.exceptions.InvalidField"}
     if layer in {"module", "domain"} and within(target, "app.common.domain"):
         return True
-    if parts[3:] == ["infrastructure", "schema"] and target == "app.infrastructure.database.base.Base":
+    if parts[depth:] == ["infrastructure", "schema"] and target == "app.infrastructure.database.base.Base":
         return True
     if layer == "infrastructure" and (
         within(target,"app.config.runtime") or target in {
@@ -312,7 +336,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.infrastructure.database.interface.OpenSession",
         } or target in {
             "profile_photo":{"app.infrastructure.object_storage.base.ActiveStorage"},
-            "inbox":{"app.modules.inbox.domain.events.InboxRealtimeEventType",
+            "inbox":{"app.modules.notification.inbox.domain.events.InboxRealtimeEventType",
                      "app.infrastructure.realtime.interface.NotificationPublisher"},
             "api_key":{"app.modules.api_key.domain.events.KeyPublisher", "app.infrastructure.realtime.interface.NotificationPublisher"},
         }.get(owner, ()) or (target=="app.infrastructure.redis.interface.RedisSource"
@@ -323,9 +347,13 @@ def modular_import_allowed(module: str, target: str) -> bool:
         return True
     if layer == "infrastructure" and target in ADAPTER_IMPORTS.get(owner, set()):
         return True
-    if len(dependency) < 5 or dependency[:3] != parts[:3]:
+    if not within(target, "app.modules"):
         return False
-    return dependency[3] in {
+    if layer == "access" and module == "app.modules.billing.common.access":
+        layer = "module"
+    if layer == "interface" and dependency[depth] == "interface":
+        return depth == 4 and dependency[3] == "common" and owner != "common"
+    return dependency[depth] in {
         "module": {"interface", "repository", "domain", "exceptions"},
         "interface": set(),
         "repository": {"domain", "exceptions"},
@@ -417,8 +445,12 @@ def main() -> int:
     for path, (module, tree, refs) in files.items():
         if within(module, "app.usecases.contracts") or within(module, "app.core") or within(module, "app.common.providers"):
             errors.append(f"{path.relative_to(ROOT)}: retired package")
-        if within(module,"app.modules") and len(module.split("."))==3 and tree.body:
+        if within(module,"app.modules") and path.name == "__init__.py" and tree.body:
             errors.append(f"{path.relative_to(ROOT)}: module package entry points must stay empty")
+        if within(module, "app.modules") and path.name != "__init__.py":
+            parts = module.split(".")
+            if len(parts) <= module_depth(parts) or (parts[3] == "common" and path.name == "module.py"):
+                errors.append(f"{path.relative_to(ROOT)}: groups and shared packages cannot host modules")
         router = within(module, "app.routers")
         lower = any(
             within(module, f"app.{layer}")

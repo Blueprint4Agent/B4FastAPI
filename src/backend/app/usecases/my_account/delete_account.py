@@ -5,16 +5,14 @@ from app.common.domain.photo import PhotoReference
 from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
-from app.modules.authorization.interface import AccessSettings
-from app.modules.billing.interface import BillingAccountModule
-from app.modules.notification.interface import NotificationModule
-from app.modules.profile_photo.interface import ProfilePhotoModule
-from app.modules.session.interface import SessionModule
-from app.modules.user.exceptions import (
-    AccountDeletionFailed,
-)
-from app.modules.user.interface import UserModule
-from app.modules.verification.interface import VerificationModule
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.session.interface import SessionModule
+from app.modules.auth.verification.interface import VerificationModule
+from app.modules.billing.checkout.interface import BillingCheckoutModule
+from app.modules.notification.outbox.interface import NotificationModule
+from app.modules.user.profile_photo.interface import ProfilePhotoModule
+from app.modules.user.user.exceptions import AccountDeletionFailed
+from app.modules.user.user.interface import UserModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +36,7 @@ class DeleteAccount(BaseUseCase[Input, Output]):
         self,
         user: UserModule,
         verification: VerificationModule,
-        billing: BillingAccountModule,
+        billing: BillingCheckoutModule,
         notification: NotificationModule,
         photos: ProfilePhotoModule,
         session: SessionModule,

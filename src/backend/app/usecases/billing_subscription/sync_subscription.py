@@ -2,10 +2,7 @@ from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import inject
-from app.modules.billing.interface import (
-    BillingSubscriptionModule,
-    SubscriptionInfo,
-)
+from app.modules.billing.subscription.interface import BillingSubscriptionModule, SubscriptionInfo
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,14 +3,12 @@ from dataclasses import dataclass, field
 from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
-from app.modules.authorization.interface import AccessSettings
-from app.modules.credential.interface import CredentialModule
-from app.modules.session.interface import SessionModule
-from app.modules.user.exceptions import (
-    PasswordChangeFailed,
-)
-from app.modules.user.interface import UserChangeModule
-from app.modules.verification.interface import VerificationModule
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.credential.interface import CredentialModule
+from app.modules.auth.session.interface import SessionModule
+from app.modules.auth.verification.interface import VerificationModule
+from app.modules.user.user.exceptions import PasswordChangeFailed
+from app.modules.user.user.interface import UserChangeModule
 
 
 @dataclass(frozen=True, slots=True)

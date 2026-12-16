@@ -2,11 +2,9 @@ from dataclasses import dataclass, field
 
 from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.authorization.interface import AccessSettings
-from app.modules.user.exceptions import (
-    AccountDeletionFailed,
-)
-from app.modules.verification.interface import VerificationModule
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.verification.interface import VerificationModule
+from app.modules.user.user.exceptions import AccountDeletionFailed
 
 
 @dataclass(frozen=True, slots=True)

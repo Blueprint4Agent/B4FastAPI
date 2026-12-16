@@ -7,7 +7,7 @@ import pytest
 
 from app.config.runtime import billing_config
 from app.injection import container
-from app.modules.billing.interface import BillingCatalogModule
+from app.modules.billing.catalog.interface import BillingCatalogModule
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
 from tests.integration.api.v1.billing.test_plan_management import (

@@ -76,5 +76,5 @@ make frontend-dev
 
 프로젝트의 원본 코드·문서는 [MIT 라이선스](../../LICENSE)로 제공합니다.
 복사본이나 상당 부분을 재배포할 때 저작권·허가 고지를 유지하세요. 제3자 의존성·데이터·
-브랜드 자산은 각각의 고지를 유지합니다. [프로필 위치 데이터 고지](../../src/backend/app/modules/user/domain/profile_location.LICENSE.txt)를
+브랜드 자산은 각각의 고지를 유지합니다. [프로필 위치 데이터 고지](../../src/backend/app/modules/user/account/domain/profile_location.LICENSE.txt)를
 참고하세요. 고정된 B4React 저장소는 자체 라이선스와 자산 고지를 관리합니다.

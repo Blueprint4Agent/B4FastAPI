@@ -7,7 +7,7 @@ import json
 
 from app.common.logging import get_logger
 from app.infrastructure.database.provider import dispose_db
-from app.modules.notification.exceptions import OutboxStorageError
+from app.modules.notification.outbox.exceptions import OutboxStorageError
 from app.usecases.notifications.list_failures import list_failures
 from app.usecases.notifications.retry_notification import (
     retry_notification as retry_notification_action,

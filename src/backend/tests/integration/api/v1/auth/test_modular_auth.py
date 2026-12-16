@@ -9,10 +9,10 @@ from sqlalchemy.exc import IntegrityError
 from app.config.runtime import attempts_config, mail_config, redis_config
 from app.infrastructure.database.provider import get_db, transactions
 from app.injection import container
-from app.modules.inbox.module import InboxModuleImpl
-from app.modules.notification.domain.mail import MailQueue
-from app.modules.session.infrastructure.repository import RedisSessionRepository
-from app.modules.user.infrastructure.schema import User
+from app.modules.auth.session.infrastructure.repository import RedisSessionRepository
+from app.modules.notification.inbox.module import InboxModuleImpl
+from app.modules.notification.outbox.domain.mail import MailQueue
+from app.modules.user.common.infrastructure.schema import User
 from tests.fixtures.credentials import stored_digest
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
@@ -221,9 +221,11 @@ def test_welcome_failure_preserves_activation(email_enabled_integration_client, 
 
 def test_deletion_rollback_keeps_account_and_discards_notice(integration_client, monkeypatch):
     """Scenario: failed deletion cannot leave a pending notice or start post-commit cleanup."""
-    from app.modules.notification.infrastructure.schema import NotificationRow as Notification
-    from app.modules.profile_photo.module import ProfilePhotoModuleImpl
-    from app.modules.user.infrastructure.repository import SqlUserRepository
+    from app.modules.notification.outbox.infrastructure.schema import (
+        NotificationRow as Notification,
+    )
+    from app.modules.user.profile_photo.module import ProfilePhotoModuleImpl
+    from app.modules.user.user.infrastructure.repository import SqlUserRepository
     from tests.fixtures.account import request_delete_code
 
     client = integration_client

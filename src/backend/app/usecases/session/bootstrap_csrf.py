@@ -1,8 +1,8 @@
 from dataclasses import dataclass, field
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.authorization.interface import AccessSettings
-from app.modules.session.interface import SessionModule
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.session.interface import SessionModule
 
 
 @dataclass(frozen=True, slots=True)

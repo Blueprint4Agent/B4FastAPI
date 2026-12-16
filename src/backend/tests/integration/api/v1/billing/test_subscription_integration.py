@@ -12,15 +12,15 @@ from sqlalchemy import update
 from app.config.runtime import billing_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
-from app.modules.billing.infrastructure.schema import BillingCheckout
-from app.modules.billing.repository import BillingRepository
+from app.modules.billing.checkout.infrastructure.schema import BillingCheckout
+from app.modules.billing.checkout.repository import CheckoutRepository
 from app.usecases.billing_subscription.sync_subscription import sync_subscription
 from app.usecases.startup.initialize_billing import initialize_billing
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
 
-billing_repository = container().resolve(BillingRepository)
+billing_repository = container().resolve(CheckoutRepository)
 
 
 pytestmark = pytest.mark.primary_data
@@ -269,7 +269,7 @@ def test_unknown_subscription_and_pagination_never_look_free(integration_client,
     provider.v1.subscriptions.list_async.return_value.has_more = True
     # Provider changes are reconciled by synchronization, not every GET.
     owner = integration_client.get("/api/v1/auth/me", headers=headers).json()["id"]
-    from app.modules.billing.exceptions import ReconciliationRequired
+    from app.modules.billing.common.exceptions import ReconciliationRequired
 
     with pytest.raises(ReconciliationRequired):
         asyncio.run(sync_subscription(owner))

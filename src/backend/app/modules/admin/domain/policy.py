@@ -4,9 +4,8 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 from app.common.domain.directory import AccountSummary, DirectoryPage, DirectoryUser, LoginRecord
+from app.modules.admin.exceptions import DemoDisabled
 from app.modules.admin.interface import AdminStatus
-
-from ..exceptions import DemoDisabled
 
 
 def _demo_day(value: datetime | None) -> datetime | None:

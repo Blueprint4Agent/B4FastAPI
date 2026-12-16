@@ -1,5 +1,5 @@
 from app.injection import inject
-from app.modules.user.interface import AccountModule
+from app.modules.user.account.interface import AccountModule
 
 
 @inject

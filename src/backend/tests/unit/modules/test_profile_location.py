@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.modules.user.exceptions import InvalidProfileLocation
-from app.modules.user.module import AccountModuleImpl
-from app.modules.user.repository import AccountRepository
+from app.modules.user.account.exceptions import InvalidProfileLocation
+from app.modules.user.account.module import AccountModuleImpl
+from app.modules.user.account.repository import AccountRepository
 
 
 @pytest.mark.parametrize(

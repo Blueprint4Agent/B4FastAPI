@@ -3,8 +3,8 @@
 import asyncio
 from unittest.mock import AsyncMock, Mock
 
-from app.modules.session.module import SessionModuleImpl
-from app.modules.verification.module import VerificationModuleImpl
+from app.modules.auth.session.module import SessionModuleImpl
+from app.modules.auth.verification.module import VerificationModuleImpl
 from app.usecases.my_account.delete_account import DeleteAccount, Input, Output
 
 

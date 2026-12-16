@@ -3,8 +3,8 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from app.modules.profile_photo.exceptions import InvalidPhoto
-from app.modules.profile_photo.infrastructure.image import normalize_image
+from app.modules.user.profile_photo.exceptions import InvalidPhoto
+from app.modules.user.profile_photo.infrastructure.image import normalize_image
 
 
 def test_image_orientation_is_applied_before_metadata_removal():

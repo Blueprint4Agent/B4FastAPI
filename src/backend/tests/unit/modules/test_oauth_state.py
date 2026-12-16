@@ -3,10 +3,10 @@ from unittest.mock import AsyncMock, Mock
 
 import fakeredis.aioredis
 
-from app.modules.oauth.domain.entity import ProviderIdentity
-from app.modules.oauth.exceptions import InvalidState
-from app.modules.oauth.infrastructure.repository import RedisOAuthStateRepository
-from app.modules.oauth.module import OAuthModuleImpl
+from app.modules.auth.oauth.domain.entity import ProviderIdentity
+from app.modules.auth.oauth.exceptions import InvalidState
+from app.modules.auth.oauth.infrastructure.repository import RedisOAuthStateRepository
+from app.modules.auth.oauth.module import OAuthModuleImpl
 
 
 def test_only_one_callback_can_exchange_the_same_state():

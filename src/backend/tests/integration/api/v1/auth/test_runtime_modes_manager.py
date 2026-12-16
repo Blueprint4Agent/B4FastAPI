@@ -9,9 +9,9 @@ from app.config.application import ApplicationConfig
 from app.config.runtime import application_config, session_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
-from app.modules.identity.infrastructure.schema import AuthIdentity
-from app.modules.session.domain.token import TokenProvider
-from app.modules.user.infrastructure.schema import RoleChangeAudit, User
+from app.modules.auth.identity.infrastructure.schema import AuthIdentity
+from app.modules.auth.session.domain.token import TokenProvider
+from app.modules.user.common.infrastructure.schema import RoleChangeAudit, User
 from app.routers.common.responses import UserResponse
 from app.routers.common.types import UserRole
 from app.usecases.startup.bootstrap import initialize
@@ -157,7 +157,7 @@ def test_config_renews_bootstrap_token_after_time_passes(integration_client, mon
 
     from jose import jwt
 
-    token_module = importlib.import_module("app.modules.session.infrastructure.token_provider")
+    token_module = importlib.import_module("app.modules.auth.session.infrastructure.token_provider")
     monkeypatch.setattr(application_config, "APP_MODE", "development")
     monkeypatch.setattr(application_config, "LOGIN_ENABLED", False)
     monkeypatch.setattr(application_config, "BOOTSTRAP_USER_EMAIL", "renewal@example.com")
@@ -269,7 +269,7 @@ def test_development_account_access_skips_database(monkeypatch):
 def test_bootstrap_welcome_failure_rolls_back_account_and_identity(integration_client, monkeypatch):
     from unittest.mock import AsyncMock
 
-    from app.modules.inbox.module import InboxModuleImpl
+    from app.modules.notification.inbox.module import InboxModuleImpl
 
     email = "rollback-bootstrap@example.com"
     monkeypatch.setattr(application_config, "APP_MODE", "development")

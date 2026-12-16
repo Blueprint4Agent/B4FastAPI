@@ -7,11 +7,11 @@ import pytest
 from app.config.runtime import session_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
-from app.modules.identity.infrastructure.schema import AuthIdentity
-from app.modules.session.domain.token import TokenProvider
-from app.modules.session.infrastructure.token_provider import JwtTokenProvider
-from app.modules.user.infrastructure.repository import SqlUserRepository
-from app.modules.user.infrastructure.schema import User
+from app.modules.auth.identity.infrastructure.schema import AuthIdentity
+from app.modules.auth.session.domain.token import TokenProvider
+from app.modules.auth.session.infrastructure.token_provider import JwtTokenProvider
+from app.modules.user.common.infrastructure.schema import User
+from app.modules.user.user.infrastructure.repository import SqlUserRepository
 from app.usecases.request_access.authenticate_user import Input
 from tests.fixtures.payload_data import build_signup_payload
 
@@ -47,7 +47,7 @@ def test_bearer_uses_current_profile_and_rejects_disabled_user(integration_clien
     created = client.post("/api/v1/auth/signup", json=build_signup_payload()).json()
     token = tokens.access_token(str(created["id"]), "stale@example.com")
     legacy = AsyncMock(side_effect=AssertionError("Unexpected legacy user lookup"))
-    from app.modules.user.infrastructure.accounts import SqlAccountRepository
+    from app.modules.user.account.infrastructure.repository import SqlAccountRepository
 
     monkeypatch.setattr(SqlAccountRepository, "profile", legacy)
 

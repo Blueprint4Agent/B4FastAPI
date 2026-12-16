@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from app.common.usecase import BaseOutput
-from app.modules.user.interface import UserInfo
+from app.modules.user.user.interface import UserInfo
 
 
 @dataclass(frozen=True, slots=True)

@@ -2,14 +2,14 @@ from dataclasses import dataclass, field
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import inject, transactional
-from app.modules.authorization.interface import AccessSettings
-from app.modules.identity.interface import IdentityModule
-from app.modules.inbox.interface import InboxModule
-from app.modules.notification.interface import NotificationModule
-from app.modules.oauth.interface import OAuthModule, OAuthSettings
-from app.modules.session.interface import SessionModule
-from app.modules.user.exceptions import OAuthSignupFailed
-from app.modules.user.interface import UserModule
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.auth.oauth.interface import OAuthModule, OAuthSettings
+from app.modules.auth.session.interface import SessionModule
+from app.modules.notification.inbox.interface import InboxModule
+from app.modules.notification.outbox.interface import NotificationModule
+from app.modules.user.user.exceptions import OAuthSignupFailed
+from app.modules.user.user.interface import UserModule
 
 
 @dataclass(frozen=True, slots=True)

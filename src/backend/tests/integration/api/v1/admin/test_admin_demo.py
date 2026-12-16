@@ -11,7 +11,7 @@ from app.injection import container
 from app.modules.admin.domain.ports import DemoCache
 from app.modules.admin.infrastructure.cache import AdminDemoSnapshots
 from app.modules.admin.interface import AdminModule
-from app.modules.user.infrastructure.schema import User
+from app.modules.user.common.infrastructure.schema import User
 from app.usecases.admin.demo_status import GetDemoStatus, Input as GetDemoStatusInput
 from app.usecases.admin.status import GetStatus, Input as GetStatusInput
 from tests.fixtures.payload_data import build_signup_payload

@@ -10,7 +10,7 @@ import stripe
 
 from app.config.runtime import billing_config
 from app.injection import container
-from app.modules.billing.repository import BillingRepository
+from app.modules.billing.common.repository import CustomerRepository
 from app.usecases.billing_account.create_setup import CreateSetup, Input as CreateSetupInput
 from app.usecases.billing_account.list_payment_methods import (
     Input as ListPaymentMethodsInput,
@@ -19,7 +19,7 @@ from app.usecases.billing_account.list_payment_methods import (
 from app.usecases.billing_account.setup_status import Input as SetupStatusInput, SetupStatus
 from tests.fixtures.billing_data import SETUP_REQUEST
 
-billing_repository = container().resolve(BillingRepository)
+billing_repository = container().resolve(CustomerRepository)
 
 
 def test_actual_sdk_setup_status_and_customer_method_protocol(monkeypatch):

@@ -77,5 +77,5 @@ Run `make verify-plan` to inspect scope and `make verify` to run checks. See `ma
 Original project material is available under the [MIT License](LICENSE).
 Retain the copyright and permission notice when redistributing copies or substantial
 portions. Third-party dependencies, data and brand assets retain their own notices;
-see the [profile-location data notice](src/backend/app/modules/user/domain/profile_location.LICENSE.txt).
+see the [profile-location data notice](src/backend/app/modules/user/account/domain/profile_location.LICENSE.txt).
 The pinned B4React repository maintains its own license and asset notices.

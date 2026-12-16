@@ -18,7 +18,7 @@ from app.infrastructure.observability import health
 from app.injection import container
 from app.main import register_exception_handlers
 from app.modules.admin.domain.ports import DemoCache
-from app.modules.billing.interface import BillingCatalogModule
+from app.modules.billing.catalog.interface import BillingCatalogModule
 from app.routers.common.types import UserRole
 from app.routers.v1.admin import AdminStatusResponse, router
 from app.usecases.admin.status import GetStatus, Input as GetStatusInput

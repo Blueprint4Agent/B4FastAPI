@@ -14,14 +14,15 @@ from sqlalchemy import select
 from app.config.runtime import billing_config, mail_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
-from app.modules.billing.exceptions import WebhookInvalid
-from app.modules.billing.interface import BillingSubscriptionModule
-from app.modules.notification.domain.mail import MailDelivery, MailQueue
-from app.modules.notification.domain.outbox import Notice
-from app.modules.notification.infrastructure.repository import notification_id
-from app.modules.notification.infrastructure.schema import NotificationRow as Notification
-from app.modules.notification.repository import NotificationRepository
-from app.modules.user.interface import AccountModule
+from app.modules.billing.subscription.interface import BillingSubscriptionModule
+from app.modules.billing.webhook.exceptions import WebhookInvalid
+from app.modules.notification.common.domain.mail import MailDelivery
+from app.modules.notification.outbox.domain.mail import MailQueue
+from app.modules.notification.outbox.domain.outbox import Notice
+from app.modules.notification.outbox.infrastructure.repository import notification_id
+from app.modules.notification.outbox.infrastructure.schema import NotificationRow as Notification
+from app.modules.notification.outbox.repository import NotificationRepository
+from app.modules.user.account.interface import AccountModule
 from app.usecases.billing_webhook.receive import Input as ReceiveWebhookInput, ReceiveWebhook
 from app.usecases.notifications.deliver_notifications import deliver_notifications
 from app.usecases.notifications.queue_notification import queue_notification
@@ -95,9 +96,11 @@ def test_signed_webhook_rejects_tampering_and_ignores_failure_renewal(monkeypatc
 
     monkeypatch.setattr(container().resolve(BillingSubscriptionModule), "sync_subscription", sync)
     queue = AsyncMock()
-    monkeypatch.setattr("app.modules.notification.module.NotificationModuleImpl.enqueue", queue)
     monkeypatch.setattr(
-        "app.modules.billing.infrastructure.repository.SqlBillingRepository.owner_id",
+        "app.modules.notification.outbox.module.NotificationModuleImpl.enqueue", queue
+    )
+    monkeypatch.setattr(
+        "app.modules.billing.webhook.infrastructure.repository.SqlWebhookRepository.owner_id",
         AsyncMock(return_value=sample_user.id),
     )
     monkeypatch.setattr(

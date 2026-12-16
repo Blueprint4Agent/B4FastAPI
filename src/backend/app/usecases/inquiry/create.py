@@ -2,9 +2,9 @@ from dataclasses import dataclass
 
 from app.common.usecase import BaseInput
 from app.injection import transactional
-from app.modules.inbox.interface import InboxModule
 from app.modules.inquiry.interface import InquiryModule
-from app.modules.user.interface import UserChangeModule
+from app.modules.notification.inbox.interface import InboxModule
+from app.modules.user.user.interface import UserChangeModule
 
 from .workflow import InquiryWrite, Output
 

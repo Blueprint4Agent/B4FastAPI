@@ -12,11 +12,11 @@ from app.infrastructure.object_storage.config import StorageConfig
 from app.infrastructure.observability.config import TelemetryConfig
 from app.infrastructure.realtime.config import RealtimeConfig
 from app.infrastructure.redis.config import RedisSettings
-from app.modules.billing.infrastructure.config import StripeConfig
-from app.modules.login_attempt.infrastructure.config import LoginAttemptConfig
-from app.modules.oauth.infrastructure.config import OAuthConfig
-from app.modules.session.infrastructure.config import SessionConfig
-from app.modules.verification.infrastructure.config import VerificationConfig
+from app.modules.auth.login_attempt.infrastructure.config import LoginAttemptConfig
+from app.modules.auth.oauth.infrastructure.config import OAuthConfig
+from app.modules.auth.session.infrastructure.config import SessionConfig
+from app.modules.auth.verification.infrastructure.config import VerificationConfig
+from app.modules.billing.common.infrastructure.config import StripeConfig
 
 load_dotenv()
 application_config = ApplicationConfig()

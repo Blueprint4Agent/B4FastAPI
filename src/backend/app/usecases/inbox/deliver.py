@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import inject
-from app.modules.inbox.interface import InboxModule
+from app.modules.notification.inbox.interface import InboxModule
 
 
 @dataclass(frozen=True, slots=True)

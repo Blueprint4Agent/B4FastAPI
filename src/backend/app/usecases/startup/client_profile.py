@@ -3,12 +3,12 @@ from dataclasses import dataclass
 from app.common.application import ApplicationInfo
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import inject, transactional
-from app.modules.authorization.interface import AccessSettings
-from app.modules.credential.interface import CredentialModule
-from app.modules.identity.interface import IdentityModule
-from app.modules.oauth.interface import OAuthSettings
-from app.modules.session.interface import SessionModule
-from app.modules.user.interface import AccountModule
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.credential.interface import CredentialModule
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.auth.oauth.interface import OAuthSettings
+from app.modules.auth.session.interface import SessionModule
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)

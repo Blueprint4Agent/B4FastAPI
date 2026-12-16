@@ -4,9 +4,9 @@ from app.config.runtime import attempts_config
 from app.infrastructure.database.config import DatabaseSettings
 from app.infrastructure.redis.config import RedisSettings
 from app.injection import container
-from app.modules.authorization.interface import AccessSettings
-from app.modules.login_attempt.domain.policy import AttemptLimit
-from app.modules.session.infrastructure.config import SessionConfig
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.login_attempt.domain.policy import AttemptLimit
+from app.modules.auth.session.infrastructure.config import SessionConfig
 
 
 def test_database_and_redis_build_independent_urls(monkeypatch):

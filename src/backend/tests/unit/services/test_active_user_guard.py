@@ -6,14 +6,14 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from app.common.domain.email import InvalidEmail
-from app.modules.credential.domain.password import Password
-from app.modules.credential.exceptions import InvalidPassword
-from app.modules.user.domain.entity import User
-from app.modules.user.exceptions import EmailNotVerified, InvalidCredentials
-from app.modules.user.infrastructure.repository import SqlUserRepository
-from app.modules.user.interface import UserInfo
-from app.modules.user.module import UserModuleImpl
-from app.modules.user.repository import UserRepository
+from app.modules.auth.credential.domain.password import Password
+from app.modules.auth.credential.exceptions import InvalidPassword
+from app.modules.user.user.domain.entity import User
+from app.modules.user.user.exceptions import EmailNotVerified, InvalidCredentials
+from app.modules.user.user.infrastructure.repository import SqlUserRepository
+from app.modules.user.user.interface import UserInfo
+from app.modules.user.user.module import UserModuleImpl
+from app.modules.user.user.repository import UserRepository
 from app.usecases.my_account.change_password import ChangePassword, Input
 
 

@@ -2,10 +2,10 @@ from dataclasses import dataclass, field
 
 from app.common.usecase import BaseInput, BaseUseCase
 from app.injection import inject, transactional
-from app.modules.credential.interface import CredentialModule
-from app.modules.identity.interface import IdentityModule
-from app.modules.session.interface import SessionModule
-from app.modules.user.interface import UserModule
+from app.modules.auth.credential.interface import CredentialModule
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.auth.session.interface import SessionModule
+from app.modules.user.user.interface import UserModule
 from app.usecases.request_access.principal import Principal as Output
 
 from .authorize_account import authorize_account

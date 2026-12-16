@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import inject
-from app.modules.authorization.interface import AuthorizationModule
+from app.modules.auth.authorization.interface import AuthorizationModule
 
 
 @dataclass(frozen=True, slots=True)

@@ -2,9 +2,9 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.inbox.interface import InboxModule
 from app.modules.inquiry.interface import InquiryChange, InquiryModule
-from app.modules.user.interface import UserModule
+from app.modules.notification.inbox.interface import InboxModule
+from app.modules.user.user.interface import UserModule
 
 
 async def with_requesters(users: UserModule, items: list[dict]) -> list[dict]:

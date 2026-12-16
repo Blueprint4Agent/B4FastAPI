@@ -1,7 +1,7 @@
 import pytest
 
-from app.modules.user.domain.nickname import Nickname
-from app.modules.user.exceptions import InvalidNickname
+from app.modules.user.common.domain.nickname import Nickname
+from app.modules.user.common.exceptions import InvalidNickname
 
 
 @pytest.mark.parametrize(

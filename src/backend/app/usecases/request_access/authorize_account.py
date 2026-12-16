@@ -2,8 +2,8 @@ from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import inject, transactional
-from app.modules.authorization.interface import AccessSettings, AuthorizationModule
-from app.modules.identity.interface import IdentityModule
+from app.modules.auth.authorization.interface import AccessSettings, AuthorizationModule
+from app.modules.auth.identity.interface import IdentityModule
 
 
 @dataclass(frozen=True, slots=True)

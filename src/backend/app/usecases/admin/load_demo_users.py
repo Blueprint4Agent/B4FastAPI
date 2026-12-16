@@ -4,8 +4,8 @@ from app.common.domain.directory import DirectoryUser
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.admin.interface import AdminModule
-from app.modules.identity.interface import IdentityModule
-from app.modules.user.interface import UserModule
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.user.user.interface import UserModule
 
 
 @dataclass(frozen=True, slots=True)

@@ -10,9 +10,9 @@ import pytest
 
 from app.infrastructure.object_storage.provider import request_storage
 from app.injection import Container, container
-from app.modules.credential.interface import CredentialModule
-from app.modules.profile_photo.domain.storage import PhotoStorage
-from app.modules.user.interface import UserChangeModule, UserModule
+from app.modules.auth.credential.interface import CredentialModule
+from app.modules.user.profile_photo.domain.storage import PhotoStorage
+from app.modules.user.user.interface import UserChangeModule, UserModule
 from app.routers.v1.sign_in import login
 from app.usecases.sign_in.login import Input as LoginInput, Login
 
@@ -66,9 +66,9 @@ def test_interface_import_is_independent_of_adapters():
             "-c",
             """
 import sys
-from app.modules.credential.interface import CredentialModule
-from app.modules.credential.module import CredentialModuleImpl
-assert not any(name.startswith("app.modules.credential.infrastructure") for name in sys.modules)
+from app.modules.auth.credential.interface import CredentialModule
+from app.modules.auth.credential.module import CredentialModuleImpl
+assert not any(name.startswith("app.modules.auth.credential.infrastructure") for name in sys.modules)
 assert "app.injection" not in sys.modules
 assert "app.config.runtime" not in sys.modules
 """,
@@ -105,22 +105,16 @@ def test_storage_is_not_shared_across_requests():
 
 def test_module_constructors_only_require_protocols():
     from importlib import import_module
-    from pkgutil import iter_modules
+    from pathlib import Path
 
     from app import modules
 
-    for item in iter_modules(modules.__path__, "app.modules."):
-        if not item.ispkg:
-            continue
-        module = import_module(f"{item.name}.module")
-        sources = [module]
-        if hasattr(module, "__path__"):
-            sources = [
-                import_module(part.name)
-                for part in iter_modules(module.__path__, module.__name__ + ".")
-            ]
-        for source in sources:
-            _assert_protocol_dependencies(source)
+    root = Path(modules.__file__).parent
+    files = list(root.rglob("module.py"))
+    assert files
+    for path in files:
+        name = ".".join(path.relative_to(root).with_suffix("").parts)
+        _assert_protocol_dependencies(import_module(f"app.modules.{name}"))
 
 
 def _assert_protocol_dependencies(module):
@@ -134,16 +128,22 @@ def _assert_protocol_dependencies(module):
 
 
 def test_billing_workflows_resolve_separate_contracts():
-    from app.modules.billing import interface
+    from app.modules.billing.account.interface import BillingAccountModule
+    from app.modules.billing.catalog.interface import BillingCatalogModule
+    from app.modules.billing.checkout.interface import BillingCheckoutModule
+    from app.modules.billing.invoice.interface import BillingInvoiceModule
+    from app.modules.billing.portal.interface import BillingPortalModule
+    from app.modules.billing.subscription.interface import BillingSubscriptionModule
+    from app.modules.billing.webhook.interface import BillingWebhookModule
 
     contracts = (
-        interface.BillingAccountModule,
-        interface.BillingCatalogModule,
-        interface.BillingSubscriptionModule,
-        interface.BillingCheckoutModule,
-        interface.BillingInvoiceModule,
-        interface.BillingPortalModule,
-        interface.BillingWebhookModule,
+        BillingAccountModule,
+        BillingCatalogModule,
+        BillingSubscriptionModule,
+        BillingCheckoutModule,
+        BillingInvoiceModule,
+        BillingPortalModule,
+        BillingWebhookModule,
     )
     implementations = [container().resolve(contract) for contract in contracts]
     assert len({type(instance) for instance in implementations}) == len(contracts)

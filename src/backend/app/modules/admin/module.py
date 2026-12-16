@@ -3,12 +3,10 @@ from copy import deepcopy
 
 from app.common.domain.directory import AccountSummary, DirectoryPage, DirectoryUser, LoginRecord
 from app.common.health import StatusProbe
-from app.modules.admin.interface import AdminStatus
-
-from .domain.policy import DemoPolicy, StatusReport
-from .domain.ports import DemoCache, DemoEnabled, UserAlias
-from .exceptions import StatusFailed
-from .interface import AdminModule
+from app.modules.admin.domain.policy import DemoPolicy, StatusReport
+from app.modules.admin.domain.ports import DemoCache, DemoEnabled, UserAlias
+from app.modules.admin.exceptions import StatusFailed
+from app.modules.admin.interface import AdminModule, AdminStatus
 
 
 class AdminModuleImpl(AdminModule):

@@ -18,11 +18,11 @@ from app.config.runtime import (
 )
 from app.infrastructure.redis.provider import redis_manager
 from app.injection import container
-from app.modules.credential.infrastructure.password_hasher import StoredPasswordHasher
-from app.modules.credential.infrastructure.schema import Credential
-from app.modules.identity.infrastructure.schema import AuthIdentity
-from app.modules.notification.domain.mail import MailQueue
-from app.modules.user.infrastructure.schema import User
+from app.modules.auth.credential.infrastructure.password_hasher import StoredPasswordHasher
+from app.modules.auth.credential.infrastructure.schema import Credential
+from app.modules.auth.identity.infrastructure.schema import AuthIdentity
+from app.modules.notification.outbox.domain.mail import MailQueue
+from app.modules.user.common.infrastructure.schema import User
 from app.routers.common.responses import UserResponse
 from app.routers.common.types import UserRole
 from tests.fixtures.scenario_seed_data import (

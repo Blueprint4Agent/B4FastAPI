@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from app.common.domain.email import Email
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.billing.interface import AddressFields, BillingAccountModule, Profile
+from app.modules.billing.account.interface import AddressFields, BillingAccountModule, Profile
 
 
 @dataclass(frozen=True, slots=True)

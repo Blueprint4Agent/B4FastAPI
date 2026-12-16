@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.user.interface import AccountModule
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)

@@ -4,9 +4,9 @@ from app.common.domain.directory import DirectoryPage
 from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
-from app.modules.identity.interface import IdentityModule
-from app.modules.user.exceptions import DirectoryFailed
-from app.modules.user.interface import AccountModule
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.user.account.exceptions import DirectoryFailed
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)

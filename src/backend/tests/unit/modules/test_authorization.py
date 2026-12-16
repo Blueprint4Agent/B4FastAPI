@@ -2,8 +2,8 @@ import asyncio
 
 import pytest
 
-from app.modules.authorization.exceptions import InsufficientRole
-from app.modules.authorization.module import AuthorizationModuleImpl
+from app.modules.auth.authorization.exceptions import InsufficientRole
+from app.modules.auth.authorization.module import AuthorizationModuleImpl
 from app.usecases.request_access.authorize_user import AuthorizeUser, Input, Output
 
 

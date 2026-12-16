@@ -3,18 +3,18 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from app.modules.billing.domain.address import Address
-from app.modules.billing.exceptions import InvalidAddress
-from app.modules.billing.module.account import BillingAccountModuleImpl
+from app.modules.auth.verification.domain.code import VerificationCode
+from app.modules.auth.verification.exceptions import InvalidVerificationCode
+from app.modules.auth.verification.module import VerificationModuleImpl
+from app.modules.billing.account.domain.address import Address
+from app.modules.billing.account.exceptions import InvalidAddress
+from app.modules.billing.account.module import BillingAccountModuleImpl
 from app.modules.inquiry.domain.text import InquiryBody, InquirySubject
 from app.modules.inquiry.exceptions import InvalidInquiryBody, InvalidInquirySubject
 from app.modules.inquiry.module import InquiryModuleImpl
-from app.modules.user.domain.keyboard_shortcuts import KeyboardShortcuts
-from app.modules.user.exceptions import InvalidKeyboardShortcuts
-from app.modules.user.module import AccountModuleImpl
-from app.modules.verification.domain.code import VerificationCode
-from app.modules.verification.exceptions import InvalidVerificationCode
-from app.modules.verification.module import VerificationModuleImpl
+from app.modules.user.account.domain.keyboard_shortcuts import KeyboardShortcuts
+from app.modules.user.account.exceptions import InvalidKeyboardShortcuts
+from app.modules.user.account.module import AccountModuleImpl
 
 
 @pytest.mark.parametrize("code", ["12345", "1234567", "１２３４５６", "1234 5", 123456])
@@ -95,7 +95,7 @@ def test_invalid_address_prevents_payment_provider_access(address):
     """Scenario: the billing module enforces the address format without HTTP."""
     # Given: a provider and repository with recorded calls.
     repository, provider = Mock(), Mock()
-    module = BillingAccountModuleImpl(repository, provider)
+    module = BillingAccountModuleImpl(repository, repository, provider)
     # When: the caller submits invalid fields.
     with pytest.raises(InvalidAddress):
         asyncio.run(module.update_profile(1, "request", "a@b.com", "Example", address))

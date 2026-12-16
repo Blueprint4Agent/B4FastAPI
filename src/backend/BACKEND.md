@@ -23,7 +23,12 @@ See the [current request flow and module layout](../../notes/architecture.md).
 
 - `app/common/` holds shared contracts. Each shared resource lives beside its implementation in `app/infrastructure/<resource>/provider.py`.
   Shared and module-specific `infrastructure/` directories own external library calls.
-- Leave module `__init__.py` files empty. Declare only contracts in `module.py` or `module/*.py` constructors.
+- Keep all module package initializers empty. Group related modules under `auth/`, `user/`,
+  `billing/` and `notification/` for navigation only. Each leaf owns its `interface.py`,
+  `module.py` and any required policy, repository and adapter files.
+  Never import a sibling, including its public interface, even within a group.
+  Coordinate modules in use cases. Group-local `common/` cannot import leaves.
+  See the [module layout guide](../../notes/architecture.md#finding-an-implementation).
   For example, credentials require `CredentialRepository` and `PasswordHasher`. Each implementation
   inherits its `Protocol` directly. No registration list is needed.
 - On first use, `app/injection.py` discovers implementations in module files, module infrastructure
@@ -55,7 +60,7 @@ See the [current request flow and module layout](../../notes/architecture.md).
 6. Transport lives in `app/infrastructure/realtime/`. The router encodes frames in `app/http/responses/sse.py`.
 7. `app/workers/` runs workers. Mail workers validate queue payloads, schedule Celery retries
    and pass delivery decisions to `MailDispatchModule`. Notification owns expiry,
-   retry limits, delivery and failure archival. `app/modules/notification/infrastructure/` builds jobs and renders mail.
+   retry limits, delivery and failure archival. `app/modules/notification/outbox/infrastructure/` builds jobs and `notification/common/infrastructure/` renders mail.
 8. Do not scatter direct `os.getenv(...)` usage across routers/use cases/modules
 
 - Shared resources and lifespan
@@ -73,7 +78,7 @@ See the [current request flow and module layout](../../notes/architecture.md).
 3. Use cases combine profile fields with password presence and provider names. Development bootstrap writes the account, login identity and welcome message in one transaction. Operator role changes retain the last-admin lock and audit.
 4. Declare Pydantic models above the endpoints that use them. Group shared HTTP models in `app/routers/common/` by requests, responses (including `PageResponse`) and shared field types. The user domain owns the profile location catalog, license and validation policy. The architecture check rejects imports from the retired services and models packages.
 
-Keep values used by one module in its domain, including `credential/domain/password.py` and `user/domain/nickname.py`. Reserve `common/domain` for values whose rules are shared by multiple modules. User, Identity and Billing validate addresses with the `Email` value in `common/domain` before registration, lookup or payment provider calls. Credential uses the same `Password` policy on signup, login, change and reset. A policy violation returns 422 before digest verification. User applies its Nickname value during signup and profile edits and validates profile locations. Pydantic validates field lengths, collection bounds and code formats before calling the use case. EmailInput builds a shared Email once. Account and billing inputs carry it to the owning module and email repositories unwrap it for SQL. Billing alone trims email whitespace. The HTTP handler returns 422 errors with type, location and message, omitting submitted values and exception context.
+Keep local values in their owning domain and shared group values under the group’s `common/`, as in `auth/credential/domain/password.py` and `user/common/domain/nickname.py`. Reserve `common/domain` for values whose rules are shared by multiple modules. User, Identity and Billing validate addresses with the `Email` value in `common/domain` before registration, lookup or payment provider calls. Credential uses the same `Password` policy on signup, login, change and reset. A policy violation returns 422 before digest verification. User applies its Nickname value during signup and profile edits and validates profile locations. Pydantic validates field lengths, collection bounds and code formats before calling the use case. EmailInput builds a shared Email once. Account and billing inputs carry it to the owning module and email repositories unwrap it for SQL. Billing alone trims email whitespace. The HTTP handler returns 422 errors with type, location and message, omitting submitted values and exception context.
 
 Domain values enforce input rules for direct module calls and HTTP requests. User validates RegionCode and KeyboardShortcuts, including conflicts after resolving platform modifiers. VerificationCode preserves leading zeros and accepts six ASCII digits. InquirySubject and InquiryBody trim input before checking length. Billing validates Address before opening a payment session. HTTP models describe these constraints for OpenAPI and handle request structure.
 
@@ -126,7 +131,7 @@ Domain values enforce input rules for direct module calls and HTTP requests. Use
 1. User resolves requester contacts in a batch and supplies active administrator IDs. Inquiry owns thread access, duplicate requests, reply limits and notification recipients.
 2. Inquiry changes and Inbox items share one transaction. Only committed changes trigger realtime updates.
 
-- `app/usecases/inbox/` and `app/modules/inbox/`
+- `app/usecases/inbox/` and `app/modules/notification/inbox/`
 1. Inbox routes declare their own request and response types and call inbox use cases.
 2. The module maps the existing table in `infrastructure/schema.py`. Queries and updates enforce ownership and visibility. Soft deletion retains the delivery key.
 3. Account and inquiry producers record items in their current transaction. Billing delivery deduplicates before publishing. Read, delete and delivery events follow a successful commit.

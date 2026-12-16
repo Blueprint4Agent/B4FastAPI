@@ -8,8 +8,8 @@ from PIL import Image
 from app.config.runtime import storage_config
 from app.infrastructure.object_storage.base import StorageError, StorageErrorCode
 from app.injection import container
-from app.modules.profile_photo.module import ProfilePhotoModuleImpl
-from app.modules.profile_photo.repository import PhotoPersistenceError, PhotoRepository
+from app.modules.user.profile_photo.module import ProfilePhotoModuleImpl
+from app.modules.user.profile_photo.repository import PhotoPersistenceError, PhotoRepository
 from tests.fixtures.account import request_delete_code
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 

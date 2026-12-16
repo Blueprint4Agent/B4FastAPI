@@ -12,11 +12,12 @@ from app.cli.manage_notifications import retry_notification
 from app.config.runtime import billing_config, mail_config, session_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
-from app.modules.notification.domain.mail import MailDelivery, MailQueue
-from app.modules.notification.domain.outbox import Notice
-from app.modules.notification.infrastructure.repository import notification_id, outbox_cipher
-from app.modules.notification.infrastructure.schema import NotificationRow as Notification
-from app.modules.notification.repository import NotificationRepository
+from app.modules.notification.common.domain.mail import MailDelivery
+from app.modules.notification.outbox.domain.mail import MailQueue
+from app.modules.notification.outbox.domain.outbox import Notice
+from app.modules.notification.outbox.infrastructure.repository import notification_id, outbox_cipher
+from app.modules.notification.outbox.infrastructure.schema import NotificationRow as Notification
+from app.modules.notification.outbox.repository import NotificationRepository
 from app.usecases.notifications.deliver_notifications import deliver_notifications
 from app.usecases.notifications.list_failures import list_failures
 from app.usecases.notifications.queue_notification import queue_notification
@@ -168,7 +169,7 @@ def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
     integration_client, monkeypatch, fail_commit
 ):
     """Scenario: deletion and encrypted recipient commit together; broker outage cannot undo deletion."""
-    from app.modules.user.infrastructure.schema import User
+    from app.modules.user.common.infrastructure.schema import User
     from tests.integration.api.v1.billing.test_billing_integration import login
 
     # Given: a real account with a validated deletion proof, no outbound broker.
@@ -176,7 +177,7 @@ def test_deletion_notice_commits_with_user_removal_and_survives_broker_failure(
     user = integration_client.get("/api/v1/auth/me", headers=headers).json()
     monkeypatch.setattr(mail_config, "EMAIL_ENABLED", True)
     monkeypatch.setattr(
-        "app.modules.verification.module.VerificationModuleImpl.consume_deletion_code",
+        "app.modules.auth.verification.module.VerificationModuleImpl.consume_deletion_code",
         AsyncMock(return_value=None),
     )
     monkeypatch.setattr(

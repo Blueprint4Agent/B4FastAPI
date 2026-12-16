@@ -7,15 +7,15 @@ from sqlalchemy import delete, select
 from app.config.runtime import billing_config, mail_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
-from app.modules.billing.interface import BillingSubscriptionModule
-from app.modules.identity.interface import IdentityModule
-from app.modules.inbox.domain.message import Message
-from app.modules.inbox.infrastructure.repository import SqlInboxRepository
-from app.modules.inbox.infrastructure.schema import InboxRow as InboxNotification
-from app.modules.inbox.interface import InboxModule
-from app.modules.session.interface import SessionModule
-from app.modules.user.infrastructure.schema import User
-from app.modules.user.interface import UserModule
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.auth.session.interface import SessionModule
+from app.modules.billing.subscription.interface import BillingSubscriptionModule
+from app.modules.notification.inbox.domain.message import Message
+from app.modules.notification.inbox.infrastructure.repository import SqlInboxRepository
+from app.modules.notification.inbox.infrastructure.schema import InboxRow as InboxNotification
+from app.modules.notification.inbox.interface import InboxModule
+from app.modules.user.common.infrastructure.schema import User
+from app.modules.user.user.interface import UserModule
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -47,7 +47,7 @@ def test_account_welcome_uses_configured_brand(integration_client, monkeypatch, 
             users = container().resolve(UserModule)
 
             session = container().resolve(SessionModule)
-            from app.modules.oauth.interface import OAuthModule, OAuthProfile
+            from app.modules.auth.oauth.interface import OAuthModule, OAuthProfile
             from app.usecases.oauth.complete_login import CompleteOAuthLogin, Input
 
             oauth = Mock(spec=OAuthModule)
@@ -198,7 +198,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         yield provider
 
     monkeypatch.setattr(
-        "app.modules.billing.module.webhook.BillingWebhookModuleImpl._provider", context
+        "app.modules.billing.webhook.module.BillingWebhookModuleImpl._provider", context
     )
 
     monkeypatch.setattr(
@@ -211,7 +211,7 @@ def test_confirmed_billing_inbox_without_email_is_deduplicated(integration_clien
         async with get_db() as db:
             user = await db.scalar(select(User).where(User.email == email))
         monkeypatch.setattr(
-            "app.modules.billing.infrastructure.repository.SqlBillingRepository.owner_id",
+            "app.modules.billing.webhook.infrastructure.repository.SqlWebhookRepository.owner_id",
             AsyncMock(return_value=user.id),
         )
         payload = {
@@ -328,7 +328,7 @@ def test_selected_actions_are_private_and_deleted_delivery_stays_deduplicated(
 
 def test_inbox_rollback_does_not_publish(integration_client, monkeypatch):
     """Scenario: a failed summary after updating rows rolls back before realtime publication."""
-    from app.modules.inbox.infrastructure.repository import SqlInboxRepository
+    from app.modules.notification.inbox.infrastructure.repository import SqlInboxRepository
     from app.usecases.inbox.get_summary import GetSummary, Input as GetSummaryInput
     from app.usecases.inbox.read_all import Input as ReadAllInput, ReadAll
 

@@ -8,12 +8,12 @@ from sqlalchemy import delete
 from app.config.runtime import billing_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
-from app.modules.billing.repository import BillingRepository
-from app.modules.user.infrastructure.schema import User
+from app.modules.billing.common.repository import CustomerRepository
+from app.modules.user.common.infrastructure.schema import User
 from tests.fixtures.billing_data import SETUP_REQUEST, provider_stub
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 
-billing_repository = container().resolve(BillingRepository)
+billing_repository = container().resolve(CustomerRepository)
 
 
 pytestmark = pytest.mark.primary_data

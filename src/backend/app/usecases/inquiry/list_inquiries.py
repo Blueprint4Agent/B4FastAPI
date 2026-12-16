@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
 from app.modules.inquiry.interface import InquiryModule
-from app.modules.user.interface import UserModule
+from app.modules.user.user.interface import UserModule
 
 from .workflow import with_requesters
 

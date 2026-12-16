@@ -3,11 +3,11 @@ from dataclasses import dataclass
 from app.common.domain.email import Email
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
-from app.modules.authorization.interface import AccessSettings
-from app.modules.identity.interface import IdentityModule
-from app.modules.notification.interface import NotificationModule
-from app.modules.user.interface import UserModule
-from app.modules.verification.interface import VerificationModule
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.auth.verification.interface import VerificationModule
+from app.modules.notification.outbox.interface import NotificationModule
+from app.modules.user.user.interface import UserModule
 
 
 @dataclass(frozen=True, slots=True)

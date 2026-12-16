@@ -10,7 +10,8 @@ from app.common.logging import get_logger
 from app.infrastructure.mail.provider import mail_transport
 from app.infrastructure.observability.task_context import get_task_context
 from app.injection import inject
-from app.modules.notification.interface import MAIL_TASK_NAME, MailDispatchModule, MailJob, MailKind
+from app.modules.notification.common.interface import MAIL_TASK_NAME, MailJob, MailKind
+from app.modules.notification.mail.interface import MailDispatchModule
 from app.workers.app import celery_app
 
 logger = get_logger("app.workers.mail")

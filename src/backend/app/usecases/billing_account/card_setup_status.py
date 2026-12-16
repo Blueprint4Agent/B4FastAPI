@@ -1,10 +1,7 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.billing.interface import (
-    BillingAccountModule,
-    CardStatus,
-)
+from app.modules.billing.account.interface import BillingAccountModule, CardStatus
 
 
 @dataclass(frozen=True, slots=True)

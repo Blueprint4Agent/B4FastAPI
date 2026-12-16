@@ -11,8 +11,8 @@ from app.config.runtime import application_config, billing_config, mail_config, 
 from app.infrastructure.database.provider import transactions
 from app.injection import container
 from app.main import create_app
-from app.modules.billing.domain.provider import PaymentProvider
-from app.modules.billing.exceptions import BillingDisabled
+from app.modules.billing.common.domain.provider import PaymentProvider
+from app.modules.billing.common.exceptions import BillingDisabled
 from app.usecases.account_recovery.request_password_reset import (
     Input as RequestPasswordResetInput,
     RequestPasswordReset,
@@ -148,10 +148,11 @@ def test_oauth_disabled_preserves_state_and_skips_provider(monkeypatch):
     consume = AsyncMock()
     exchange = AsyncMock()
     monkeypatch.setattr(
-        "app.modules.oauth.infrastructure.repository.RedisOAuthStateRepository.consume", consume
+        "app.modules.auth.oauth.infrastructure.repository.RedisOAuthStateRepository.consume",
+        consume,
     )
     monkeypatch.setattr(
-        "app.modules.oauth.infrastructure.provider.HttpOAuthProvider.fetch_identity", exchange
+        "app.modules.auth.oauth.infrastructure.provider.HttpOAuthProvider.fetch_identity", exchange
     )
     # When/Then: a previously issued callback cannot start a provider exchange.
     with pytest.raises(DomainError) as error:

@@ -2,11 +2,12 @@ from collections.abc import AsyncIterable
 from dataclasses import dataclass, field
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.authorization.interface import AccessSettings
-from app.modules.billing.interface import BillingWebhookModule
-from app.modules.inbox.interface import InboxModule
-from app.modules.notification.interface import NotificationModule
-from app.modules.user.interface import AccountModule
+from app.modules.auth.authorization.interface import AccessSettings
+from app.modules.billing.subscription.interface import BillingSubscriptionModule
+from app.modules.billing.webhook.interface import BillingWebhookModule
+from app.modules.notification.inbox.interface import InboxModule
+from app.modules.notification.outbox.interface import NotificationModule
+from app.modules.user.account.interface import AccountModule
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,12 +25,14 @@ class ReceiveWebhook(BaseUseCase[Input, Output]):
     def __init__(
         self,
         billing: BillingWebhookModule,
+        subscriptions: BillingSubscriptionModule,
         accounts: AccountModule,
         inbox: InboxModule,
         mail: NotificationModule,
         access: AccessSettings,
     ):
         self._billing = billing
+        self._subscriptions = subscriptions
         self._accounts = accounts
         self._inbox = inbox
         self._mail = mail
@@ -42,7 +45,8 @@ class ReceiveWebhook(BaseUseCase[Input, Output]):
         user = await self._accounts.notification_recipient(event.user_id)
         if user is None:
             return Output()
-        plan = await self._billing.refresh_from_webhook(event)
+        await self._subscriptions.sync_subscription(event.user_id)
+        plan = await self._billing.notification_plan(event)
         notice = event.notice
         if plan is None or notice is None:
             return Output()

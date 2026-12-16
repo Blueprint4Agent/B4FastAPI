@@ -12,9 +12,9 @@ import pytest
 from app.config.runtime import billing_config, mail_config
 from app.infrastructure.database.provider import get_db
 from app.injection import container
-from app.modules.billing.infrastructure.schema import BillingCustomer
-from app.modules.billing.interface import BillingSubscriptionModule
-from app.modules.notification.domain.mail import MailQueue
+from app.modules.billing.common.infrastructure.schema import BillingCustomer
+from app.modules.billing.subscription.interface import BillingSubscriptionModule
+from app.modules.notification.outbox.domain.mail import MailQueue
 from tests.fixtures.billing_data import SETUP_REQUEST, stripe_object
 from tests.integration.api.v1.billing.test_billing_integration import login
 from tests.integration.api.v1.billing.test_subscription_integration import (
@@ -598,7 +598,9 @@ def test_billing_mail_deduplicates_and_ignores_obsolete_plan_event(
     """Scenario: duplicate starts and plan events queue once; delayed obsolete changes queue nothing."""
     from sqlalchemy import select
 
-    from app.modules.notification.infrastructure.schema import NotificationRow as Notification
+    from app.modules.notification.outbox.infrastructure.schema import (
+        NotificationRow as Notification,
+    )
 
     # Given: real DB outbox and signed events, without broker or SMTP I/O.
     _provider, state = managed
@@ -662,7 +664,9 @@ def test_late_initial_invoice_does_not_announce_a_later_plan(
     """Scenario: a delayed initial invoice cannot label a later subscription plan as newly purchased."""
     from sqlalchemy import select
 
-    from app.modules.notification.infrastructure.schema import NotificationRow as Notification
+    from app.modules.notification.outbox.infrastructure.schema import (
+        NotificationRow as Notification,
+    )
 
     # Given: the customer has already changed from monthly to annual.
     _provider, state = managed
@@ -715,8 +719,10 @@ def test_same_second_plan_events_keep_distinct_identity_and_customer_locale(
     from sqlalchemy import select
 
     from app.config.runtime import session_config
-    from app.modules.notification.infrastructure.repository import outbox_cipher
-    from app.modules.notification.infrastructure.schema import NotificationRow as Notification
+    from app.modules.notification.outbox.infrastructure.repository import outbox_cipher
+    from app.modules.notification.outbox.infrastructure.schema import (
+        NotificationRow as Notification,
+    )
 
     # Given: provider preference survives independently of subscription/invoice metadata.
     provider, state = managed
@@ -768,8 +774,10 @@ def test_cancellation_notice_requires_no_replacement_subscription(
     from sqlalchemy import select
 
     from app.config.runtime import session_config
-    from app.modules.notification.infrastructure.repository import outbox_cipher
-    from app.modules.notification.infrastructure.schema import NotificationRow as Notification
+    from app.modules.notification.outbox.infrastructure.repository import outbox_cipher
+    from app.modules.notification.outbox.infrastructure.schema import (
+        NotificationRow as Notification,
+    )
 
     # Given: a signed cancellation completion and an optional replacement subscription.
     provider, _state = managed
@@ -815,7 +823,7 @@ def test_cancellation_notice_requires_no_replacement_subscription(
 def test_sync_rejects_foreign_subscription_without_overwriting_snapshot(
     integration_client, managed, field, value
 ):
-    from app.modules.billing.exceptions import SessionNotFound
+    from app.modules.billing.common.exceptions import SessionNotFound
     from app.usecases.billing_subscription.sync_subscription import sync_subscription
 
     # Given: a stored plan and an inconsistent provider response.
@@ -916,7 +924,7 @@ def test_webhook_body_limit_and_configuration(integration_client, managed, monke
 def test_webhook_ignores_unknown_and_inactive_owners(integration_client, managed, monkeypatch):
     from sqlalchemy import select, update
 
-    from app.modules.user.infrastructure.schema import User
+    from app.modules.user.common.infrastructure.schema import User
 
     provider, _ = managed
     ready(integration_client)
@@ -957,7 +965,7 @@ def test_reconciliation_selects_only_stale_mapped_customers_in_order(
     from datetime import timedelta
 
     billing = container().resolve(BillingSubscriptionModule)
-    from app.modules.user.infrastructure.schema import User
+    from app.modules.user.common.infrastructure.schema import User
     from app.usecases.billing_subscription.reconcile_subscriptions import reconcile_subscriptions
 
     sync = AsyncMock()

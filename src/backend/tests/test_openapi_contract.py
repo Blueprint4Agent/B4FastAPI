@@ -20,7 +20,7 @@ from app.http.openapi import register_openapi_contracts, swagger_schema
 from app.http.responses.sse import encode_sse_event
 from app.infrastructure.realtime.events import build_realtime_event
 from app.main import ReadinessResponse, create_app
-from app.modules.user.exceptions import ProfileUpdateFailed
+from app.modules.user.account.exceptions import ProfileUpdateFailed
 from app.routers.v1 import my_account
 from app.routers.v1.events import RealtimeStreamEvent
 
@@ -346,8 +346,8 @@ def error_app():
 
 def test_same_error_code_preserves_specific_messages(error_app):
     """Scenario: two credential failures share a status and code but explain different causes."""
-    from app.modules.authorization.exceptions import CredentialsRequired
-    from app.modules.session.exceptions import InvalidAccessToken
+    from app.modules.auth.authorization.exceptions import CredentialsRequired
+    from app.modules.auth.session.exceptions import InvalidAccessToken
 
     # Given: either failure can reach the same HTTP boundary.
     @error_app.get("/test/credentials")

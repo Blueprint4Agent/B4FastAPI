@@ -5,7 +5,7 @@ import pytest
 
 from app.config.runtime import mail_config, redis_config
 from app.injection import container
-from app.modules.notification.domain.mail import MailQueue
+from app.modules.notification.outbox.domain.mail import MailQueue
 from tests.fixtures.credentials import stored_digest
 from tests.fixtures.payload_data import build_login_payload, build_signup_payload
 

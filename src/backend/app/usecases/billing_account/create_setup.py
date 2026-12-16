@@ -1,10 +1,8 @@
 from dataclasses import dataclass
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
-from app.modules.billing.interface import (
-    BillingAccountModule,
-    HostedSetup,
-)
+from app.modules.billing.account.interface import BillingAccountModule
+from app.modules.billing.common.interface import HostedSetup
 
 
 @dataclass(frozen=True, slots=True)

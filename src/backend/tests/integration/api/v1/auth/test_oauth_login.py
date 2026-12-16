@@ -13,12 +13,12 @@ from app.config.runtime import oauth_config, redis_config
 from app.http.responses.cookies import refresh_cookie_names
 from app.infrastructure.database.provider import get_db
 from app.injection import container
-from app.modules.identity.infrastructure.schema import AuthIdentity
-from app.modules.inbox.infrastructure.schema import InboxRow as InboxNotification
-from app.modules.inbox.module import InboxModuleImpl
-from app.modules.notification.domain.mail import MailQueue
-from app.modules.session.infrastructure.repository import RedisSessionRepository
-from app.modules.user.infrastructure.schema import User
+from app.modules.auth.identity.infrastructure.schema import AuthIdentity
+from app.modules.auth.session.infrastructure.repository import RedisSessionRepository
+from app.modules.notification.inbox.infrastructure.schema import InboxRow as InboxNotification
+from app.modules.notification.inbox.module import InboxModuleImpl
+from app.modules.notification.outbox.domain.mail import MailQueue
+from app.modules.user.common.infrastructure.schema import User
 from tests.fixtures.payload_data import build_signup_payload
 
 pytestmark = pytest.mark.primary_data
@@ -33,7 +33,7 @@ def oauth(monkeypatch):
         monkeypatch.setattr(oauth_config, f"OAUTH_{provider}_CLIENT_ID", "client")
         monkeypatch.setattr(oauth_config, f"OAUTH_{provider}_CLIENT_SECRET", "secret")
     http, welcome = Mock(), AsyncMock()
-    monkeypatch.setattr("app.modules.oauth.infrastructure.provider.urlopen", http)
+    monkeypatch.setattr("app.modules.auth.oauth.infrastructure.provider.urlopen", http)
     monkeypatch.setattr(container().resolve(MailQueue), "enqueue_welcome", welcome)
     return http, welcome
 

@@ -3,9 +3,9 @@ from datetime import datetime
 
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
 from app.injection import transactional
-from app.modules.credential.interface import CredentialModule
-from app.modules.identity.interface import IdentityModule
-from app.modules.user.interface import AccountModule, ProfileChanges, ProfileInfo
+from app.modules.auth.credential.interface import CredentialModule
+from app.modules.auth.identity.interface import IdentityModule
+from app.modules.user.account.interface import AccountModule, ProfileChanges, ProfileInfo
 
 
 @dataclass(frozen=True, slots=True)
