@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from app.modules.billing.common.domain.inputs import BillingInputs
 from app.modules.billing.common.domain.records import BillingEvent, Customer, SubscriptionData
 from app.modules.billing.webhook.exceptions import WebhookInvalid
 
@@ -16,7 +17,7 @@ class PlanNotice:
 
 
 class WebhookPolicy:
-    MAX_BYTES = 262144
+    MAX_BYTES = BillingInputs.webhook_max_bytes
 
     @staticmethod
     def customer(event: BillingEvent, livemode: bool) -> str | None:

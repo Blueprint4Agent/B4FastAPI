@@ -22,7 +22,7 @@ from app.config.runtime import (
 from app.http.exception_handlers import register_exception_handlers
 from app.http.frontend import mount_frontend, validate_frontend_path
 from app.http.middleware import PrefixPathMiddleware
-from app.http.openapi import register_openapi_contracts, swagger_schema
+from app.http.openapi import register_openapi_contracts
 from app.infrastructure.database.migrations import run_startup_schema_migrations
 from app.infrastructure.database.provider import dispose_db, init_db
 from app.infrastructure.mail.provider import mail_transport
@@ -192,7 +192,6 @@ def create_app() -> FastAPI:
         title=application_config.APP_NAME,
         version="0.1.0",
         lifespan=lifespan,
-        swagger_ui_parameters={"url": "./docs/openapi.json"},
         docs_url="/docs" if application_config.SWAGGER_ENABLED else None,
         redoc_url="/redoc" if application_config.SWAGGER_ENABLED else None,
         openapi_url="/openapi.json" if application_config.SWAGGER_ENABLED else None,
@@ -266,12 +265,6 @@ def create_app() -> FastAPI:
         return await client_config(
             app.state.bootstrap_user.id if app.state.bootstrap_user else None
         )
-
-    if app.docs_url:
-
-        @app.get("/docs/openapi.json", include_in_schema=False)
-        async def swagger_openapi():
-            return swagger_schema(app)
 
     setup_metrics(app)
     setup_tracing(app)

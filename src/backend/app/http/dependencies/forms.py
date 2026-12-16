@@ -17,5 +17,8 @@ def validate_password_form(model: type[FormModel], form: OAuth2PasswordRequestFo
     except ValidationError as exc:
         errors = exc.errors(include_input=False, include_url=False)
         for error in errors:
-            error["loc"] = ("body", *error["loc"])
+            location = error["loc"]
+            if location[:1] == ("email",):
+                location = ("username", *location[1:])
+            error["loc"] = ("body", *location)
         raise RequestValidationError(errors) from exc

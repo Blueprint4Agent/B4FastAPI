@@ -58,7 +58,6 @@ router = APIRouter(dependencies=[Depends(no_store)])
     response_model=BillingInvoicesResponse,
     responses=error_responses(
         *INVOICE_ERRORS,
-        client_group="Billing",
     ),
 )
 @observe_service("billing.invoices")
@@ -80,7 +79,6 @@ async def billing_invoices(
     response_model=BillingInvoiceDetail,
     responses=error_responses(
         *INVOICE_ERRORS,
-        client_group="Billing",
     ),
 )
 @observe_service("billing.invoice_detail")

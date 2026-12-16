@@ -35,7 +35,6 @@ router = APIRouter()
 @router.get(
     "/config",
     response_model=BillingConfigResponse,
-    responses=error_responses(client_group="Billing"),
 )
 @inject
 async def billing_config(response: Response, current_user: CurrentUser, *, operation: GetConfig):
@@ -46,9 +45,7 @@ async def billing_config(response: Response, current_user: CurrentUser, *, opera
 @router.get(
     "/plans",
     response_model=BillingPlansResponse,
-    responses=error_responses(
-        "BILLING_UNAVAILABLE", "BILLING_PLAN_UNAVAILABLE", client_group="Billing"
-    ),
+    responses=error_responses("BILLING_UNAVAILABLE", "BILLING_PLAN_UNAVAILABLE"),
 )
 @observe_service("billing.plans")
 @inject

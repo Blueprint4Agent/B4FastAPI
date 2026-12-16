@@ -130,7 +130,7 @@ def test_both_login_formats_share_email_type_and_safe_validation(sample_user):
         # Then: both requests stop before login and never echo credentials.
         assert response.status_code == 422
         assert {tuple(item["loc"]) for item in response.json()["detail"]} == {
-            ("body", "email"),
+            ("body", field),
             ("body", "password"),
         }
         assert "Bad123!" not in response.text

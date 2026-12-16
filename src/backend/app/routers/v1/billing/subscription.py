@@ -72,7 +72,6 @@ router = APIRouter(dependencies=[Depends(no_store)])
         *BILLING_ERRORS,
         "BILLING_RECONCILIATION_REQUIRED",
         "BILLING_NOT_FOUND",
-        client_group="Billing",
     ),
 )
 @observe_service("billing.subscription")
@@ -90,7 +89,6 @@ async def subscription(current_user: CurrentUser, *, operation: GetSubscription)
         "BILLING_RECONCILIATION_REQUIRED",
         "BILLING_PLAN_UNAVAILABLE",
         "BILLING_CHECKOUT_CONFLICT",
-        client_group="Billing",
     ),
 )
 @observe_service("billing.create_checkout")
@@ -110,7 +108,6 @@ async def create_checkout(
         *BILLING_ERRORS,
         "BILLING_RECONCILIATION_REQUIRED",
         "BILLING_NOT_FOUND",
-        client_group="Billing",
     ),
 )
 @observe_service("billing.checkout_status")
@@ -133,7 +130,6 @@ async def checkout_status(
         "BILLING_PLAN_UNAVAILABLE",
         "BILLING_CHANGE_CONFLICT",
         "BILLING_NOT_FOUND",
-        client_group="Billing",
     ),
 )
 @observe_service("billing.change_subscription")

@@ -6,7 +6,17 @@ this document covers behavior that TypeScript generation cannot express.
 
 ## Ownership and regeneration
 
-During this transition, FastAPI route/model declarations are the authoring source.
+FastAPI route and model declarations define one contract. Swagger UI and ReDoc
+read `/openapi.json`. The exporter uses the same schema, including named error
+examples. Each operation lists its declared failures and credential errors.
+Changing examples on an existing operation requires a coordinated client update.
+
+The billing webhook consumes the original signed JSON bytes and the configured
+provider signature header. It does not deserialize a client request model.
+CSRF bootstrap requires both HttpOnly refresh cookies and `X-CSRF-Bootstrap: 1`.
+Validation errors identify the submitted field (`username` for the OAuth token
+form and `email` for JSON login).
+
 Do not edit `src/contracts/openapi.json` or `src/frontend/src/api/generated/openapi.ts` manually.
 The export uses OpenAPI 3.1 and the current API version `0.1.0`; it does not start
 the lifespan, run migrations, or connect to DB/Redis. The exported title is fixed

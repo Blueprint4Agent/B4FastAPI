@@ -46,9 +46,7 @@ REDIRECT_HEADERS = {
 @router.get(
     "/oauth/providers",
     response_model=OAuthProvidersResponse,
-    responses=error_responses(
-        "LOGIN_DISABLED", "OAUTH_PROVIDER_CONFIG_INVALID", client_codes=OAUTH_ERRORS
-    ),
+    responses=error_responses("LOGIN_DISABLED", "OAUTH_PROVIDER_CONFIG_INVALID"),
 )
 @inject
 async def oauth_providers(*, operation: ListProviders) -> OAuthProvidersResponse:

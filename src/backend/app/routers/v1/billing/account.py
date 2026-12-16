@@ -99,9 +99,7 @@ router = APIRouter(dependencies=[Depends(no_store)])
     "/setup-sessions",
     response_model=BillingSetupResponse,
     status_code=status.HTTP_201_CREATED,
-    responses=error_responses(
-        *BILLING_ERRORS, "BILLING_RECONCILIATION_REQUIRED", client_group="Billing"
-    ),
+    responses=error_responses(*BILLING_ERRORS, "BILLING_RECONCILIATION_REQUIRED"),
 )
 @observe_service("billing.create_setup")
 @inject
@@ -114,7 +112,7 @@ async def create_setup(
 @router.get(
     "/setup-sessions/{session_id}",
     response_model=BillingSetupStatusResponse,
-    responses=error_responses(*BILLING_ERRORS, "BILLING_NOT_FOUND", client_group="Billing"),
+    responses=error_responses(*BILLING_ERRORS, "BILLING_NOT_FOUND"),
 )
 @observe_service("billing.setup_status")
 @inject
@@ -130,7 +128,7 @@ async def setup_status(
 @router.get(
     "/payment-methods",
     response_model=BillingPaymentMethodsResponse,
-    responses=error_responses(*BILLING_ERRORS, client_group="Billing"),
+    responses=error_responses(*BILLING_ERRORS),
 )
 @observe_service("billing.list_payment_methods")
 @inject
@@ -152,9 +150,7 @@ async def list_payment_methods(
 @router.get(
     "/profile",
     response_model=BillingProfileResponse,
-    responses=error_responses(
-        *BILLING_ERRORS, "BILLING_RECONCILIATION_REQUIRED", client_group="Billing"
-    ),
+    responses=error_responses(*BILLING_ERRORS, "BILLING_RECONCILIATION_REQUIRED"),
 )
 @observe_service("billing.profile")
 @inject
@@ -169,7 +165,6 @@ async def billing_profile(current_user: CurrentUser, *, operation: GetProfile):
         *BILLING_ERRORS,
         "BILLING_RECONCILIATION_REQUIRED",
         "BILLING_NOT_FOUND",
-        client_group="Billing",
     ),
 )
 @observe_service("billing.update_profile")
@@ -198,7 +193,6 @@ async def update_billing_profile(
         "BILLING_NOT_FOUND",
         "BILLING_RECONCILIATION_REQUIRED",
         "BILLING_METHOD_REQUIRED",
-        client_group="Billing",
     ),
 )
 @observe_service("billing.manage_method")
@@ -225,7 +219,6 @@ async def manage_billing_method(
         *BILLING_ERRORS,
         "BILLING_RECONCILIATION_REQUIRED",
         "BILLING_PLAN_UNAVAILABLE",
-        client_group="Billing",
     ),
 )
 @observe_service("billing.create_card_setup")
@@ -241,7 +234,7 @@ async def create_card_setup(
 @router.get(
     "/card-setups/{intent_id}",
     response_model=BillingCardSetupStatus,
-    responses=error_responses(*BILLING_ERRORS, "BILLING_NOT_FOUND", client_group="Billing"),
+    responses=error_responses(*BILLING_ERRORS, "BILLING_NOT_FOUND"),
 )
 @observe_service("billing.card_setup_status")
 @inject

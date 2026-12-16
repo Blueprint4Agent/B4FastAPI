@@ -99,7 +99,6 @@ VERIFY_CODE_ERRORS = (
     "PASSWORD_CHANGE_CODE_INVALID",
     "PASSWORD_CHANGE_FAILED",
 )
-PASSWORD_CLIENT_CODES = (*REQUEST_CODE_ERRORS, *VERIFY_CODE_ERRORS)
 
 READ_PHOTO_ERRORS = ("PROFILE_PHOTO_NOT_FOUND", "PROFILE_PHOTO_UNAVAILABLE")
 WRITE_PHOTO_ERRORS = ("PROFILE_PHOTO_CONFLICT", "PROFILE_UPDATE_FAILED")
@@ -138,8 +137,6 @@ async def update_me(
     response_model=VerificationCodeResponse,
     responses=error_responses(
         *REQUEST_CODE_ERRORS,
-        client_codes=PASSWORD_CLIENT_CODES,
-        client_api_key=True,
     ),
 )
 @inject
@@ -157,8 +154,6 @@ async def request_password_change_code(
     response_model=MessageResponse,
     responses=error_responses(
         *VERIFY_CODE_ERRORS,
-        client_codes=PASSWORD_CLIENT_CODES,
-        client_api_key=True,
     ),
 )
 @inject
@@ -176,7 +171,6 @@ async def verify_password_change_code(
         *EMAIL_ACCESS_ERRORS,
         "ACCOUNT_DELETE_CODE_INVALID",
         "ACCOUNT_DELETE_FAILED",
-        client_api_key=True,
     ),
 )
 @inject
@@ -195,8 +189,6 @@ async def verify_deletion_code(
         "INVALID_CREDENTIALS",
         "PASSWORD_CHANGE_CODE_INVALID",
         "PASSWORD_CHANGE_FAILED",
-        client_codes=PASSWORD_CLIENT_CODES,
-        client_api_key=True,
     ),
 )
 @inject

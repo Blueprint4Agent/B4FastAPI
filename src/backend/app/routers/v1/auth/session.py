@@ -67,6 +67,17 @@ async def logout(
 @router.get(
     "/csrf",
     response_model=CsrfTokenResponse,
+    openapi_extra={
+        "security": [{"RefreshTokenCookie": [], "RefreshSessionCookie": []}],
+        "parameters": [
+            {
+                "name": "X-CSRF-Bootstrap",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string", "enum": ["1"]},
+            }
+        ],
+    },
     description="Returns the current refresh session's CSRF token. Requires valid refresh "
     "cookies and X-CSRF-Bootstrap: 1. Does not renew the session. Never cache this response.",
     responses=error_responses("LOGIN_DISABLED", "INVALID_TOKEN", "CSRF_INVALID"),
@@ -75,7 +86,7 @@ async def logout(
 async def csrf_token(
     cookies: CurrentRefreshCookies,
     response: Response,
-    x_csrf_bootstrap: str | None = Header(default=None),
+    request: Request,
     *,
     operation: BootstrapCsrf,
 ) -> CsrfTokenResponse:
@@ -85,7 +96,7 @@ async def csrf_token(
             BootstrapCsrfInput(
                 session_id=cookies.session_id,
                 token=cookies.token,
-                requested=x_csrf_bootstrap == "1",
+                requested=request.headers.get("X-CSRF-Bootstrap") == "1",
             )
         )
     ).token

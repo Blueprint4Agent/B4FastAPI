@@ -1,6 +1,5 @@
 """Expose transport contracts that do not use ordinary JSON response models."""
 
-from copy import deepcopy
 from http import HTTPStatus
 from typing import Any, Literal
 
@@ -13,6 +12,7 @@ from pydantic import BaseModel, Field, create_model
 from app.common.events import RealtimeEvent
 from app.http.dependencies.authentication import get_current_session_user, get_current_user
 from app.http.exception_handlers import HTTP_ERRORS, INTERNAL_ERROR
+from app.http.responses.cookies import refresh_cookie_names
 
 
 class ErrorDetail(BaseModel):
@@ -64,48 +64,25 @@ _BEARER_ERRORS = ("INVALID_TOKEN", "USER_NOT_FOUND", "INSUFFICIENT_ROLE")
 _API_KEY_ERRORS = ("API_KEY_INVALID", "API_KEY_USER_MISMATCH")
 
 
-def error_responses(
-    *declared: str,
-    client_codes: tuple[str, ...] = (),
-    client_group: str | None = None,
-    client_api_key: bool = False,
-) -> dict[int, dict[str, Any]]:
-    """Describe public errors and any additional models required by the pinned client."""
-    shared = _group_codes(client_group) if client_group else client_codes
-    variants = (*shared, *declared)
-    groups = [_API_KEY_ERRORS, variants] if client_api_key else [variants]
-    return _responses(groups, declared)
-
-
-def _responses(
-    groups: list[tuple[str, ...]], examples: tuple[str, ...]
-) -> dict[int, dict[str, Any]]:
+def error_responses(*codes: str) -> dict[int, dict[str, Any]]:
+    """Group declared failures by status and keep one example for each code."""
     result: dict[int, dict[str, Any]] = {}
-    for group in groups:
-        seen = set()
-        for code in group:
-            spec = HTTP_ERRORS[code]
-            number = spec.status
-            if number in seen:
-                continue
-            seen.add(number)
-            model = _MODELS[spec.group]
-            if number in result:
-                result[number]["model"] |= model
-                result[number].pop("content", None)
-                continue
+    for code in codes:
+        spec = HTTP_ERRORS[code]
+        number = spec.status
+        model = _MODELS[spec.group]
+        if number not in result:
             description = {413: "Content Too Large", 422: "Unprocessable Content"}.get(
                 number
             ) or HTTPStatus(number).phrase
             result[number] = {
                 "model": model,
                 "description": description,
-                "content": {"application/json": {"example": _example(code)}},
+                "content": {"application/json": {"examples": {}}},
             }
-    for code in dict.fromkeys(examples):
-        response = result[HTTP_ERRORS[code].status]
-        media = response.setdefault("content", {}).setdefault("application/json", {})
-        media.setdefault("examples", {})[code] = {
+        else:
+            result[number]["model"] |= model
+        result[number]["content"]["application/json"]["examples"][code] = {
             "summary": code,
             "value": _example(code),
         }
@@ -116,22 +93,17 @@ def _add_auth_responses(route: APIRoute) -> None:
     """Follow nested dependencies, including admin and directory permission checks."""
     dependencies = get_flat_dependant(route.dependant, skip_repeats=True).dependencies
     calls = [dep.call for dep in dependencies]
-    accepts_api_key = get_current_user in calls
-    if accepts_api_key:
-        groups = [_BEARER_ERRORS, _API_KEY_ERRORS]
+    if get_current_user in calls:
+        auth = error_responses(*_BEARER_ERRORS, *_API_KEY_ERRORS)
     elif get_current_session_user in calls:
-        groups = [_BEARER_ERRORS]
+        auth = error_responses(*_BEARER_ERRORS)
     else:
         return
 
-    auth = _responses(groups, tuple(code for group in groups for code in group))
     for number, response in auth.items():
         existing = route.responses.get(number)
         if existing:
             media = response["content"]["application/json"]
-            # The pinned client omits a single example for overlapping credential groups.
-            if accepts_api_key or existing.get("model") != response["model"]:
-                media.pop("example", None)
             if existing.get("model"):
                 response["model"] |= existing["model"]
             public = existing.get("content", {}).get("application/json", {}).get("examples", {})
@@ -144,41 +116,6 @@ def _add_auth_responses(route: APIRoute) -> None:
             type_=response["model"],
             mode="serialization",
         )
-
-
-def swagger_schema(app: FastAPI) -> dict[str, Any]:
-    """Use FastAPI response examples without the generated client's compatibility groups."""
-    docs = deepcopy(app.openapi())
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
-        for method in route.methods:
-            operation = docs["paths"].get(route.path_format, {}).get(method.lower())
-            if not operation:
-                continue
-            visible = operation["responses"]
-            for number, response in route.responses.items():
-                if not isinstance(number, int) or number < 400:
-                    continue
-                examples = response.get("content", {}).get("application/json", {}).get("examples")
-                media = visible[str(number)]["content"]["application/json"]
-                if examples:
-                    media.pop("example", None)
-                    media["examples"] = deepcopy(examples)
-                elif number == 500:
-                    media.pop("example", None)
-                    media["schema"] = {"$ref": "#/components/schemas/InternalErrorResponse"}
-                elif "example" in media:
-                    del visible[str(number)]
-            failure = visible.get("500")
-            if failure:
-                media = failure["content"]["application/json"]
-                media.pop("example", None)
-                media.setdefault("examples", {})["INTERNAL_ERROR"] = {
-                    "summary": "INTERNAL_ERROR",
-                    "value": INTERNAL_ERROR.copy(),
-                }
-    return docs
 
 
 class InternalErrorResponse(BaseModel):
@@ -198,6 +135,10 @@ def register_openapi_contracts(app: FastAPI, stream_event: type[BaseModel]) -> N
         if app.openapi_schema is not None:
             return app.openapi_schema
         schema = original_openapi()
+        schemes = schema.setdefault("components", {}).setdefault("securitySchemes", {})
+        token, session = refresh_cookie_names()
+        schemes["RefreshTokenCookie"] = {"type": "apiKey", "in": "cookie", "name": token}
+        schemes["RefreshSessionCookie"] = {"type": "apiKey", "in": "cookie", "name": session}
         schemas = schema.setdefault("components", {}).setdefault("schemas", {})
         for model in (RealtimeEvent, stream_event, InternalErrorResponse):
             model_schema = model.model_json_schema(
@@ -214,14 +155,15 @@ def register_openapi_contracts(app: FastAPI, stream_event: type[BaseModel]) -> N
             for method, operation in path.items():
                 if method not in {"get", "post", "put", "patch", "delete", "head", "options"}:
                     continue
-                # Named examples belong to Swagger. Keep the published client examples unchanged.
-                for entry in operation["responses"].values():
-                    entry.get("content", {}).get("application/json", {}).pop("examples", None)
                 response = operation["responses"].setdefault(
                     str(status.HTTP_500_INTERNAL_SERVER_ERROR),
                     {"description": "Unexpected server error"},
                 )
                 content = response.setdefault("content", {}).setdefault("application/json", {})
+                content.setdefault("examples", {})["INTERNAL_ERROR"] = {
+                    "summary": "INTERNAL_ERROR",
+                    "value": INTERNAL_ERROR.copy(),
+                }
                 previous = content.get("schema")
                 content["schema"] = (
                     {"anyOf": [previous, internal_ref]} if previous else internal_ref

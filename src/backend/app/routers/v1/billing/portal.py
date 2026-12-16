@@ -31,7 +31,6 @@ router = APIRouter(dependencies=[Depends(no_store)])
         "BILLING_UNAVAILABLE",
         "BILLING_PLAN_UNAVAILABLE",
         "BILLING_RECONCILIATION_REQUIRED",
-        client_group="Billing",
     ),
 )
 @observe_service("billing.portal")

@@ -16,7 +16,7 @@ from app.http.dependencies.authentication import (
     get_current_user,
 )
 from app.http.exception_handlers import register_exception_handlers
-from app.http.openapi import register_openapi_contracts, swagger_schema
+from app.http.openapi import register_openapi_contracts
 from app.http.responses.sse import encode_sse_event
 from app.infrastructure.realtime.events import build_realtime_event
 from app.main import ReadinessResponse, create_app
@@ -168,7 +168,7 @@ def test_domain_and_unexpected_errors_preserve_both_envelopes(
     assert unexpected.json()["error"] == "INTERNAL_ERROR"
     response = contract_app.openapi()["paths"]["/api/v1/auth/me"]["patch"]["responses"]["500"]
     assert len(response["content"]["application/json"]["schema"]["anyOf"]) == 2
-    paths = client.get("/docs/openapi.json").json()["paths"]
+    paths = client.get("/openapi.json").json()["paths"]
     examples = paths["/api/v1/auth/me"]["patch"]["responses"]["500"]["content"]["application/json"][
         "examples"
     ]
@@ -190,7 +190,7 @@ def test_auth_responses_follow_dependencies_without_route_declarations(principal
         return {}
 
     register_openapi_contracts(app, RealtimeStreamEvent)
-    paths = swagger_schema(app)["paths"]
+    paths = app.openapi()["paths"]
     responses = paths["/protected"]["get"]["responses"]
     assert {"401", "403", "404"}.isdisjoint(paths["/public"]["get"]["responses"])
     expected = {"401": {"INVALID_TOKEN"}, "403": {"INSUFFICIENT_ROLE"}, "404": {"USER_NOT_FOUND"}}
@@ -203,7 +203,7 @@ def test_auth_responses_follow_dependencies_without_route_declarations(principal
 
 def test_swagger_common_failures_match_endpoint_security(contract_app):
     """All public operations describe unexpected errors and their own credential failures."""
-    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
     for path, methods in paths.items():
         for method, operation in methods.items():
             responses = operation["responses"]
@@ -249,27 +249,29 @@ def test_sse_data_matches_typed_event_contract(event_type):
 
 def test_photo_errors_match_each_transport(contract_app):
     """Query failures and invalid uploads have different 422 envelopes."""
-    for schema in (contract_app.openapi(), swagger_schema(contract_app)):
-        photo = schema["paths"]["/api/v1/auth/me/photo"]
-        read = photo["get"]["responses"]
-        upload = photo["put"]["responses"]
-        delete = photo["delete"]["responses"]
-        assert read["422"]["content"]["application/json"]["schema"]["$ref"].endswith(
-            "/HTTPValidationError"
-        )
-        assert upload["422"]["content"]["application/json"]["schema"]["$ref"].endswith(
-            "/AuthErrorResponse"
-        )
-        assert upload["413"]["description"] == "Content Too Large"
-        assert upload["422"]["description"] == "Unprocessable Content"
-        assert "413" not in read and "413" not in delete and "422" not in delete
+    photo = contract_app.openapi()["paths"]["/api/v1/auth/me/photo"]
+    read = photo["get"]["responses"]
+    upload = photo["put"]["responses"]
+    delete = photo["delete"]["responses"]
+    assert read["422"]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "/HTTPValidationError"
+    )
+    assert upload["422"]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "/AuthErrorResponse"
+    )
+    assert upload["413"]["description"] == "Content Too Large"
+    assert upload["422"]["description"] == "Unprocessable Content"
+    assert "413" not in read and "413" not in delete and "422" not in delete
 
 
 def test_json_requests_reject_unknown_fields_and_document_patch(contract_app):
     """All JSON bodies, including optional refresh, use a closed request model."""
     spec = contract_app.openapi()
     schemas = spec["components"]["schemas"]
-    for methods in spec["paths"].values():
+    for path, methods in spec["paths"].items():
+        if path == "/api/v1/billing/webhook":
+            # Provider-signed events are raw JSON, not an application request model.
+            continue
         for operation in methods.values():
             content = operation.get("requestBody", {}).get("content", {})
             if "application/json" not in content:
@@ -304,8 +306,9 @@ def test_named_acknowledgements(contract_app):
 
 def test_workflow_and_nested_authentication_errors_are_documented(contract_app):
     client = TestClient(contract_app)
-    assert "./docs/openapi.json" in client.get("/docs").text
-    paths = client.get("/docs/openapi.json").json()["paths"]
+    assert "url: '/openapi.json'" in client.get("/docs").text
+    assert client.get("/openapi.json").json() == contract_app.openapi()
+    paths = client.get("/openapi.json").json()["paths"]
 
     def codes(path, method, status):
         response = paths["/api/v1/auth/" + path][method]["responses"][status]
@@ -318,13 +321,26 @@ def test_workflow_and_nested_authentication_errors_are_documented(contract_app):
     assert codes("me/password/code", "post", "401") == {"INVALID_TOKEN", "INVALID_CREDENTIALS"}
     assert "413" not in paths["/api/v1/auth/me/photo"]["get"]["responses"]
     assert "413" not in paths["/api/v1/auth/me/photo"]["delete"]["responses"]
-    canonical = contract_app.openapi()["paths"]["/api/v1/auth/login"]["post"]["responses"]
-    assert "examples" not in canonical["403"]["content"]["application/json"]
+
+
+def test_csrf_requires_both_cookies_and_bootstrap_header(contract_app):
+    schema = contract_app.openapi()
+    csrf = schema["paths"]["/api/v1/auth/csrf"]["get"]
+    assert csrf["security"] == [{"RefreshTokenCookie": [], "RefreshSessionCookie": []}]
+    schemes = schema["components"]["securitySchemes"]
+    for key, name in (
+        ("RefreshTokenCookie", "template_refresh_token"),
+        ("RefreshSessionCookie", "template_refresh_sid"),
+    ):
+        assert schemes[key] == {"in": "cookie", "type": "apiKey", "name": name}
+    (header,) = csrf["parameters"]
+    assert header["in"] == "header" and header["name"] == "X-CSRF-Bootstrap"
+    assert header["required"] and header["schema"]["enum"] == ["1"]
 
 
 def test_billing_catalog_swagger_errors(contract_app):
     # Given/When: the two catalog endpoints have different failure paths.
-    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
     settings = paths["/api/v1/billing/config"]["get"]["responses"]
     plans = paths["/api/v1/billing/plans"]["get"]["responses"]
     # Then: only the remote operation advertises provider failures.
@@ -337,7 +353,7 @@ def test_billing_catalog_swagger_errors(contract_app):
 
 def test_billing_account_swagger_errors(contract_app):
     # Given: a payment method change and a read-only method list.
-    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
     methods = paths["/api/v1/billing/payment-methods"]
     change = paths["/api/v1/billing/payment-methods/{method_id}"]
     # Then: only changes can conflict with a subscription.
@@ -349,7 +365,7 @@ def test_billing_account_swagger_errors(contract_app):
 
 
 def test_subscription_conflicts_are_specific_to_the_operation(contract_app):
-    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
 
     def conflicts(path):
         response = paths["/api/v1/billing/" + path]["post"]["responses"]["409"]
@@ -366,7 +382,7 @@ def test_subscription_conflicts_are_specific_to_the_operation(contract_app):
 
 
 def test_invoice_and_portal_swagger_errors(contract_app):
-    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
     for path in ("invoices", "invoices/{invoice_id}"):
         responses = paths["/api/v1/billing/" + path]["get"]["responses"]
         assert "BILLING_NOT_FOUND" in responses["404"]["content"]["application/json"]["examples"]
@@ -379,8 +395,15 @@ def test_invoice_and_portal_swagger_errors(contract_app):
 
 
 def test_webhook_swagger_errors_do_not_require_login(contract_app):
-    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
-    responses = paths["/api/v1/billing/webhook"]["post"]["responses"]
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
+    webhook = paths["/api/v1/billing/webhook"]["post"]
+    (signature,) = webhook["parameters"]
+    assert signature["in"] == "header" and signature["name"].lower() == "stripe-signature"
+    assert signature["required"]
+    body = webhook["requestBody"]
+    assert body["required"] and "262144" in body["description"]
+    assert body["content"]["application/json"]["schema"]["type"] == "object"
+    responses = webhook["responses"]
     assert "401" not in responses
     assert set(responses["400"]["content"]["application/json"]["examples"]) == {
         "BILLING_WEBHOOK_INVALID"
@@ -391,7 +414,7 @@ def test_webhook_swagger_errors_do_not_require_login(contract_app):
 
 
 def test_admin_swagger_separates_protected_and_demo_errors(contract_app):
-    paths = TestClient(contract_app).get("/docs/openapi.json").json()["paths"]
+    paths = TestClient(contract_app).get("/openapi.json").json()["paths"]
     for path in ("status", "demo/users", "demo/status"):
         responses = paths["/api/v1/admin/" + path]["get"]["responses"]
         demo = path.startswith("demo/")
