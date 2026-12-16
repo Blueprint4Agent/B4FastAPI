@@ -24,6 +24,7 @@ docker/artifacts/
 .DS_Store
 Thumbs.db
 .vscode/
+.ruff_cache/
 
 .project-backups/
 
