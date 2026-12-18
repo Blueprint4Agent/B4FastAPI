@@ -345,6 +345,13 @@ def modular_import_allowed(module: str, target: str) -> bool:
         }:
             return True
         # Only public, immutable result types used in these operations may cross the boundary.
+        if target == "app.modules.user.account.interface.MailRecipient":
+            return module in {
+                "app.usecases.account_recovery.request_password_reset",
+                "app.usecases.my_account.request_account_deletion_code",
+                "app.usecases.my_account.request_password_change_code",
+                "app.usecases.registration.resend_verification_email",
+            }
         if module == "app.usecases.sign_in.login" and target == "app.usecases.request_access.principal.Principal":
             return True
         if module in {

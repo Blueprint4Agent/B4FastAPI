@@ -31,18 +31,17 @@ async def demo_users(
     is_active: bool | None = None,
     *,
     operation: ListDemoUsers,
-):
-    return (
-        await operation.execute(
-            ListDemoUsersInput(
-                page=page,
-                page_size=page_size,
-                search=search,
-                role=role.value if role else None,
-                is_active=is_active,
-            )
+) -> AdminUserListResponse:
+    output = await operation.execute(
+        ListDemoUsersInput(
+            page=page,
+            page_size=page_size,
+            search=search,
+            role=role.value if role else None,
+            is_active=is_active,
         )
-    ).result
+    )
+    return AdminUserListResponse.model_validate(output.result)
 
 
 @router.get(
@@ -52,5 +51,6 @@ async def demo_users(
     responses=error_responses(*DEMO_ERRORS),
 )
 @inject
-async def demo_status(*, operation: GetDemoStatus):
-    return (await operation.execute(GetDemoStatusInput())).result
+async def demo_status(*, operation: GetDemoStatus) -> AdminStatusResponse:
+    output = await operation.execute(GetDemoStatusInput())
+    return AdminStatusResponse.model_validate(output.result)

@@ -16,5 +16,6 @@ router = APIRouter(dependencies=[Depends(no_store)])
     responses=error_responses("ADMIN_STATUS_FAILED"),
 )
 @inject
-async def status(current_user: AdminUser, *, operation: GetStatus):
-    return (await operation.execute(GetStatusInput())).result
+async def status(current_user: AdminUser, *, operation: GetStatus) -> AdminStatusResponse:
+    output = await operation.execute(GetStatusInput())
+    return AdminStatusResponse.model_validate(output.result)

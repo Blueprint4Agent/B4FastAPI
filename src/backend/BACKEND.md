@@ -99,8 +99,14 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
    to sync and async functions. Request validators and model methods stay on their classes.
 4. Place router-specific shared helpers in `app/routers/common/`. Keep imports explicit
    in the architecture checker. Only the OAuth router imports `urls.oauth_callback_uri`.
-   Pass the provider string so the helper stays independent of endpoint types. Put shared
-   response conversions on the response model, such as `VerificationCodeResponse.from_window`.
+   Pass the provider string so the helper stays independent of endpoint types.
+   Declare the public JSON schema with `response_model` and annotate the handler
+   with the concrete model it returns. Inherit from `ResponseModel` in
+   `routers/common/responses.py` to read mappings and attributes. Call
+   `Model.model_validate(output)` or select the wrapped payload, such as
+   `Model.model_validate(output.result)`. Use `validation_alias` on the public
+   field when the internal name differs. Test that fields used only after commit
+   stay private. Keep message construction, URL generation and redirects in HTTP.
 5. Use `Depends(no_store)` at router level when every endpoint needs it, or on
    individual routes in mixed groups. Streaming and binary responses set their own headers.
 
@@ -113,7 +119,8 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
 - `app/http/responses/cookies.py` owns refresh cookie names, settings and cleanup.
   Place `@with_refresh_cookies` between the route decorator and `@inject` on login,
   refresh and the OAuth callback. Session storage and cookie expiry use the same
-  `remember_me` output. JSON handlers return the output for response-model filtering.
+  `remember_me` output. Login and refresh return `RefreshSession` so the decorator
+  can read session fields before FastAPI filters the JSON response.
   OAuth pairs its success redirect and output in `RefreshRedirect`. Plain failure
   redirects and exceptions issue no cookies. Leave the form token endpoint undecorated.
   Apply `@clear_refresh_cookies` above `@inject` on logout and account deletion.
@@ -266,6 +273,10 @@ specialization of the repository boundary. Other paths still follow the existing
   Logout revokes all sessions for the user. Redis-only operations skip SQL setup.
 - Verification owns email and password reset links. Both preserve separate key
   prefixes and lifetimes and atomically consume the current link once.
+  For password changes and account deletion, Verification supplies a `CodeWindow`
+  with `expires_in` and `retry_after` in seconds. The request use cases expose those
+  fields alongside the recipient details needed after commit. The HTTP response
+  model publishes only the two timing fields.
   ClearAccountTokens coordinates both modules after account deletion.
 - ResendVerificationEmail and RequestPasswordReset resolve an email identity first.
   User selects active recipients and excludes verified accounts from resend.
@@ -431,7 +442,11 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 - Do not use `typing.List`, `typing.Dict`, `typing.Optional`, `typing.Union`.
 - Use `Any`, `Literal`, `Annotated`, `TypeAlias` only when truly needed.
-- Public functions (router handlers, public module methods, use case methods) must declare return types.
+- Public functions, including router handlers, module and use case methods, must
+  declare return types. Keep a meaningful protocol when a decorator needs it.
+  Router annotations must describe the returned value. Avoid `object`, `Any`
+  and imports of internal use case outputs. Annotate streams, redirects and
+  empty returns explicitly.
 - Private module methods should also declare types whenever practical.
 
 ## Dependency direction

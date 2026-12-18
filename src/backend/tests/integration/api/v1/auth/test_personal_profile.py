@@ -99,8 +99,11 @@ def test_password_change_requires_own_single_use_email_code(integration_client, 
     sender = AsyncMock()
     monkeypatch.setattr(container().resolve(MailQueue), "enqueue_password_change", sender)
     # Given: issuance only uses the authenticated account's registered address.
-    assert client.post("/api/v1/auth/me/password/code", headers=headers).status_code == 200
+    password_response = client.post("/api/v1/auth/me/password/code", headers=headers)
+    assert password_response.status_code == 200
+    assert password_response.json() == {"expires_in": 600, "retry_after": 30}
     assert sender.call_args.kwargs["to_email"] == "profile@example.com"
+    assert sender.call_args.kwargs["user_name"] == "Tester"
     code = sender.call_args.kwargs["code"]
     assert client.post("/api/v1/auth/me/password/code", headers=headers).status_code == 429
     invalid = client.post(
@@ -113,7 +116,11 @@ def test_password_change_requires_own_single_use_email_code(integration_client, 
     assert client.post("/api/v1/auth/me/password", headers=other, json=body).status_code == 400
     deletion_sender = AsyncMock()
     monkeypatch.setattr(container().resolve(MailQueue), "enqueue_account_deletion", deletion_sender)
-    assert client.post("/api/v1/auth/me/deletion-code", headers=headers).status_code == 200
+    deletion_response = client.post("/api/v1/auth/me/deletion-code", headers=headers)
+    assert deletion_response.status_code == 200
+    assert deletion_response.json() == {"expires_in": 600, "retry_after": 30}
+    assert deletion_sender.call_args.kwargs["to_email"] == "profile@example.com"
+    assert deletion_sender.call_args.kwargs["user_name"] == "Tester"
     deletion = deletion_sender.call_args.kwargs["code"]
     assert (
         client.post(

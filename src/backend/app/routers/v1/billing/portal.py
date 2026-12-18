@@ -35,9 +35,8 @@ router = APIRouter(dependencies=[Depends(no_store)])
 @inject
 async def billing_portal(
     form: BillingPortalForm, current_user: CurrentUser, *, operation: CreatePortalSession
-):
-    return (
-        await operation.execute(
-            CreatePortalSessionInput(current_user.id, str(form.request_id), form.flow)
-        )
-    ).result
+) -> BillingSetupResponse:
+    output = await operation.execute(
+        CreatePortalSessionInput(current_user.id, str(form.request_id), form.flow)
+    )
+    return BillingSetupResponse.model_validate(output.result)

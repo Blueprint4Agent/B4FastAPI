@@ -501,6 +501,7 @@ def test_webhook_syncs_without_email_and_ignores_obsolete_event_plan(
             "/api/v1/billing/webhook", content=payload, headers=webhook_headers
         )
         assert response.status_code == 200, response.text
+        assert response.json() == {"status": "received"}
     provider.v1.subscriptions.list_async.reset_mock()
     snapshot = integration_client.get("/api/v1/billing/subscription", headers=headers).json()
     assert snapshot["status"] == "past_due"

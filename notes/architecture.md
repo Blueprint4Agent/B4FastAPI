@@ -21,8 +21,15 @@ administrator status and demo endpoints. Python filenames use underscores for
 hyphenated URL segments such as `api-keys`.
 
 Keep top-level functions in `routers/v1/` limited to public endpoints. Share URL
-construction in [routers/common/urls.py](../src/backend/app/routers/common/urls.py)
-and response conversions on [shared models](../src/backend/app/routers/common/responses.py).
+construction in [routers/common/urls.py](../src/backend/app/routers/common/urls.py).
+Use cases retain their `BaseOutput` contracts. JSON handlers declare and return
+the concrete response model. The shared `ResponseModel` reads attributes and
+mappings. Validate the output or its nested payload with `model_validate`.
+The CSRF response reads `token` through a validation alias and publishes
+`csrf_token`. Login and refresh retain the `RefreshSession` protocol so the cookie
+decorator can read session data before FastAPI filters the response.
+The [verification code response](../src/backend/app/routers/common/responses.py)
+exposes only `expires_in` and `retry_after` and keeps mail recipient details private.
 HTTP dependencies own common cache headers. Response decorators issue or expire
 refresh cookies on successful operations.
 
@@ -37,9 +44,10 @@ failure codes that have their own messages. It imports the operation and its Inp
               responses=error_responses("PROFILE_UPDATE_FAILED"))
 @inject
 async def update_me(form: UpdateProfileForm, current_user: CurrentUser, *,
-                    operation: UpdateProfile):
+                    operation: UpdateProfile) -> UserResponse:
     changes = form.model_dump(exclude_unset=True)
-    return await operation.execute(UpdateProfileInput(current_user.id, changes))
+    output = await operation.execute(UpdateProfileInput(current_user.id, changes))
+    return UserResponse.model_validate(output)
 ```
 
 `@inject` hides the operation parameter from FastAPI. A photo upload or deletion
@@ -101,6 +109,11 @@ specific domain error for a database constraint failure. Keep SQLAlchemy in infr
 - Mail, Redis and payment providers do not participate in the SQL transaction.
   A failed post-commit action cannot undo committed data. Design retries accordingly.
   Each decorated call opens its own transaction. To share one commit, coordinate module calls inside a single decorated method.
+- Password change and deletion codes, password resets and verification resends
+  carry only the account ID, email and name in an immutable
+  [MailRecipient](../src/backend/app/modules/user/account/interface.py).
+  The reset and resend hooks skip token issuance and delivery when the recipient
+  is absent. The HTTP acknowledgement stays the same in either case.
 
 ## Finding an implementation
 

@@ -583,6 +583,21 @@ class ModuleBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.modules.user.profile.infrastructure.repository", "app.modules.notification.inbox.inbox"))
         self.assertFalse(allowed("app.modules.user.profile.infrastructure.repository", "app.modules.auth.identity.infrastructure.schema.AuthIdentity"))
 
+    def test_mail_recipient_is_limited_to_account_mail_workflows(self):
+        allowed = checker.modular_import_allowed
+        account = "app.modules.user.account.interface"
+        for workflow in (
+            "account_recovery.request_password_reset",
+            "my_account.request_account_deletion_code",
+            "my_account.request_password_change_code",
+            "registration.resend_verification_email",
+        ):
+            with self.subTest(workflow=workflow):
+                self.assertTrue(allowed(f"app.usecases.{workflow}", f"{account}.MailRecipient"))
+                self.assertFalse(allowed(f"app.usecases.{workflow}", f"{account}.UserInfo"))
+        self.assertFalse(allowed("app.usecases.sign_in.login", f"{account}.MailRecipient"))
+        self.assertFalse(allowed("app.routers.v1.auth.me", f"{account}.MailRecipient"))
+
     def test_api_key_contracts(self):
         allowed = checker.modular_import_allowed
         self.assertTrue(allowed("app.usecases.request_access.authenticate_api_key", "app.usecases.request_access.principal.Principal"))

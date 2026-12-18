@@ -1,11 +1,11 @@
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from app.http.dependencies.language import PreferredLanguage
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.requests import EmailInput, NicknameInput, PasswordInput, RequestModel
-from app.routers.common.responses import MessageResponse, UserResponse
+from app.routers.common.responses import MessageResponse, ResponseModel, UserResponse
 from app.usecases.registration.register_user import Input as RegisterUserInput, RegisterUser
 from app.usecases.registration.resend_verification_email import (
     Input as ResendVerificationEmailInput,
@@ -24,7 +24,7 @@ class VerifyEmailForm(RequestModel):
     token: str = Field(min_length=16, max_length=512)
 
 
-class VerifyEmailResponse(BaseModel):
+class VerifyEmailResponse(ResponseModel):
     message: str
     user: UserResponse
 
@@ -42,12 +42,15 @@ router = APIRouter()
     responses=error_responses("LOGIN_DISABLED", "EMAIL_ALREADY_EXISTS", "SIGNUP_FAILED"),
 )
 @inject
-async def signup(language: PreferredLanguage, form: SignupForm, *, operation: RegisterUser):
-    return await operation.execute(
+async def signup(
+    language: PreferredLanguage, form: SignupForm, *, operation: RegisterUser
+) -> UserResponse:
+    output = await operation.execute(
         RegisterUserInput(
             email=form.email, name=form.name, password=form.password, language=language
         )
     )
+    return UserResponse.model_validate(output)
 
 
 @router.post(

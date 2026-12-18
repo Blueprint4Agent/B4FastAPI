@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from app.http.dependencies.authentication import AdminUser, CurrentUser
 from app.http.dependencies.cache import no_store
@@ -12,7 +12,7 @@ from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQu
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.requests import RequestModel
-from app.routers.common.responses import PageResponse
+from app.routers.common.responses import PageResponse, ResponseModel
 from app.usecases.inquiry.change_status import ChangeStatus, Input as ChangeStatusInput
 from app.usecases.inquiry.create import CreateInquiry, Input as CreateInquiryInput
 from app.usecases.inquiry.detail import GetInquiry, Input as GetInquiryInput
@@ -48,8 +48,7 @@ class InquiryStatusForm(RequestModel):
     status: InquiryStatus
 
 
-class InquiryItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class InquiryItem(ResponseModel):
     id: int
     subject: str
     status: InquiryStatus
@@ -59,8 +58,7 @@ class InquiryItem(BaseModel):
     requester_email: str
 
 
-class InquiryMessageItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class InquiryMessageItem(ResponseModel):
     id: int
     author_role: str
     body: str
@@ -87,10 +85,11 @@ async def list_own(
     status: InquiryStatus | None = None,
     *,
     operation: ListInquiries,
-):
-    return await operation.execute(
+) -> InquiryPage:
+    output = await operation.execute(
         ListInquiriesInput(user.id, page, page_size, status.value if status else None)
     )
+    return InquiryPage.model_validate(output)
 
 
 @router.get(
@@ -105,10 +104,11 @@ async def list_all(
     status: InquiryStatus | None = None,
     *,
     operation: ListInquiries,
-):
-    return await operation.execute(
+) -> InquiryPage:
+    output = await operation.execute(
         ListInquiriesInput(None, page, page_size, status.value if status else None)
     )
+    return InquiryPage.model_validate(output)
 
 
 @router.post(
@@ -116,12 +116,13 @@ async def list_all(
     response_model=InquiryDetail,
 )
 @inject
-async def create(form: InquiryCreate, user: CurrentUser, *, operation: CreateInquiry):
-    return (
-        await operation.execute(
-            CreateInquiryInput(user.id, str(form.request_id), form.subject, form.body)
-        )
-    ).detail
+async def create(
+    form: InquiryCreate, user: CurrentUser, *, operation: CreateInquiry
+) -> InquiryDetail:
+    output = await operation.execute(
+        CreateInquiryInput(user.id, str(form.request_id), form.subject, form.body)
+    )
+    return InquiryDetail.model_validate(output.detail)
 
 
 @router.get(
@@ -130,8 +131,9 @@ async def create(form: InquiryCreate, user: CurrentUser, *, operation: CreateInq
     responses=error_responses("INQUIRY_NOT_FOUND"),
 )
 @inject
-async def detail(inquiry_id: int, user: CurrentUser, *, operation: GetInquiry):
-    return (await operation.execute(GetInquiryInput(inquiry_id, user.id, user.role))).detail
+async def detail(inquiry_id: int, user: CurrentUser, *, operation: GetInquiry) -> InquiryDetail:
+    output = await operation.execute(GetInquiryInput(inquiry_id, user.id, user.role))
+    return InquiryDetail.model_validate(output.detail)
 
 
 @router.post(
@@ -150,12 +152,11 @@ async def reply(
     user: CurrentUser,
     *,
     operation: ReplyToInquiry,
-):
-    return (
-        await operation.execute(
-            ReplyToInquiryInput(inquiry_id, user.id, user.role, str(form.request_id), form.body)
-        )
-    ).detail
+) -> InquiryDetail:
+    output = await operation.execute(
+        ReplyToInquiryInput(inquiry_id, user.id, user.role, str(form.request_id), form.body)
+    )
+    return InquiryDetail.model_validate(output.detail)
 
 
 @router.patch(
@@ -170,5 +171,6 @@ async def change_status(
     user: AdminUser,
     *,
     operation: ChangeStatus,
-):
-    return (await operation.execute(ChangeStatusInput(inquiry_id, form.status.value))).detail
+) -> InquiryDetail:
+    output = await operation.execute(ChangeStatusInput(inquiry_id, form.status.value))
+    return InquiryDetail.model_validate(output.detail)

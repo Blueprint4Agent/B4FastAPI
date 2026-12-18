@@ -25,7 +25,7 @@ class BootstrapCsrf(BaseUseCase[Input, Output]):
     async def execute(self, data: Input) -> Output:
         self._access.require_login()
         return Output(
-            await self._session.bootstrap_csrf(
+            token=await self._session.bootstrap_csrf(
                 data.session_id or "", data.token, requested=data.requested
             )
         )

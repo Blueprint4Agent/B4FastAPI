@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+from pydantic import Field, PositiveInt
 
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.cache import no_store
@@ -9,7 +9,7 @@ from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQu
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.requests import RequestModel
-from app.routers.common.responses import PageResponse
+from app.routers.common.responses import PageResponse, ResponseModel
 from app.usecases.inbox.get_summary import GetSummary, Input as GetSummaryInput
 from app.usecases.inbox.list_items import Input as ListItemsInput, ListItems
 from app.usecases.inbox.read_all import Input as ReadAllInput, ReadAll
@@ -17,8 +17,7 @@ from app.usecases.inbox.read_item import Input as ReadItemInput, ReadItem
 from app.usecases.inbox.update_selected import Input as UpdateSelectedInput, UpdateSelected
 
 
-class InboxItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class InboxItem(ResponseModel):
     id: int
     kind: str
     title: str
@@ -28,7 +27,7 @@ class InboxItem(BaseModel):
     read_at: datetime | None
 
 
-class InboxSummary(BaseModel):
+class InboxSummary(ResponseModel):
     unread_count: int
     latest_id: int
 
@@ -57,20 +56,25 @@ async def list_notifications(
     unread_only: bool = False,
     *,
     operation: ListItems,
-):
-    return await operation.execute(ListItemsInput(user.id, page, page_size, unread_only))
+) -> InboxPage:
+    output = await operation.execute(ListItemsInput(user.id, page, page_size, unread_only))
+    return InboxPage.model_validate(output)
 
 
 @router.get("/summary", response_model=InboxSummary)
 @inject
-async def summary(user: CurrentUser, *, operation: GetSummary):
-    return (await operation.execute(GetSummaryInput(user.id))).summary
+async def summary(user: CurrentUser, *, operation: GetSummary) -> InboxSummary:
+    output = await operation.execute(GetSummaryInput(user.id))
+    return InboxSummary.model_validate(output.summary)
 
 
 @router.post("/read-all", response_model=InboxSummary)
 @inject
-async def read_all(form: InboxReadAllForm, user: CurrentUser, *, operation: ReadAll):
-    return (await operation.execute(ReadAllInput(user.id, form.through_id))).summary
+async def read_all(
+    form: InboxReadAllForm, user: CurrentUser, *, operation: ReadAll
+) -> InboxSummary:
+    output = await operation.execute(ReadAllInput(user.id, form.through_id))
+    return InboxSummary.model_validate(output.summary)
 
 
 @router.post(
@@ -79,27 +83,28 @@ async def read_all(form: InboxReadAllForm, user: CurrentUser, *, operation: Read
     responses=error_responses("INBOX_NOT_FOUND"),
 )
 @inject
-async def read(notification_id: int, user: CurrentUser, *, operation: ReadItem):
-    return (await operation.execute(ReadItemInput(user.id, notification_id))).item
+async def read(notification_id: int, user: CurrentUser, *, operation: ReadItem) -> InboxItem:
+    output = await operation.execute(ReadItemInput(user.id, notification_id))
+    return InboxItem.model_validate(output.item)
 
 
 @router.post("/read-selected", response_model=InboxSummary)
 @inject
-async def read_selected(form: InboxSelectionForm, user: CurrentUser, *, operation: UpdateSelected):
-    return (
-        await operation.execute(
-            UpdateSelectedInput(user.id, tuple(form.notification_ids), remove=False)
-        )
-    ).summary
+async def read_selected(
+    form: InboxSelectionForm, user: CurrentUser, *, operation: UpdateSelected
+) -> InboxSummary:
+    output = await operation.execute(
+        UpdateSelectedInput(user.id, tuple(form.notification_ids), remove=False)
+    )
+    return InboxSummary.model_validate(output.summary)
 
 
 @router.delete("/selected", response_model=InboxSummary)
 @inject
 async def delete_selected(
     form: InboxSelectionForm, user: CurrentUser, *, operation: UpdateSelected
-):
-    return (
-        await operation.execute(
-            UpdateSelectedInput(user.id, tuple(form.notification_ids), remove=True)
-        )
-    ).summary
+) -> InboxSummary:
+    output = await operation.execute(
+        UpdateSelectedInput(user.id, tuple(form.notification_ids), remove=True)
+    )
+    return InboxSummary.model_validate(output.summary)

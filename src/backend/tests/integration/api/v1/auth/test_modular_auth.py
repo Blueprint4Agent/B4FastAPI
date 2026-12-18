@@ -132,7 +132,10 @@ def test_resend_preserves_privacy_and_replaces_link(email_enabled_integration_cl
     # When: the pending account requests another link.
     resent = client.post(endpoint, json=email, headers={"X-App-Language": "ko"})
     second = _last_link_token(client, "signup_verification")
-    assert client.published_mail[-1][1]["message"]["language"] == "ko"
+    message = client.published_mail[-1][1]["message"]
+    assert message["to_email"] == email["email"]
+    assert message["user_name"] == "Tester"
+    assert message["language"] == "ko"
     assert resent.status_code == 200 and resent.json() == unknown.json()
     assert first != second
     # Then: the old link fails, and verified accounts get the same response without mail.
@@ -164,6 +167,9 @@ def test_recovery_invalidates_session_and_rejects_replay(email_enabled_integrati
     # When: password recovery succeeds once.
     requested = client.post("/api/v1/auth/forgot-password", json=email)
     assert requested.status_code == 200 and requested.json() == unknown.json()
+    message = client.published_mail[-1][1]["message"]
+    assert message["to_email"] == email["email"]
+    assert message["user_name"] == "Tester"
     reset = {"token": _last_link_token(client, "password_reset"), "password": "Replacement1!"}
     assert client.post("/api/v1/auth/reset-password", json=reset).status_code == 200
     # Then: the original session, link and password no longer work.

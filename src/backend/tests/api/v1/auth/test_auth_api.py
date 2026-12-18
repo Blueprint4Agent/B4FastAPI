@@ -151,10 +151,18 @@ def test_both_login_formats_share_email_type_and_safe_validation(sample_user):
         ("deletion-code", me.RequestAccountDeletionCode),
     ],
 )
-def test_account_code_response_exposes_only_the_window(sample_user, monkeypatch, path, operation):
+def test_account_code_response_exposes_only_timing_fields(
+    sample_user, monkeypatch, path, operation
+):
     client = create_auth_test_client(sample_user)
     client.app.dependency_overrides[get_current_session_user] = lambda: sample_user
-    result = SimpleNamespace(window=(300, 45), email=sample_user.email, user_id=sample_user.id)
+    result = SimpleNamespace(
+        expires_in=300,
+        retry_after=45,
+        recipient=SimpleNamespace(
+            user_id=sample_user.id, email=sample_user.email, name=sample_user.name
+        ),
+    )
     monkeypatch.setattr(operation, "execute", AsyncMock(return_value=result))
 
     response = client.post(f"/api/v1/auth/me/{path}")
@@ -402,6 +410,13 @@ def test_keyboard_shortcuts_reject_anonymous_updates(sample_user):
     assert response.json()["detail"]["error"] == "INVALID_TOKEN"
 
 
+def test_csrf_response_maps_the_internal_token_to_the_public_field():
+    output = SimpleNamespace(token="test-proof", session_id="private")
+    response = session.CsrfTokenResponse.model_validate(output)
+    assert response.model_dump(by_alias=True) == {"csrf_token": "test-proof"}
+    assert "test-proof" not in repr(response)
+
+
 def test_login_contract_reads_nested_attributes_and_excludes_private_fields(sample_user):
     from app.routers.v1.auth.login import LoginResponse
 
@@ -409,7 +424,7 @@ def test_login_contract_reads_nested_attributes_and_excludes_private_fields(samp
     result = SimpleNamespace(
         user=user, access_token="access", refresh_token="refresh", session_id="private"
     )
-    data = LoginResponse.model_validate(result, from_attributes=True).model_dump()
+    data = LoginResponse.model_validate(result).model_dump()
     assert data["user"] == sample_user.model_dump()
     assert set(data) == {"user", "access_token", "refresh_token", "token_type"}
 

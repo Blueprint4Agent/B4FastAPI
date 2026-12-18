@@ -1,7 +1,7 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.billing import CheckoutId
@@ -9,7 +9,7 @@ from app.http.dependencies.cache import no_store
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.requests import BillingSetupForm
-from app.routers.common.responses import BillingSetupResponse
+from app.routers.common.responses import BillingSetupResponse, ResponseModel
 from app.usecases.billing_subscription.change_subscription import (
     ChangeSubscription,
     Input as ChangeSubscriptionInput,
@@ -33,7 +33,7 @@ class BillingCheckoutForm(BillingSetupForm):
     currency: Literal["krw", "usd"]
 
 
-class BillingSubscriptionResponse(BaseModel):
+class BillingSubscriptionResponse(ResponseModel):
     plan: Literal["free", "monthly", "annual", "pro_monthly", "pro_annual", "unknown"]
     status: str
     currency: str | None = None
@@ -48,7 +48,7 @@ class BillingSubscriptionResponse(BaseModel):
     pending_effective_at: int | None = None
 
 
-class BillingCheckoutStatusResponse(BaseModel):
+class BillingCheckoutStatusResponse(ResponseModel):
     id: str
     status: Literal["open", "complete", "expired"]
     paid: bool
@@ -74,8 +74,11 @@ router = APIRouter(dependencies=[Depends(no_store)])
     ),
 )
 @inject
-async def subscription(current_user: CurrentUser, *, operation: GetSubscription):
-    return (await operation.execute(GetSubscriptionInput(current_user.id))).result
+async def subscription(
+    current_user: CurrentUser, *, operation: GetSubscription
+) -> BillingSubscriptionResponse:
+    output = await operation.execute(GetSubscriptionInput(current_user.id))
+    return BillingSubscriptionResponse.model_validate(output.result)
 
 
 @router.post(
@@ -92,10 +95,9 @@ async def subscription(current_user: CurrentUser, *, operation: GetSubscription)
 @inject
 async def create_checkout(
     form: BillingCheckoutForm, current_user: CurrentUser, *, operation: CreateCheckout
-):
-    return (
-        await operation.execute(CreateCheckoutInput(current_user.id, form.plan, form.currency))
-    ).result
+) -> BillingSetupResponse:
+    output = await operation.execute(CreateCheckoutInput(current_user.id, form.plan, form.currency))
+    return BillingSetupResponse.model_validate(output.result)
 
 
 @router.get(
@@ -113,8 +115,9 @@ async def checkout_status(
     current_user: CurrentUser,
     *,
     operation: GetCheckoutStatus,
-):
-    return (await operation.execute(GetCheckoutStatusInput(current_user.id, session_id))).result
+) -> BillingCheckoutStatusResponse:
+    output = await operation.execute(GetCheckoutStatusInput(current_user.id, session_id))
+    return BillingCheckoutStatusResponse.model_validate(output.result)
 
 
 @router.post(
@@ -131,11 +134,10 @@ async def checkout_status(
 @inject
 async def change_subscription(
     form: BillingChangeForm, current_user: CurrentUser, *, operation: ChangeSubscription
-):
-    return (
-        await operation.execute(
-            ChangeSubscriptionInput(
-                current_user.id, form.plan, form.expected_version, str(form.request_id)
-            )
+) -> BillingSubscriptionResponse:
+    output = await operation.execute(
+        ChangeSubscriptionInput(
+            current_user.id, form.plan, form.expected_version, str(form.request_id)
         )
-    ).result
+    )
+    return BillingSubscriptionResponse.model_validate(output.result)
