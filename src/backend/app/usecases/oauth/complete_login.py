@@ -32,6 +32,7 @@ class Output(BaseOutput):
     session_id: str = field(repr=False)
     refresh_token: str = field(repr=False)
     destination: str
+    remember_me: bool
 
 
 class CompleteOAuthLogin(BaseUseCase[Input, Output]):
@@ -81,13 +82,14 @@ class CompleteOAuthLogin(BaseUseCase[Input, Output]):
             issued.session_id,
             issued.refresh_token,
             self._settings.callback_destination(success=True),
+            remember_me=True,
         )
 
     async def after_commit(self, data: Input, result: Output) -> None:
         if result.created:
             await self._mail.welcome(result.email, result.name, data.language)
         await self._session.store(
-            result.user_id, result.session_id, result.refresh_token, remember=True
+            result.user_id, result.session_id, result.refresh_token, remember=result.remember_me
         )
 
 

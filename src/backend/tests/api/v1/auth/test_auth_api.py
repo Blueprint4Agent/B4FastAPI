@@ -36,6 +36,7 @@ def account_actions(monkeypatch, sample_user):
         providers=(),
         access_token=f"access-token-for-{sample_user.id}",
         refresh_token="refresh-token-for-test",
+        remember_me=False,
     )
     monkeypatch.setattr(signup.RegisterUser, "execute", AsyncMock(return_value=sample_user))
     monkeypatch.setattr(
@@ -136,7 +137,10 @@ def test_both_login_formats_share_email_type_and_safe_validation(sample_user):
         assert "Bad123!" not in response.text
         action.assert_not_awaited()
         request = {field: sample_user.email, "password": VALID_PASSWORD}
-        assert client.post(f"/api/v1/auth/{path}", **{encoding: request}).status_code == 200
+        response = client.post(f"/api/v1/auth/{path}", **{encoding: request})
+        assert response.status_code == 200
+        if path == "token":
+            assert "set-cookie" not in response.headers
         assert action.await_args.args[0].email == Email(sample_user.email)
 
 
@@ -242,13 +246,15 @@ def test_login_cookie_contract(sample_user: UserResponse, https: bool, remember_
     """Scenario: login cookie attributes follow transport security and persistence choices."""
     # Given: the router and a fake auth service, without external dependencies.
     client = create_auth_test_client(sample_user)
-    # When: login requests session or persistent cookies over HTTP or forwarded HTTPS.
+    # Deliberately disagree with the form to catch a second policy decision in HTTP.
+    login.Login.execute.return_value.remember_me = remember_me
     response = client.post(
         "/api/v1/auth/login",
-        json=build_login_payload(email=sample_user.email, remember_me=remember_me),
+        json=build_login_payload(email=sample_user.email, remember_me=not remember_me),
         headers={"X-Forwarded-Proto": "https"} if https else {},
     )
-    # Then: both cookies match the published transport contract.
+    # Then: input reaches the use case and both cookies follow its output.
+    assert login.Login.execute.await_args.args[0].remember_me is not remember_me
     assert response.status_code == 200
     cookies = response.headers.get_list("set-cookie")
     assert len(cookies) == 2
@@ -264,6 +270,17 @@ def test_login_cookie_contract(sample_user: UserResponse, https: bool, remember_
         assert ("Max-Age=" in cookie) is remember_me
 
 
+def test_oauth_provider_error_redirect_skips_refresh_cookies(sample_user, monkeypatch):
+    client = create_auth_test_client(sample_user)
+    monkeypatch.setattr(oauth, "failure_destination", lambda: "/failure")
+    response = client.get(
+        "/api/v1/auth/oauth/google/callback?error=access_denied", follow_redirects=False
+    )
+    assert response.status_code == 307
+    assert response.headers["location"] == "/failure?error=access_denied"
+    assert "set-cookie" not in response.headers
+
+
 def test_refresh_success_returns_token_contract(sample_user: UserResponse):
     """Scenario: refresh route returns an access token and the retained refresh token."""
     client = create_auth_test_client(sample_user)
@@ -276,6 +293,9 @@ def test_refresh_success_returns_token_contract(sample_user: UserResponse):
     payload = response.json()
     assert "session_id" not in payload and "remember_me" not in payload
     assert payload["token_type"] == "bearer"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.cookies["template_refresh_sid"] == AUTH_REFRESH_REQUEST_PAYLOAD["session_id"]
+    assert response.cookies["template_refresh_token"] == payload["refresh_token"]
     assert payload["access_token"] == "rotated-access-token"
     assert payload["refresh_token"] == AUTH_REFRESH_REQUEST_PAYLOAD["refresh_token"]
 

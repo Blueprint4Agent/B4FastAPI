@@ -126,6 +126,17 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
         self.assertFalse(allowed("app.http.dependencies.cookies", "app.http.responses.cookies.set_refresh_cookies"))
         self.assertFalse(allowed("app.http.dependencies.cookies", "app.http.responses.cookies.clear_refresh_cookies"))
 
+    def test_refresh_cookie_writes_require_the_auth_decorator(self):
+        allowed = checker.modular_import_allowed
+        cookies = "app.http.responses.cookies."
+        for name in ("login", "session", "oauth"):
+            route = "app.routers.v1.auth." + name
+            self.assertTrue(allowed(route, cookies + "with_refresh_cookies"))
+            self.assertFalse(allowed(route, cookies + "set_refresh_cookies"))
+            self.assertEqual(allowed(route, cookies + "RefreshRedirect"), name == "oauth")
+            self.assertEqual(allowed(route, cookies + "RefreshSession"), name != "oauth")
+        self.assertFalse(allowed("app.routers.v1.inbox", cookies + "with_refresh_cookies"))
+
     def test_webhook_boundaries(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing.webhook"

@@ -262,6 +262,12 @@ def modular_import_allowed(module: str, target: str) -> bool:
             return workflow == "admin"
         if target == "app.injection.inject":
             return True
+        if target == "app.http.responses.cookies.with_refresh_cookies":
+            return workflow in {"sign_in", "session", "oauth"}
+        if target == "app.http.responses.cookies.RefreshSession":
+            return workflow in {"sign_in", "session"}
+        if target == "app.http.responses.cookies.RefreshRedirect":
+            return workflow == "oauth"
         if target == "app.http.dependencies.forms.validate_password_form":
             return workflow == "sign_in"
         if within(target, "pydantic") or target in {"app.common.events.RealtimeEvent", "app.http.responses.sse.sse_frames"}:
@@ -292,7 +298,7 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.http.dependencies.language.AcceptLanguage",
             "app.http.responses.cookies.REFRESH_COOKIE_HEADERS",
             "app.http.responses.cookies.REFRESH_COOKIE_NAME", "app.http.responses.cookies.REFRESH_SID_COOKIE_NAME",
-            "app.http.responses.cookies.set_refresh_cookies", "app.http.responses.cookies.clear_refresh_cookies",
+            "app.http.responses.cookies.clear_refresh_cookies",
         } or within(target, "app.http.dependencies.query") or (
             module.startswith("app.routers.v1.billing.") and within(target, "app.http.dependencies.billing")
         )

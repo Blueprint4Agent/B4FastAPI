@@ -1,6 +1,12 @@
 import hashlib
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from functools import wraps
+from inspect import Parameter, signature
+from typing import Protocol
 
 from fastapi import Request, Response
+from fastapi.responses import RedirectResponse
 
 from app.config.runtime import cookie_lifetime, cookie_path
 
@@ -57,6 +63,58 @@ def set_refresh_cookies(
     token_name, sid_name = refresh_cookie_names()
     response.set_cookie(token_name, refresh_token, **cookie_params)
     response.set_cookie(sid_name, refresh_session_id, **cookie_params)
+
+
+class RefreshSession(Protocol):
+    @property
+    def refresh_token(self) -> str: ...
+
+    @property
+    def session_id(self) -> str: ...
+
+    @property
+    def remember_me(self) -> bool: ...
+
+
+@dataclass(frozen=True, slots=True)
+class RefreshRedirect:
+    response: RedirectResponse
+    session: RefreshSession
+
+
+def with_refresh_cookies(
+    handler: Callable[..., Awaitable[RefreshSession | RefreshRedirect | RedirectResponse]],
+) -> Callable[..., Awaitable[RefreshSession | RedirectResponse]]:
+    """Attach cookies to a successful JSON result or the actual OAuth redirect."""
+    public = signature(handler)
+    # FastAPI supplies these by keyword. Reuse any the handler already needs.
+    extra = [
+        Parameter(name, Parameter.KEYWORD_ONLY, annotation=annotation)
+        for name, annotation in (("request", Request), ("response", Response))
+        if name not in public.parameters
+    ]
+
+    @wraps(handler)
+    async def run(**kwargs) -> RefreshSession | RedirectResponse:
+        request = kwargs["request"]
+        response = kwargs["response"]
+        for param in extra:
+            del kwargs[param.name]
+        result = await handler(**kwargs)
+        if isinstance(result, RedirectResponse):
+            return result  # Provider failure, no session issued.
+        if isinstance(result, RefreshRedirect):
+            response, session = result.response, result.session
+            result = response
+        else:
+            session = result
+        set_refresh_cookies(
+            response, request, session.refresh_token, session.session_id, session.remember_me
+        )
+        return result
+
+    run.__signature__ = public.replace(parameters=[*public.parameters.values(), *extra])
+    return run
 
 
 def clear_refresh_cookies(response: Response) -> None:

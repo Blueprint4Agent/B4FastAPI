@@ -120,6 +120,7 @@ def test_oauth_greeting_is_only_queued_for_new_identity(integration_client, oaut
             oauth_config.OAUTH_FRONTEND_SUCCESS_PATH
         )
         assert all(key in result.cookies for key in refresh_cookie_names())
+        assert all("Max-Age=" in cookie for cookie in result.headers.get_list("set-cookie"))
         failed(callback(client, state), "INVALID_TOKEN")
     assert http.call_count == 4
     token_request = http.call_args_list[0].args[0]
