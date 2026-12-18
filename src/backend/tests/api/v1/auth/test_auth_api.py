@@ -159,9 +159,9 @@ def test_account_code_response_exposes_only_timing_fields(
     result = SimpleNamespace(
         expires_in=300,
         retry_after=45,
-        email=sample_user.email,
-        user_id=sample_user.id,
-        name=sample_user.name,
+        recipient=SimpleNamespace(
+            user_id=sample_user.id, email=sample_user.email, name=sample_user.name
+        ),
     )
     monkeypatch.setattr(operation, "execute", AsyncMock(return_value=result))
 

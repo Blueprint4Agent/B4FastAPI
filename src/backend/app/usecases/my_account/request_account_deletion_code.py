@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.common.exceptions import operation_failure
 from app.common.usecase import BaseInput, BaseOutput, BaseUseCase
@@ -7,7 +7,7 @@ from app.modules.auth.authorization.interface import AccessSettings
 from app.modules.auth.verification.interface import VerificationModule
 from app.modules.notification.mail.interface import MailModule
 from app.modules.user.account.exceptions import DeletionCodeSendFailed
-from app.modules.user.account.interface import AccountModule
+from app.modules.user.account.interface import AccountModule, MailRecipient
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,9 +20,7 @@ class Input(BaseInput):
 class Output(BaseOutput):
     expires_in: int
     retry_after: int
-    user_id: int
-    email: str
-    name: str
+    recipient: MailRecipient = field(repr=False)
 
 
 class RequestAccountDeletionCode(BaseUseCase[Input, Output]):
@@ -49,11 +47,10 @@ class RequestAccountDeletionCode(BaseUseCase[Input, Output]):
         return Output(
             expires_in=window.expires_in,
             retry_after=window.retry_after,
-            user_id=user.id,
-            email=user.email,
-            name=user.name,
+            recipient=user.mail_recipient(),
         )
 
     async def after_commit(self, data: Input, result: Output) -> None:
-        code = await self._verification.issue_deletion_code(result.user_id)
-        await self._mail.account_deletion(result.email, result.name, code, data.language)
+        recipient = result.recipient
+        code = await self._verification.issue_deletion_code(recipient.user_id)
+        await self._mail.account_deletion(recipient.email, recipient.name, code, data.language)

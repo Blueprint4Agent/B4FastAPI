@@ -107,6 +107,11 @@ specific domain error for a database constraint failure. Keep SQLAlchemy in infr
 - Mail, Redis and payment providers do not participate in the SQL transaction.
   A failed post-commit action cannot undo committed data. Design retries accordingly.
   Each decorated call opens its own transaction. To share one commit, coordinate module calls inside a single decorated method.
+- Password change and deletion codes, password resets and verification resends
+  carry only the account ID, email and name in an immutable
+  [MailRecipient](../src/backend/app/modules/user/account/interface.py).
+  The reset and resend hooks skip token issuance and delivery when the recipient
+  is absent. The HTTP acknowledgement stays the same in either case.
 
 ## Finding an implementation
 
