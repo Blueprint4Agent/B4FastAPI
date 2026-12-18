@@ -151,10 +151,18 @@ def test_both_login_formats_share_email_type_and_safe_validation(sample_user):
         ("deletion-code", me.RequestAccountDeletionCode),
     ],
 )
-def test_account_code_response_exposes_only_the_window(sample_user, monkeypatch, path, operation):
+def test_account_code_response_exposes_only_timing_fields(
+    sample_user, monkeypatch, path, operation
+):
     client = create_auth_test_client(sample_user)
     client.app.dependency_overrides[get_current_session_user] = lambda: sample_user
-    result = SimpleNamespace(window=(300, 45), email=sample_user.email, user_id=sample_user.id)
+    result = SimpleNamespace(
+        expires_in=300,
+        retry_after=45,
+        email=sample_user.email,
+        user_id=sample_user.id,
+        name=sample_user.name,
+    )
     monkeypatch.setattr(operation, "execute", AsyncMock(return_value=result))
 
     response = client.post(f"/api/v1/auth/me/{path}")

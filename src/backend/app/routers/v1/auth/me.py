@@ -142,9 +142,8 @@ async def update_me(
 @inject
 async def request_password_change_code(
     language: AppLanguage, current_user: SessionUser, *, operation: RequestPasswordChangeCode
-) -> VerificationCodeResponse:
-    result = await operation.execute(RequestPasswordChangeCodeInput(current_user.id, language))
-    return VerificationCodeResponse.from_window(result.window)
+) -> object:
+    return await operation.execute(RequestPasswordChangeCodeInput(current_user.id, language))
 
 
 @router.post(
@@ -270,9 +269,8 @@ async def delete_profile_photo(current_user: CurrentUser, *, operation: DeletePh
 @inject
 async def request_deletion_code(
     language: PreferredLanguage, current_user: SessionUser, *, operation: RequestAccountDeletionCode
-) -> VerificationCodeResponse:
-    result = await operation.execute(RequestAccountDeletionCodeInput(current_user.id, language))
-    return VerificationCodeResponse.from_window(result.window)
+) -> object:
+    return await operation.execute(RequestAccountDeletionCodeInput(current_user.id, language))
 
 
 @router.delete(

@@ -19,7 +19,8 @@ class Input(BaseInput):
 
 @dataclass(frozen=True, slots=True)
 class Output(BaseOutput):
-    window: tuple[int, int]
+    expires_in: int
+    retry_after: int
     user_id: int
     email: str
     name: str
@@ -48,7 +49,14 @@ class RequestPasswordChangeCode(BaseUseCase[Input, Output]):
     async def execute(self, data: Input) -> Output:
         owner = await self._credential.password_owner(data.user_id)
         user = await self._user.get_by_id(owner)
-        return Output(self._verification.code_window(), user.id, user.email, user.name)
+        window = self._verification.code_window()
+        return Output(
+            expires_in=window.expires_in,
+            retry_after=window.retry_after,
+            user_id=user.id,
+            email=user.email,
+            name=user.name,
+        )
 
     async def after_commit(self, data: Input, result: Output) -> None:
         code = await self._verification.issue_password_code(result.user_id)

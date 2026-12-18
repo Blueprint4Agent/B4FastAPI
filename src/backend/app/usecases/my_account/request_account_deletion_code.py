@@ -18,7 +18,8 @@ class Input(BaseInput):
 
 @dataclass(frozen=True, slots=True)
 class Output(BaseOutput):
-    window: tuple[int, int]
+    expires_in: int
+    retry_after: int
     user_id: int
     email: str
     name: str
@@ -44,7 +45,14 @@ class RequestAccountDeletionCode(BaseUseCase[Input, Output]):
     @transactional
     async def execute(self, data: Input) -> Output:
         user = await self._user.deletion_recipient(data.user_id)
-        return Output(self._verification.code_window(), user.id, user.email, user.name)
+        window = self._verification.code_window()
+        return Output(
+            expires_in=window.expires_in,
+            retry_after=window.retry_after,
+            user_id=user.id,
+            email=user.email,
+            name=user.name,
+        )
 
     async def after_commit(self, data: Input, result: Output) -> None:
         code = await self._verification.issue_deletion_code(result.user_id)

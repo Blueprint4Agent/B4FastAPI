@@ -1,10 +1,17 @@
+from dataclasses import dataclass
 from typing import Protocol
 
 
-class VerificationModule(Protocol):
-    def code_window(self) -> tuple[int, int]: ...
+@dataclass(frozen=True, slots=True)
+class CodeWindow:
+    expires_in: int
+    retry_after: int
 
+
+class VerificationModule(Protocol):
     """Manage single-use links and user-bound account codes."""
+
+    def code_window(self) -> CodeWindow: ...
 
     async def issue(self, user_id: int) -> str: ...
     async def issue_password_code(self, user_id: int) -> str: ...

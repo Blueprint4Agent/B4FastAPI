@@ -21,8 +21,10 @@ administrator status and demo endpoints. Python filenames use underscores for
 hyphenated URL segments such as `api-keys`.
 
 Keep top-level functions in `routers/v1/` limited to public endpoints. Share URL
-construction in [routers/common/urls.py](../src/backend/app/routers/common/urls.py)
-and response conversions on [shared models](../src/backend/app/routers/common/responses.py).
+construction in [routers/common/urls.py](../src/backend/app/routers/common/urls.py).
+Return use case outputs directly when their fields match the public response.
+The [verification code response](../src/backend/app/routers/common/responses.py)
+exposes only `expires_in` and `retry_after` and keeps mail recipient details private.
 HTTP dependencies own common cache headers. Response decorators issue or expire
 refresh cookies on successful operations.
 

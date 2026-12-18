@@ -10,16 +10,19 @@ from .exceptions import (
     InvalidResetLink,
     PasswordCodeThrottled,
 )
-from .interface import VerificationModule
+from .interface import CodeWindow, VerificationModule
 from .repository import VerificationRepository
 
 
 class VerificationModuleImpl(VerificationModule):
-    def code_window(self) -> tuple[int, int]:
-        return EmailCodePolicy.TTL_SECONDS, EmailCodePolicy.COOLDOWN_SECONDS
-
     def __init__(self, repository: VerificationRepository):
         self._repository = repository
+
+    def code_window(self) -> CodeWindow:
+        return CodeWindow(
+            expires_in=EmailCodePolicy.TTL_SECONDS,
+            retry_after=EmailCodePolicy.COOLDOWN_SECONDS,
+        )
 
     async def issue(self, user_id: int) -> str:
         return await self._repository.issue(user_id)

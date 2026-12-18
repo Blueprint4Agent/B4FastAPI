@@ -99,8 +99,9 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
    to sync and async functions. Request validators and model methods stay on their classes.
 4. Place router-specific shared helpers in `app/routers/common/`. Keep imports explicit
    in the architecture checker. Only the OAuth router imports `urls.oauth_callback_uri`.
-   Pass the provider string so the helper stays independent of endpoint types. Put shared
-   response conversions on the response model, such as `VerificationCodeResponse.from_window`.
+   Pass the provider string so the helper stays independent of endpoint types.
+   When the output already exposes the public fields, return it directly and declare
+   the response model on the route. Test that fields used only after commit stay private.
 5. Use `Depends(no_store)` at router level when every endpoint needs it, or on
    individual routes in mixed groups. Streaming and binary responses set their own headers.
 
@@ -266,6 +267,10 @@ specialization of the repository boundary. Other paths still follow the existing
   Logout revokes all sessions for the user. Redis-only operations skip SQL setup.
 - Verification owns email and password reset links. Both preserve separate key
   prefixes and lifetimes and atomically consume the current link once.
+  For password changes and account deletion, Verification supplies a `CodeWindow`
+  with `expires_in` and `retry_after` in seconds. The request use cases expose those
+  fields alongside the recipient details needed after commit. The HTTP response
+  model publishes only the two timing fields.
   ClearAccountTokens coordinates both modules after account deletion.
 - ResendVerificationEmail and RequestPasswordReset resolve an email identity first.
   User selects active recipients and excludes verified accounts from resend.
