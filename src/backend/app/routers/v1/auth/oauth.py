@@ -10,6 +10,7 @@ from app.http.dependencies.language import AcceptLanguage
 from app.http.openapi import error_responses
 from app.http.responses.cookies import REFRESH_COOKIE_HEADERS, RefreshRedirect, with_refresh_cookies
 from app.injection import inject
+from app.routers.common.urls import oauth_callback_uri
 from app.usecases.oauth.complete_login import (
     CompleteOAuthLogin,
     Input as CompleteOAuthLoginInput,
@@ -71,7 +72,7 @@ async def oauth_providers(*, operation: ListProviders) -> OAuthProvidersResponse
 async def oauth_start(
     provider: OAuthProvider, request: Request, *, operation: StartOAuthLogin
 ) -> RedirectResponse:
-    redirect_uri = str(request.url_for("oauth_callback", provider=provider.value))
+    redirect_uri = oauth_callback_uri(request, provider.value)
     authorization_url = (
         await operation.execute(
             StartOAuthLoginInput(provider=provider.value, redirect_uri=redirect_uri)
@@ -120,7 +121,7 @@ async def oauth_callback(
             provider=provider.value,
             code=code or "",
             state=state or "",
-            redirect_uri=str(request.url_for("oauth_callback", provider=provider.value)),
+            redirect_uri=oauth_callback_uri(request, provider.value),
             ip=client.ip,
             agent=client.user_agent,
             language=language,

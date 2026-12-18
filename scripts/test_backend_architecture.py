@@ -137,6 +137,47 @@ class GenericSchemaBoundaryTests(unittest.TestCase):
             self.assertEqual(allowed(route, cookies + "RefreshSession"), name != "oauth")
         self.assertFalse(allowed("app.routers.v1.inbox", cookies + "with_refresh_cookies"))
 
+    def test_common_urls_and_cookie_cleanup_have_specific_callers(self):
+        allowed = checker.modular_import_allowed
+        urls = "app.routers.common.urls"
+        self.assertTrue(allowed(urls, "fastapi.Request"))
+        self.assertFalse(allowed(urls, "app.routers.v1.auth.oauth.OAuthProvider"))
+        self.assertFalse(allowed(urls, "app.usecases.oauth.start_login.StartOAuthLogin"))
+        for name in ("oauth", "session", "me", "login"):
+            route = "app.routers.v1.auth." + name
+            self.assertEqual(allowed(route, urls + ".oauth_callback_uri"), name == "oauth")
+            self.assertFalse(allowed(route, urls + ".unapproved"))
+            self.assertEqual(
+                allowed(route, "app.http.responses.cookies.clear_refresh_cookies"),
+                name in {"session", "me"},
+            )
+
+    def test_v1_top_level_functions_are_public_endpoints(self):
+        prefix = "from fastapi import APIRouter as Router\napi = Router()\n"
+        for source, expected in (
+            ("def _helper(): pass", 1),
+            ("async def helper(): pass", 1),
+            ("@inject\nasync def helper(): pass", 1),
+            ("@other.get('/')\ndef helper(): pass", 1),
+            ("@api.get('/')\ndef _private(): pass", 1),
+            ("@api.post('/')\n@inject\nasync def create(): pass", 0),
+            ("@api.get('/')\ndef read(): pass", 0),
+            ("class Form:\n    def validate(self): pass", 0),
+        ):
+            with self.subTest(source=source), TemporaryDirectory() as directory:
+                root = Path(directory)
+                app = root / "src/backend/app"
+                path = app / "routers/v1/auth/login.py"
+                path.parent.mkdir(parents=True)
+                path.write_text(prefix + source)
+                with (
+                    patch.object(checker, "ROOT", root),
+                    patch.object(checker, "APP", app),
+                    redirect_stderr(StringIO()),
+                    redirect_stdout(StringIO()),
+                ):
+                    self.assertEqual(checker.main(), expected)
+
     def test_webhook_boundaries(self):
         allowed = checker.modular_import_allowed
         route = "app.routers.v1.billing.webhook"

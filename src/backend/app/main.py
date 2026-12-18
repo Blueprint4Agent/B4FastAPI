@@ -5,7 +5,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, Request, Response, status
+from fastapi import Depends, FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -19,6 +19,7 @@ from app.config.runtime import (
     session_config,
     storage_config,
 )
+from app.http.dependencies.cache import no_store
 from app.http.exception_handlers import register_exception_handlers
 from app.http.frontend import mount_frontend, validate_frontend_path
 from app.http.middleware import PrefixPathMiddleware, RequestLoggingMiddleware
@@ -261,9 +262,8 @@ def create_app() -> FastAPI:
             )
         return readiness
 
-    @app.get("/config", response_model=AppConfigResponse)
-    async def config(response: Response):
-        response.headers["Cache-Control"] = "no-store"
+    @app.get("/config", response_model=AppConfigResponse, dependencies=[Depends(no_store)])
+    async def config():
         return await client_config(
             app.state.bootstrap_user.id if app.state.bootstrap_user else None
         )

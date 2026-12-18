@@ -3,10 +3,11 @@ from enum import StrEnum
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.http.dependencies.authentication import AdminUser, CurrentUser
+from app.http.dependencies.cache import no_store
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
 from app.http.openapi import error_responses
 from app.injection import inject
@@ -74,21 +75,19 @@ class InquiryPage(PageResponse[InquiryItem]):
     pass
 
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(no_store)])
 
 
 @router.get("", response_model=InquiryPage)
 @inject
 async def list_own(
     user: CurrentUser,
-    response: Response,
     page: PageQuery = 1,
     page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
     status: InquiryStatus | None = None,
     *,
     operation: ListInquiries,
 ):
-    response.headers["Cache-Control"] = "no-store"
     return await operation.execute(
         ListInquiriesInput(user.id, page, page_size, status.value if status else None)
     )
@@ -101,14 +100,12 @@ async def list_own(
 @inject
 async def list_all(
     user: AdminUser,
-    response: Response,
     page: PageQuery = 1,
     page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
     status: InquiryStatus | None = None,
     *,
     operation: ListInquiries,
 ):
-    response.headers["Cache-Control"] = "no-store"
     return await operation.execute(
         ListInquiriesInput(None, page, page_size, status.value if status else None)
     )
@@ -119,10 +116,7 @@ async def list_all(
     response_model=InquiryDetail,
 )
 @inject
-async def create(
-    form: InquiryCreate, response: Response, user: CurrentUser, *, operation: CreateInquiry
-):
-    response.headers["Cache-Control"] = "no-store"
+async def create(form: InquiryCreate, user: CurrentUser, *, operation: CreateInquiry):
     return (
         await operation.execute(
             CreateInquiryInput(user.id, str(form.request_id), form.subject, form.body)
@@ -136,8 +130,7 @@ async def create(
     responses=error_responses("INQUIRY_NOT_FOUND"),
 )
 @inject
-async def detail(inquiry_id: int, response: Response, user: CurrentUser, *, operation: GetInquiry):
-    response.headers["Cache-Control"] = "no-store"
+async def detail(inquiry_id: int, user: CurrentUser, *, operation: GetInquiry):
     return (await operation.execute(GetInquiryInput(inquiry_id, user.id, user.role))).detail
 
 
@@ -154,12 +147,10 @@ async def detail(inquiry_id: int, response: Response, user: CurrentUser, *, oper
 async def reply(
     inquiry_id: int,
     form: InquiryReply,
-    response: Response,
     user: CurrentUser,
     *,
     operation: ReplyToInquiry,
 ):
-    response.headers["Cache-Control"] = "no-store"
     return (
         await operation.execute(
             ReplyToInquiryInput(inquiry_id, user.id, user.role, str(form.request_id), form.body)
@@ -176,10 +167,8 @@ async def reply(
 async def change_status(
     inquiry_id: int,
     form: InquiryStatusForm,
-    response: Response,
     user: AdminUser,
     *,
     operation: ChangeStatus,
 ):
-    response.headers["Cache-Control"] = "no-store"
     return (await operation.execute(ChangeStatusInput(inquiry_id, form.status.value))).detail

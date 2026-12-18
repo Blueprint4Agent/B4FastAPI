@@ -3,7 +3,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import wraps
 from inspect import Parameter, signature
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 from fastapi import Request, Response
 from fastapi.responses import RedirectResponse
@@ -117,6 +117,26 @@ def with_refresh_cookies(
     return run
 
 
-def clear_refresh_cookies(response: Response) -> None:
-    for name in refresh_cookie_names():
-        response.delete_cookie(name, path=cookie_path())
+Result = TypeVar("Result")
+
+
+def clear_refresh_cookies(
+    handler: Callable[..., Awaitable[Result]],
+) -> Callable[..., Awaitable[Result]]:
+    """Expire both cookies after logout or account deletion succeeds."""
+    public = signature(handler)
+
+    @wraps(handler)
+    async def run(*args, response: Response, **kwargs) -> Result:
+        result = await handler(*args, **kwargs)
+        for name in refresh_cookie_names():
+            response.delete_cookie(name, path=cookie_path())
+        return result
+
+    run.__signature__ = public.replace(
+        parameters=[
+            *public.parameters.values(),
+            Parameter("response", Parameter.KEYWORD_ONLY, annotation=Response),
+        ]
+    )
+    return run

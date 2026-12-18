@@ -143,10 +143,8 @@ async def update_me(
 async def request_password_change_code(
     language: AppLanguage, current_user: SessionUser, *, operation: RequestPasswordChangeCode
 ) -> VerificationCodeResponse:
-    expires, retry = (
-        await operation.execute(RequestPasswordChangeCodeInput(current_user.id, language))
-    ).window
-    return VerificationCodeResponse(expires_in=expires, retry_after=retry)
+    result = await operation.execute(RequestPasswordChangeCodeInput(current_user.id, language))
+    return VerificationCodeResponse.from_window(result.window)
 
 
 @router.post(
@@ -273,10 +271,8 @@ async def delete_profile_photo(current_user: CurrentUser, *, operation: DeletePh
 async def request_deletion_code(
     language: PreferredLanguage, current_user: SessionUser, *, operation: RequestAccountDeletionCode
 ) -> VerificationCodeResponse:
-    expires, retry = (
-        await operation.execute(RequestAccountDeletionCodeInput(current_user.id, language))
-    ).window
-    return VerificationCodeResponse(expires_in=expires, retry_after=retry)
+    result = await operation.execute(RequestAccountDeletionCodeInput(current_user.id, language))
+    return VerificationCodeResponse.from_window(result.window)
 
 
 @router.delete(
@@ -292,11 +288,11 @@ async def request_deletion_code(
         "LAST_ADMIN_REQUIRED",
     ),
 )
+@clear_refresh_cookies
 @inject
 async def delete_me(
     form: DeleteAccountForm,
     language: AcceptLanguage,
-    response: Response,
     current_user: SessionUser,
     *,
     operation: DeleteAccount,
@@ -306,4 +302,3 @@ async def delete_me(
             user_id=current_user.id, email=form.email, code=form.code, language=language
         )
     )
-    clear_refresh_cookies(response)

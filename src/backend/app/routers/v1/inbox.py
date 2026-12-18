@@ -1,9 +1,10 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from app.http.dependencies.authentication import CurrentUser
+from app.http.dependencies.cache import no_store
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery
 from app.http.openapi import error_responses
 from app.injection import inject
@@ -44,37 +45,31 @@ class InboxReadAllForm(RequestModel):
     through_id: int = Field(ge=0)
 
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(no_store)])
 
 
 @router.get("", response_model=InboxPage)
 @inject
 async def list_notifications(
     user: CurrentUser,
-    response: Response,
     page: PageQuery = 1,
     page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
     unread_only: bool = False,
     *,
     operation: ListItems,
 ):
-    response.headers["Cache-Control"] = "no-store"
     return await operation.execute(ListItemsInput(user.id, page, page_size, unread_only))
 
 
 @router.get("/summary", response_model=InboxSummary)
 @inject
-async def summary(response: Response, user: CurrentUser, *, operation: GetSummary):
-    response.headers["Cache-Control"] = "no-store"
+async def summary(user: CurrentUser, *, operation: GetSummary):
     return (await operation.execute(GetSummaryInput(user.id))).summary
 
 
 @router.post("/read-all", response_model=InboxSummary)
 @inject
-async def read_all(
-    form: InboxReadAllForm, response: Response, user: CurrentUser, *, operation: ReadAll
-):
-    response.headers["Cache-Control"] = "no-store"
+async def read_all(form: InboxReadAllForm, user: CurrentUser, *, operation: ReadAll):
     return (await operation.execute(ReadAllInput(user.id, form.through_id))).summary
 
 
@@ -84,17 +79,13 @@ async def read_all(
     responses=error_responses("INBOX_NOT_FOUND"),
 )
 @inject
-async def read(notification_id: int, response: Response, user: CurrentUser, *, operation: ReadItem):
-    response.headers["Cache-Control"] = "no-store"
+async def read(notification_id: int, user: CurrentUser, *, operation: ReadItem):
     return (await operation.execute(ReadItemInput(user.id, notification_id))).item
 
 
 @router.post("/read-selected", response_model=InboxSummary)
 @inject
-async def read_selected(
-    form: InboxSelectionForm, response: Response, user: CurrentUser, *, operation: UpdateSelected
-):
-    response.headers["Cache-Control"] = "no-store"
+async def read_selected(form: InboxSelectionForm, user: CurrentUser, *, operation: UpdateSelected):
     return (
         await operation.execute(
             UpdateSelectedInput(user.id, tuple(form.notification_ids), remove=False)
@@ -105,9 +96,8 @@ async def read_selected(
 @router.delete("/selected", response_model=InboxSummary)
 @inject
 async def delete_selected(
-    form: InboxSelectionForm, response: Response, user: CurrentUser, *, operation: UpdateSelected
+    form: InboxSelectionForm, user: CurrentUser, *, operation: UpdateSelected
 ):
-    response.headers["Cache-Control"] = "no-store"
     return (
         await operation.execute(
             UpdateSelectedInput(user.id, tuple(form.notification_ids), remove=True)

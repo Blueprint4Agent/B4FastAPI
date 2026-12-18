@@ -94,7 +94,15 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
    Keep request and response schemas local. Inherit JSON request models from `RequestModel` to reject unknown fields. Declare named response models for JSON acknowledgements. Pass public error codes to
    `error_responses` on the route. Do not add a forwarding action.
    HTTP dependencies and redirect destinations can use dedicated helpers.
-3. Must not contain domain business orchestration logic
+3. Keep business orchestration in use cases. In `app/routers/v1/`, every top-level
+   function must be a public endpoint decorated on a local `APIRouter`. This applies
+   to sync and async functions. Request validators and model methods stay on their classes.
+4. Place router-specific shared helpers in `app/routers/common/`. Keep imports explicit
+   in the architecture checker. Only the OAuth router imports `urls.oauth_callback_uri`.
+   Pass the provider string so the helper stays independent of endpoint types. Put shared
+   response conversions on the response model, such as `VerificationCodeResponse.from_window`.
+5. Use `Depends(no_store)` at router level when every endpoint needs it, or on
+   individual routes in mixed groups. Streaming and binary responses set their own headers.
 
 - `app/usecases/` and `app/modules/`
 1. Use case constructors declare module interfaces. Modules enforce policy and use their own repository or adapter ports.
@@ -108,6 +116,8 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
   `remember_me` output. JSON handlers return the output for response-model filtering.
   OAuth pairs its success redirect and output in `RefreshRedirect`. Plain failure
   redirects and exceptions issue no cookies. Leave the form token endpoint undecorated.
+  Apply `@clear_refresh_cookies` above `@inject` on logout and account deletion.
+  It supplies the response and expires the cookies only after the operation succeeds.
   The reader in `dependencies/cookies.py` shares only `refresh_cookie_names`.
 - `app/cli/` contains role management, notification recovery and OpenAPI export commands.
 
@@ -306,7 +316,7 @@ call or framework type alone is not evidence that a new module is needed.
   workflows that combine user lookup, authentication/session issuance or provider
   decisions belong in use cases. Handlers parse and render HTTP.
 - Routers may directly use pure technical/transport utilities: random session ID
-  generation, cookie helpers, language/header parsing, URL construction,
+  generation, cookie decorators, language/header parsing, URL construction,
   and error-response builders. Do not add forwarding layers just to wrap these.
   Core imports are reviewed by their responsibility, not prohibited by directory.
 - Route guards in `app/http/dependencies/authentication.py` pass the authenticated role and requested permission

@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends
 
+from app.http.dependencies.cache import no_store
 from app.http.dependencies.query import DEFAULT_PAGE_SIZE, PageQuery, PageSizeQuery, SearchQuery
 from app.http.openapi import error_responses
 from app.injection import inject
@@ -12,7 +13,7 @@ from app.usecases.admin.demo_users import Input as ListDemoUsersInput, ListDemoU
 
 DEMO_ERRORS = ("ADMIN_DEMO_DISABLED", "ADMIN_DEMO_FAILED")
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(no_store)])
 
 
 @router.get(
@@ -23,7 +24,6 @@ router = APIRouter()
 )
 @inject
 async def demo_users(
-    response: Response,
     page: PageQuery = 1,
     page_size: PageSizeQuery = DEFAULT_PAGE_SIZE,
     search: SearchQuery = "",
@@ -32,7 +32,6 @@ async def demo_users(
     *,
     operation: ListDemoUsers,
 ):
-    response.headers["Cache-Control"] = "no-store"
     return (
         await operation.execute(
             ListDemoUsersInput(
@@ -53,6 +52,5 @@ async def demo_users(
     responses=error_responses(*DEMO_ERRORS),
 )
 @inject
-async def demo_status(response: Response, *, operation: GetDemoStatus):
-    response.headers["Cache-Control"] = "no-store"
+async def demo_status(*, operation: GetDemoStatus):
     return (await operation.execute(GetDemoStatusInput())).result
