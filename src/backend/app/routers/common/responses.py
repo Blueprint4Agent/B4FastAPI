@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Generic, TypeVar
+from typing import Generic, Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -35,6 +35,11 @@ class UserResponse(BaseModel):
 class VerificationCodeResponse(BaseModel):
     expires_in: int
     retry_after: int
+
+    @classmethod
+    def from_window(cls, window: tuple[int, int]) -> Self:
+        expires_in, retry_after = window
+        return cls(expires_in=expires_in, retry_after=retry_after)
 
 
 class MessageResponse(BaseModel):

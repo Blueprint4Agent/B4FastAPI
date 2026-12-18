@@ -20,6 +20,12 @@ The app mounts [the v1 router](../src/backend/app/routers/v1/router.py) at
 administrator status and demo endpoints. Python filenames use underscores for
 hyphenated URL segments such as `api-keys`.
 
+Keep top-level functions in `routers/v1/` limited to public endpoints. Share URL
+construction in [routers/common/urls.py](../src/backend/app/routers/common/urls.py)
+and response conversions on [shared models](../src/backend/app/routers/common/responses.py).
+HTTP dependencies own common cache headers. Response decorators issue or expire
+refresh cookies on successful operations.
+
 The router owns its Pydantic form, response schema and public error examples.
 Use cases do not declare HTTP errors. OpenAPI derives authentication errors from the
 FastAPI dependency tree, including nested admin and directory checks.

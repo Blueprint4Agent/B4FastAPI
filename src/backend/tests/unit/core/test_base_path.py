@@ -1,5 +1,6 @@
 """Prefix-stripping proxies must preserve monolithic routing and session ownership."""
 
+import asyncio
 import json
 
 import pytest
@@ -12,6 +13,7 @@ from app.config.runtime import application_config
 from app.http.dependencies.cookies import get_refresh_cookie_value
 from app.http.frontend import validate_frontend_path
 from app.http.responses.cookies import clear_refresh_cookies, set_refresh_cookies
+from app.routers.common.urls import oauth_callback_uri
 
 
 @pytest.mark.parametrize("path", ["alpha", "//alpha", "/a//b", "/a/../b", "/a%2fb", "/a?b", "/a#b"])
@@ -65,12 +67,16 @@ def test_monolithic_prefix_routes_and_redirects(tmp_path, monkeypatch):
         }
     )
     assert (
-        str(request.url_for("oauth_callback", provider="google"))
+        oauth_callback_uri(request, "google")
         == "https://example.test/demos/alpha/api/v1/auth/oauth/google/callback"
     )
 
 
 def test_cookie_isolation_and_matching_deletion(monkeypatch):
+    @clear_refresh_cookies
+    async def logout() -> None:
+        pass
+
     issued = {}
     request = Request({"type": "http", "scheme": "https", "path": "/", "headers": []})
     for path in ("", "/demos/alpha", "/demos/beta"):
@@ -89,9 +95,12 @@ def test_cookie_isolation_and_matching_deletion(monkeypatch):
         )
         assert get_refresh_cookie_value(read_request) == ("token", "session")
         cleared = Response()
-        clear_refresh_cookies(cleared)
+        asyncio.run(logout(response=cleared))
         assert [value.split("=", 1)[0] for value in cleared.headers.getlist("set-cookie")] == names
-        assert all(f"Path={path}/;" in value for value in cleared.headers.getlist("set-cookie"))
+        assert all(
+            f"Path={path}/;" in value and "Max-Age=0" in value
+            for value in cleared.headers.getlist("set-cookie")
+        )
     assert len({name for names in issued.values() for name in names}) == 6
 
 

@@ -502,10 +502,15 @@ def test_delete_account_revokes_credentials_and_allows_fresh_signup(
         headers=headers,
     )
     assert mismatch.status_code == 400
+    assert "set-cookie" not in mismatch.headers
+    assert client.cookies["template_refresh_token"] == login["refresh_token"]
     response = client.request(
         "DELETE", "/api/v1/auth/me", json={"email": signup["email"], "code": code}, headers=headers
     )
     assert response.status_code == 204
+    assert response.content == b""
+    assert len(response.headers.get_list("set-cookie")) == 2
+    assert "template_refresh_sid" not in client.cookies
     assert "template_refresh_token" not in client.cookies
     assert client.post("/api/v1/auth/refresh", json={}).status_code == 401
     assert client.get("/api/v1/auth/me", headers=api_headers).status_code == 401

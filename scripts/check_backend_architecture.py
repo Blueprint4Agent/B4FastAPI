@@ -248,6 +248,10 @@ def modular_import_allowed(module: str, target: str) -> bool:
             within(target, "app.usecases.request_access") and len(dependency) == 5
             and dependency[-1].islower() and not dependency[-1].startswith("_")
         )
+    if within(module, "app.routers.common") and within(target, "app.routers.v1"):
+        return False
+    if module == "app.routers.common.urls":
+        return standard or target == "fastapi.Request"
     if module == V1 + "router":
         return target == "fastapi.APIRouter" or (
             target.startswith(V1) and target.removeprefix(V1) in ROUTE_WORKFLOWS
@@ -262,6 +266,10 @@ def modular_import_allowed(module: str, target: str) -> bool:
             return workflow == "admin"
         if target == "app.injection.inject":
             return True
+        if target == "app.routers.common.urls.oauth_callback_uri":
+            return workflow == "oauth"
+        if target == "app.http.responses.cookies.clear_refresh_cookies":
+            return workflow in {"session", "my_account"}
         if target == "app.http.responses.cookies.with_refresh_cookies":
             return workflow in {"sign_in", "session", "oauth"}
         if target == "app.http.responses.cookies.RefreshSession":
@@ -298,7 +306,6 @@ def modular_import_allowed(module: str, target: str) -> bool:
             "app.http.dependencies.language.AcceptLanguage",
             "app.http.responses.cookies.REFRESH_COOKIE_HEADERS",
             "app.http.responses.cookies.REFRESH_COOKIE_NAME", "app.http.responses.cookies.REFRESH_SID_COOKIE_NAME",
-            "app.http.responses.cookies.clear_refresh_cookies",
         } or within(target, "app.http.dependencies.query") or (
             module.startswith("app.routers.v1.billing.") and within(target, "app.http.dependencies.billing")
         )
@@ -428,6 +435,35 @@ def payment_adapter_leak(module: str, node: ast.AST) -> bool:
     return False
 
 
+ROUTE_METHODS = {
+    "get", "post", "put", "patch", "delete", "options", "head", "trace", "api_route", "websocket",
+}
+
+
+def non_endpoint_functions(tree: ast.Module, bindings: dict[str, str]):
+    """Only inspect module-level functions. Model methods have their own validation rules."""
+    routers = set()
+    for node in tree.body:
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)) or not isinstance(node.value, ast.Call):
+            continue
+        if qualified(node.value.func, bindings) == "fastapi.APIRouter":
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            routers.update(target.id for target in targets if isinstance(target, ast.Name))
+
+    for node in tree.body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.name.startswith("_") or not any(
+            isinstance(decorator, ast.Call)
+            and isinstance(decorator.func, ast.Attribute)
+            and decorator.func.attr in ROUTE_METHODS
+            and isinstance(decorator.func.value, ast.Name)
+            and decorator.func.value.id in routers
+            for decorator in node.decorator_list
+        ):
+            yield node
+
+
 def main() -> int:
     files = {}
     for path in sorted(APP.rglob("*.py")):
@@ -534,6 +570,12 @@ def main() -> int:
             local: target if not direct or local != target.split(".")[0] else local
             for _, target, local, direct in refs
         }
+        if module.startswith(V1):
+            for function in non_endpoint_functions(tree, bindings):
+                errors.append(
+                    f"{path.relative_to(ROOT)}:{function.lineno}: {function.name} must be a public "
+                    "APIRouter endpoint. Move shared router helpers to app.routers.common."
+                )
         if not config_owner:
             for node in ast.walk(tree):
                 if payment_adapter_leak(module, node):

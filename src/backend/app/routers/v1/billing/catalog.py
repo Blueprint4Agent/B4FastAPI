@@ -1,9 +1,10 @@
 from typing import Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.http.dependencies.authentication import CurrentUser
+from app.http.dependencies.cache import no_store
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.usecases.billing_catalog.config import GetConfig, Input as GetConfigInput
@@ -28,7 +29,7 @@ class BillingPlansResponse(BaseModel):
     prices: list[BillingPriceResponse]
 
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(no_store)])
 
 
 @router.get(
@@ -36,8 +37,7 @@ router = APIRouter()
     response_model=BillingConfigResponse,
 )
 @inject
-async def billing_config(response: Response, current_user: CurrentUser, *, operation: GetConfig):
-    response.headers["Cache-Control"] = "no-store"
+async def billing_config(current_user: CurrentUser, *, operation: GetConfig):
     return (await operation.execute(GetConfigInput())).config
 
 
@@ -47,6 +47,5 @@ async def billing_config(response: Response, current_user: CurrentUser, *, opera
     responses=error_responses("BILLING_UNAVAILABLE", "BILLING_PLAN_UNAVAILABLE"),
 )
 @inject
-async def plans(response: Response, current_user: CurrentUser, *, operation: ListPlans):
-    response.headers["Cache-Control"] = "no-store"
+async def plans(current_user: CurrentUser, *, operation: ListPlans):
     return (await operation.execute(ListPlansInput())).plans

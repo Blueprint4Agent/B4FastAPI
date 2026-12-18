@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Header, Request, Response, status
+from fastapi import APIRouter, Depends, Header, Request, status
 from pydantic import BaseModel
 
 from app.http.dependencies.authentication import CurrentUser
+from app.http.dependencies.cache import no_store
 from app.http.dependencies.cookies import CurrentRefreshCookies
 from app.http.openapi import error_responses
 from app.http.responses.cookies import (
@@ -56,17 +57,16 @@ router = APIRouter()
         },
     },
 )
+@clear_refresh_cookies
 @inject
-async def logout(
-    response: Response, current_user: CurrentUser, *, operation: Logout
-) -> MessageResponse:
+async def logout(current_user: CurrentUser, *, operation: Logout) -> MessageResponse:
     await operation.execute(LogoutInput(current_user.id))
-    clear_refresh_cookies(response)
     return MessageResponse(message="Successfully logged out.")
 
 
 @router.get(
     "/csrf",
+    dependencies=[Depends(no_store)],
     response_model=CsrfTokenResponse,
     openapi_extra={
         "security": [{"RefreshTokenCookie": [], "RefreshSessionCookie": []}],
@@ -86,12 +86,10 @@ async def logout(
 @inject
 async def csrf_token(
     cookies: CurrentRefreshCookies,
-    response: Response,
     request: Request,
     *,
     operation: BootstrapCsrf,
 ) -> CsrfTokenResponse:
-    response.headers["Cache-Control"] = "no-store"
     proof = (
         await operation.execute(
             BootstrapCsrfInput(
@@ -106,6 +104,7 @@ async def csrf_token(
 
 @router.post(
     "/refresh",
+    dependencies=[Depends(no_store)],
     response_model=RefreshResponse,
     description="Refreshes the access token and extends the existing refresh session TTL. "
     "The refresh token value is retained. Non-empty JSON fields take precedence over cookies; "
@@ -136,13 +135,11 @@ async def csrf_token(
 @inject
 async def refresh_token(
     cookies: CurrentRefreshCookies,
-    response: Response,
     form: RefreshForm | None = None,
     x_csrf_token: str | None = Header(default=None),
     *,
     operation: RefreshToken,
 ) -> RefreshSession:
-    response.headers["Cache-Control"] = "no-store"
     form = form or RefreshForm()
     return await operation.execute(
         RefreshTokenInput(
