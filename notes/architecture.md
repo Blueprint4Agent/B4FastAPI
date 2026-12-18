@@ -22,7 +22,11 @@ hyphenated URL segments such as `api-keys`.
 
 Keep top-level functions in `routers/v1/` limited to public endpoints. Share URL
 construction in [routers/common/urls.py](../src/backend/app/routers/common/urls.py).
-Return use case outputs directly when their fields match the public response.
+Use cases retain their `BaseOutput` contracts. A JSON route with an explicit
+`response_model` can omit the Python return annotation when forwarding data.
+Return the output directly when its fields match, as in CSRF bootstrap and the
+billing webhook. For a wrapped payload, return the nested value such as `.result`.
+Keep HTTP-specific work such as redirects in the HTTP layer.
 The [verification code response](../src/backend/app/routers/common/responses.py)
 exposes only `expires_in` and `retry_after` and keeps mail recipient details private.
 HTTP dependencies own common cache headers. Response decorators issue or expire

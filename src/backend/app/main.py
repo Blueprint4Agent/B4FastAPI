@@ -5,9 +5,8 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Request, status
+from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.common.logging import get_logger
@@ -233,12 +232,12 @@ def create_app() -> FastAPI:
 
     register_exception_handlers(app)
 
-    @app.get("/ping")
-    async def ping():
+    @app.get("/ping", response_model=None)
+    async def ping() -> dict[str, str]:
         return {"status": "ok", "message": "pong"}
 
     @app.get("/health/live", response_model=HealthCheckResult)
-    async def health_live():
+    async def health_live() -> HealthCheckResult:
         return HealthCheckResult(status="ok")
 
     @app.get(
@@ -251,15 +250,10 @@ def create_app() -> FastAPI:
             },
         },
     )
-    async def health_ready():
+    async def health_ready(response: Response):
         readiness = await get_readiness()
         if readiness.status != "ok":
-            return JSONResponse(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                content=ReadinessResponse.model_validate(
-                    readiness, from_attributes=True
-                ).model_dump(),
-            )
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return readiness
 
     @app.get("/config", response_model=AppConfigResponse, dependencies=[Depends(no_store)])

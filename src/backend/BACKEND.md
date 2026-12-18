@@ -100,8 +100,11 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
 4. Place router-specific shared helpers in `app/routers/common/`. Keep imports explicit
    in the architecture checker. Only the OAuth router imports `urls.oauth_callback_uri`.
    Pass the provider string so the helper stays independent of endpoint types.
-   When the output already exposes the public fields, return it directly and declare
-   the response model on the route. Test that fields used only after commit stay private.
+   Declare the public JSON schema with `response_model`. Return the use case output
+   directly when its fields match, or select the nested payload (such as `.result`)
+   when the output wraps it. Construct a response only for HTTP-specific work such as
+   adding a message, building URLs or rendering a redirect. Test that fields used
+   only after commit stay private.
 5. Use `Depends(no_store)` at router level when every endpoint needs it, or on
    individual routes in mixed groups. Streaming and binary responses set their own headers.
 
@@ -436,7 +439,12 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 - Do not use `typing.List`, `typing.Dict`, `typing.Optional`, `typing.Union`.
 - Use `Any`, `Literal`, `Annotated`, `TypeAlias` only when truly needed.
-- Public functions (router handlers, public module methods, use case methods) must declare return types.
+- Public functions, including module and use case methods, must declare return types.
+  A JSON handler with an explicit `response_model` may omit the return annotation
+  when forwarding a use case result, nested payload or dependency value. Keep a
+  meaningful protocol annotation when a decorator needs it. Avoid `object`, `Any`,
+  imports of internal use case outputs and annotations claiming a model the handler
+  never constructs. Annotate explicit responses, streams, redirects and empty returns.
 - Private module methods should also declare types whenever practical.
 
 ## Dependency direction

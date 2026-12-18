@@ -89,17 +89,14 @@ async def csrf_token(
     request: Request,
     *,
     operation: BootstrapCsrf,
-) -> CsrfTokenResponse:
-    proof = (
-        await operation.execute(
-            BootstrapCsrfInput(
-                session_id=cookies.session_id,
-                token=cookies.token,
-                requested=request.headers.get("X-CSRF-Bootstrap") == "1",
-            )
+):
+    return await operation.execute(
+        BootstrapCsrfInput(
+            session_id=cookies.session_id,
+            token=cookies.token,
+            requested=request.headers.get("X-CSRF-Bootstrap") == "1",
         )
-    ).token
-    return CsrfTokenResponse(csrf_token=proof)
+    )
 
 
 @router.post(

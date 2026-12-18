@@ -28,8 +28,7 @@ router = APIRouter()
     ),
 )
 @inject
-async def billing_webhook(request: Request, *, operation: ReceiveWebhook) -> BillingWebhookResponse:
-    result = await operation.execute(
+async def billing_webhook(request: Request, *, operation: ReceiveWebhook):
+    return await operation.execute(
         ReceiveWebhookInput(request.stream(), webhook_signature(request))
     )
-    return BillingWebhookResponse(status=result.status)

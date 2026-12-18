@@ -19,10 +19,11 @@ from app.http.exception_handlers import register_exception_handlers
 from app.http.openapi import register_openapi_contracts
 from app.http.responses.sse import encode_sse_event
 from app.infrastructure.realtime.events import build_realtime_event
-from app.main import ReadinessResponse, create_app
+from app.main import create_app
 from app.modules.user.profile.exceptions import ProfileUpdateFailed
 from app.routers.v1.auth import me
 from app.routers.v1.events import RealtimeStreamEvent
+from app.usecases.health.get_readiness import Readiness
 
 pytestmark = pytest.mark.api_test
 
@@ -108,21 +109,22 @@ def test_protected_routes_document_actual_auth_failures(contract_app, method, pa
     }
 
 
-def test_readiness_degraded_contract_matches_runtime(contract_app, monkeypatch):
-    """Scenario: unavailable dependencies produce a documented 503 readiness payload."""
+@pytest.mark.parametrize(
+    ("status", "database", "http_status"), [("ok", "ok", 200), ("degraded", "failed", 503)]
+)
+def test_readiness_contract_matches_runtime(
+    contract_app, monkeypatch, status, database, http_status
+):
+    """Both readiness outcomes share the same response model."""
+    checks = {"database": database, "redis": "ok"}
+    monkeypatch.setattr("app.main.get_readiness", AsyncMock(return_value=Readiness(status, checks)))
 
-    async def degraded():
-        return ReadinessResponse(status="degraded", checks={"database": "failed", "redis": "ok"})
-
-    # Given: dependency checks fail without contacting external services.
-    monkeypatch.setattr("app.main.get_readiness", degraded)
-    # When: readiness is requested.
     response = TestClient(contract_app).get("/health/ready")
-    # Then: the response matches the published status and model.
-    assert response.status_code == 503
-    assert response.json()["status"] == "degraded"
+
+    assert response.status_code == http_status
+    assert response.json() == {"status": status, "checks": checks}
     operation = contract_app.openapi()["paths"]["/health/ready"]["get"]
-    assert operation["responses"]["503"]["content"]["application/json"]["schema"] == {
+    assert operation["responses"][str(http_status)]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/ReadinessResponse"
     }
 

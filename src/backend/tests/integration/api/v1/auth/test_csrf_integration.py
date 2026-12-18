@@ -18,6 +18,7 @@ def test_cookie_refresh_requires_session_bound_proof(integration_client: TestCli
     assert client.get("/api/v1/auth/csrf").status_code == 403
     bootstrap = client.get("/api/v1/auth/csrf", headers={"X-CSRF-Bootstrap": "1"})
     assert bootstrap.status_code == 200
+    assert set(bootstrap.json()) == {"csrf_token"}
     proof = bootstrap.json()["csrf_token"]
     assert proof != refresh_token
     assert bootstrap.headers["cache-control"] == "no-store"
