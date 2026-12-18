@@ -17,8 +17,11 @@ router = APIRouter()
     response_model=UserRoleStatsResponse,
 )
 @inject
-async def admin_user_role_stats(_current_admin_user: DirectoryUser, *, operation: GetRoleStats):
-    return (await operation.execute(GetRoleStatsInput())).stats
+async def admin_user_role_stats(
+    _current_admin_user: DirectoryUser, *, operation: GetRoleStats
+) -> UserRoleStatsResponse:
+    output = await operation.execute(GetRoleStatsInput())
+    return UserRoleStatsResponse.model_validate(output.stats)
 
 
 @router.get(
@@ -36,15 +39,14 @@ async def admin_users(
     is_active: bool | None = Query(default=None),
     *,
     operation: ListUsers,
-):
-    return (
-        await operation.execute(
-            ListUsersInput(
-                page=page,
-                page_size=page_size,
-                search=search,
-                role=role.value if role else None,
-                is_active=is_active,
-            )
+) -> AdminUserListResponse:
+    output = await operation.execute(
+        ListUsersInput(
+            page=page,
+            page_size=page_size,
+            search=search,
+            role=role.value if role else None,
+            is_active=is_active,
         )
-    ).result
+    )
+    return AdminUserListResponse.model_validate(output.result)

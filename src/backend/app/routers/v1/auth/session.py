@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Header, Request, status
-from pydantic import BaseModel
+from pydantic import Field
 
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.cache import no_store
@@ -15,14 +15,14 @@ from app.http.responses.cookies import (
 )
 from app.injection import inject
 from app.routers.common.requests import RequestModel
-from app.routers.common.responses import MessageResponse
+from app.routers.common.responses import MessageResponse, ResponseModel
 from app.usecases.session.bootstrap_csrf import BootstrapCsrf, Input as BootstrapCsrfInput
 from app.usecases.session.logout import Input as LogoutInput, Logout
 from app.usecases.session.refresh_token import Input as RefreshTokenInput, RefreshToken
 
 
-class CsrfTokenResponse(BaseModel):
-    csrf_token: str
+class CsrfTokenResponse(ResponseModel):
+    csrf_token: str = Field(validation_alias="token", repr=False)
 
 
 class RefreshForm(RequestModel):
@@ -31,7 +31,7 @@ class RefreshForm(RequestModel):
     session_id: str | None = None
 
 
-class RefreshResponse(BaseModel):
+class RefreshResponse(ResponseModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
@@ -89,14 +89,15 @@ async def csrf_token(
     request: Request,
     *,
     operation: BootstrapCsrf,
-):
-    return await operation.execute(
+) -> CsrfTokenResponse:
+    output = await operation.execute(
         BootstrapCsrfInput(
             session_id=cookies.session_id,
             token=cookies.token,
             requested=request.headers.get("X-CSRF-Bootstrap") == "1",
         )
     )
+    return CsrfTokenResponse.model_validate(output)
 
 
 @router.post(

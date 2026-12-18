@@ -100,11 +100,13 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
 4. Place router-specific shared helpers in `app/routers/common/`. Keep imports explicit
    in the architecture checker. Only the OAuth router imports `urls.oauth_callback_uri`.
    Pass the provider string so the helper stays independent of endpoint types.
-   Declare the public JSON schema with `response_model`. Return the use case output
-   directly when its fields match, or select the nested payload (such as `.result`)
-   when the output wraps it. Construct a response only for HTTP-specific work such as
-   adding a message, building URLs or rendering a redirect. Test that fields used
-   only after commit stay private.
+   Declare the public JSON schema with `response_model` and annotate the handler
+   with the concrete model it returns. Inherit from `ResponseModel` in
+   `routers/common/responses.py` to read mappings and attributes. Call
+   `Model.model_validate(output)` or select the wrapped payload, such as
+   `Model.model_validate(output.result)`. Use `validation_alias` on the public
+   field when the internal name differs. Test that fields used only after commit
+   stay private. Keep message construction, URL generation and redirects in HTTP.
 5. Use `Depends(no_store)` at router level when every endpoint needs it, or on
    individual routes in mixed groups. Streaming and binary responses set their own headers.
 
@@ -117,7 +119,8 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
 - `app/http/responses/cookies.py` owns refresh cookie names, settings and cleanup.
   Place `@with_refresh_cookies` between the route decorator and `@inject` on login,
   refresh and the OAuth callback. Session storage and cookie expiry use the same
-  `remember_me` output. JSON handlers return the output for response-model filtering.
+  `remember_me` output. Login and refresh return `RefreshSession` so the decorator
+  can read session fields before FastAPI filters the JSON response.
   OAuth pairs its success redirect and output in `RefreshRedirect`. Plain failure
   redirects and exceptions issue no cookies. Leave the form token endpoint undecorated.
   Apply `@clear_refresh_cookies` above `@inject` on logout and account deletion.
@@ -439,12 +442,11 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 
 - Do not use `typing.List`, `typing.Dict`, `typing.Optional`, `typing.Union`.
 - Use `Any`, `Literal`, `Annotated`, `TypeAlias` only when truly needed.
-- Public functions, including module and use case methods, must declare return types.
-  A JSON handler with an explicit `response_model` may omit the return annotation
-  when forwarding a use case result, nested payload or dependency value. Keep a
-  meaningful protocol annotation when a decorator needs it. Avoid `object`, `Any`,
-  imports of internal use case outputs and annotations claiming a model the handler
-  never constructs. Annotate explicit responses, streams, redirects and empty returns.
+- Public functions, including router handlers, module and use case methods, must
+  declare return types. Keep a meaningful protocol when a decorator needs it.
+  Router annotations must describe the returned value. Avoid `object`, `Any`
+  and imports of internal use case outputs. Annotate streams, redirects and
+  empty returns explicitly.
 - Private module methods should also declare types whenever practical.
 
 ## Dependency direction

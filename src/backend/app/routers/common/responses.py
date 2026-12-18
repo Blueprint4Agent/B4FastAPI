@@ -8,14 +8,18 @@ from app.routers.common.types import KeyboardShortcuts, UserRole
 Item = TypeVar("Item")
 
 
-class PageResponse(BaseModel, Generic[Item]):
+class ResponseModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PageResponse(ResponseModel, Generic[Item]):
     items: list[Item]
     total: int
     page: int
     page_size: int
 
 
-class UserResponse(BaseModel):
+class UserResponse(ResponseModel):
     bio: str | None = None
     location: str | None = None
     has_password: bool = False
@@ -29,19 +33,17 @@ class UserResponse(BaseModel):
     is_verified: bool
     created_at: datetime
 
-    model_config = ConfigDict(from_attributes=True)
 
-
-class VerificationCodeResponse(BaseModel):
+class VerificationCodeResponse(ResponseModel):
     expires_in: int
     retry_after: int
 
 
-class MessageResponse(BaseModel):
+class MessageResponse(ResponseModel):
     message: str
 
 
-class APIKeyResponse(BaseModel):
+class APIKeyResponse(ResponseModel):
     id: int
     name: str
     key_prefix: str
@@ -51,22 +53,20 @@ class APIKeyResponse(BaseModel):
     expires_at: datetime | None = None
     revoked_at: datetime | None = None
 
-    model_config = ConfigDict(from_attributes=True)
 
-
-class BillingSetupResponse(BaseModel):
+class BillingSetupResponse(ResponseModel):
     id: str
     url: str
 
 
-class UserRoleStatsResponse(BaseModel):
+class UserRoleStatsResponse(ResponseModel):
     total_users: int
     active_users: int
     admin_users: int
     manager_users: int = 0
 
 
-class AdminUserResponse(BaseModel):
+class AdminUserResponse(ResponseModel):
     id: int
     email: str
     name: str

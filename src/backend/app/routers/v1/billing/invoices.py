@@ -1,13 +1,13 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
 
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.billing import InvoiceCursor, InvoiceId
 from app.http.dependencies.cache import no_store
 from app.http.openapi import error_responses
 from app.injection import inject
+from app.routers.common.responses import ResponseModel
 from app.usecases.billing_invoices.invoice_detail import (
     GetInvoiceDetail,
     Input as GetInvoiceDetailInput,
@@ -15,7 +15,7 @@ from app.usecases.billing_invoices.invoice_detail import (
 from app.usecases.billing_invoices.list_invoices import Input as ListInvoicesInput, ListInvoices
 
 
-class BillingInvoiceResponse(BaseModel):
+class BillingInvoiceResponse(ResponseModel):
     id: str
     number: str | None = None
     created: int
@@ -25,7 +25,7 @@ class BillingInvoiceResponse(BaseModel):
     url: str | None = None
 
 
-class BillingInvoiceLine(BaseModel):
+class BillingInvoiceLine(ResponseModel):
     description: str
     amount: int
     quantity: int | None = None
@@ -41,7 +41,7 @@ class BillingInvoiceDetail(BillingInvoiceResponse):
     lines_has_more: bool = False
 
 
-class BillingInvoicesResponse(BaseModel):
+class BillingInvoicesResponse(ResponseModel):
     items: list[BillingInvoiceResponse]
     has_more: bool
     next_cursor: str | None = None
@@ -66,10 +66,9 @@ async def billing_invoices(
     starting_after: InvoiceCursor = None,
     *,
     operation: ListInvoices,
-):
-    return (
-        await operation.execute(ListInvoicesInput(current_user.id, limit, starting_after))
-    ).result
+) -> BillingInvoicesResponse:
+    output = await operation.execute(ListInvoicesInput(current_user.id, limit, starting_after))
+    return BillingInvoicesResponse.model_validate(output.result)
 
 
 @router.get(
@@ -85,5 +84,6 @@ async def invoice_detail(
     current_user: CurrentUser,
     *,
     operation: GetInvoiceDetail,
-):
-    return (await operation.execute(GetInvoiceDetailInput(current_user.id, invoice_id))).result
+) -> BillingInvoiceDetail:
+    output = await operation.execute(GetInvoiceDetailInput(current_user.id, invoice_id))
+    return BillingInvoiceDetail.model_validate(output.result)

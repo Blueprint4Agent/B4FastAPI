@@ -141,5 +141,5 @@ def test_list_contract_does_not_expose_key_material():
         key_hash="private",
         api_key="private",
     )
-    result = APIKeysResponse.model_validate(SimpleNamespace(items=(key,)), from_attributes=True)
+    result = APIKeysResponse.model_validate(SimpleNamespace(items=(key,)))
     assert "private" not in result.model_dump_json()

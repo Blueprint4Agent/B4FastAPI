@@ -7,7 +7,6 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 
 from app.common.logging import get_logger
 from app.config.runtime import (
@@ -51,7 +50,7 @@ from app.infrastructure.observability.startup_display import (
 )
 from app.infrastructure.observability.tracing import setup_tracing
 from app.infrastructure.redis.provider import redis_manager
-from app.routers.common.responses import UserResponse
+from app.routers.common.responses import ResponseModel, UserResponse
 from app.routers.v1.events import RealtimeStreamEvent
 from app.routers.v1.router import router as v1_router
 from app.usecases.admin.demo_access import reset_demo_cache
@@ -61,11 +60,11 @@ from app.usecases.startup.client_profile import client_config
 from app.usecases.startup.initialize_billing import initialize_billing
 
 
-class HealthCheckResult(BaseModel):
+class HealthCheckResult(ResponseModel):
     status: Literal["ok"]
 
 
-class ReadinessResponse(BaseModel):
+class ReadinessResponse(ResponseModel):
     status: Literal["ok", "degraded"]
     checks: dict[str, str]
 
@@ -73,7 +72,7 @@ class ReadinessResponse(BaseModel):
 logger = get_logger("app.main")
 
 
-class AppConfigResponse(BaseModel):
+class AppConfigResponse(ResponseModel):
     api_base_path: str
     app_mode: Literal["development", "production"]
     app_layout: Literal["sidebar", "topnav", "focused"] = "sidebar"
@@ -250,17 +249,18 @@ def create_app() -> FastAPI:
             },
         },
     )
-    async def health_ready(response: Response):
+    async def health_ready(response: Response) -> ReadinessResponse:
         readiness = await get_readiness()
         if readiness.status != "ok":
             response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-        return readiness
+        return ReadinessResponse.model_validate(readiness)
 
     @app.get("/config", response_model=AppConfigResponse, dependencies=[Depends(no_store)])
-    async def config():
-        return await client_config(
+    async def config() -> AppConfigResponse:
+        output = await client_config(
             app.state.bootstrap_user.id if app.state.bootstrap_user else None
         )
+        return AppConfigResponse.model_validate(output)
 
     setup_metrics(app)
     setup_tracing(app)

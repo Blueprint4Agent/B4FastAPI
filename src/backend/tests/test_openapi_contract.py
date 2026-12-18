@@ -1,11 +1,14 @@
 """Regression checks for the public contract used by alternative backends."""
 
+import inspect
 import json
 from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from app.http.dependencies.authentication import (
@@ -17,6 +20,7 @@ from app.http.dependencies.authentication import (
 )
 from app.http.exception_handlers import register_exception_handlers
 from app.http.openapi import register_openapi_contracts
+from app.http.responses.cookies import RefreshSession
 from app.http.responses.sse import encode_sse_event
 from app.infrastructure.realtime.events import build_realtime_event
 from app.main import create_app
@@ -31,6 +35,19 @@ pytestmark = pytest.mark.api_test
 @pytest.fixture
 def contract_app():
     return create_app()
+
+
+def test_routes_declare_concrete_return_types(contract_app):
+    """Cookie decorators need the session before FastAPI filters the JSON response."""
+    for route in contract_app.routes:
+        if not isinstance(route, APIRoute) or not route.include_in_schema:
+            continue
+        annotation = inspect.signature(route.endpoint).return_annotation
+        assert annotation not in (inspect.Signature.empty, object, Any), route.path
+        if route.path in {"/api/v1/auth/login", "/api/v1/auth/refresh"}:
+            assert annotation is RefreshSession, route.path
+        elif route.response_model is not None:
+            assert annotation is route.response_model, route.path
 
 
 def test_v1_route_groups_are_mounted_once(contract_app):
@@ -489,8 +506,6 @@ def test_unknown_domain_error_is_sanitized(error_app):
 
 
 def test_login_declares_errors_on_fastapi_route(contract_app):
-    from fastapi.routing import APIRoute
-
     route = next(route for route in contract_app.routes if route.path == "/api/v1/auth/login")
     assert type(route) is APIRoute
     examples = route.responses[401]["content"]["application/json"]["examples"]

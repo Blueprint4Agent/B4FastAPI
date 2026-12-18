@@ -1,13 +1,13 @@
 from fastapi import APIRouter, Request
-from pydantic import BaseModel
 
 from app.http.dependencies.billing import WEBHOOK_REQUEST, webhook_signature
 from app.http.openapi import error_responses
 from app.injection import inject
+from app.routers.common.responses import ResponseModel
 from app.usecases.billing_webhook.receive import Input as ReceiveWebhookInput, ReceiveWebhook
 
 
-class BillingWebhookResponse(BaseModel):
+class BillingWebhookResponse(ResponseModel):
     status: str
 
 
@@ -28,7 +28,8 @@ router = APIRouter()
     ),
 )
 @inject
-async def billing_webhook(request: Request, *, operation: ReceiveWebhook):
-    return await operation.execute(
+async def billing_webhook(request: Request, *, operation: ReceiveWebhook) -> BillingWebhookResponse:
+    output = await operation.execute(
         ReceiveWebhookInput(request.stream(), webhook_signature(request))
     )
+    return BillingWebhookResponse.model_validate(output)

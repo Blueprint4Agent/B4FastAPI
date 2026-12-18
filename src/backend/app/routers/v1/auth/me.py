@@ -114,8 +114,8 @@ router = APIRouter()
 
 
 @router.get("/me", response_model=UserResponse)
-async def me(current_user: CurrentUser):
-    return current_user
+async def me(current_user: CurrentUser) -> UserResponse:
+    return UserResponse.model_validate(current_user)
 
 
 @router.patch(
@@ -126,10 +126,11 @@ async def me(current_user: CurrentUser):
 @inject
 async def update_me(
     form: UpdateProfileForm, current_user: CurrentUser, *, operation: UpdateProfile
-):
-    return await operation.execute(
+) -> UserResponse:
+    output = await operation.execute(
         UpdateProfileInput(current_user.id, form.model_dump(exclude_unset=True))
     )
+    return UserResponse.model_validate(output)
 
 
 @router.post(
@@ -142,8 +143,9 @@ async def update_me(
 @inject
 async def request_password_change_code(
     language: AppLanguage, current_user: SessionUser, *, operation: RequestPasswordChangeCode
-):
-    return await operation.execute(RequestPasswordChangeCodeInput(current_user.id, language))
+) -> VerificationCodeResponse:
+    output = await operation.execute(RequestPasswordChangeCodeInput(current_user.id, language))
+    return VerificationCodeResponse.model_validate(output)
 
 
 @router.post(
@@ -216,8 +218,9 @@ async def change_password(
 @inject
 async def upload_profile_photo(
     request: Request, current_user: CurrentUser, *, operation: UploadPhoto
-):
-    return await operation.execute(UploadPhotoInput(current_user.id, request.stream()))
+) -> UserResponse:
+    output = await operation.execute(UploadPhotoInput(current_user.id, request.stream()))
+    return UserResponse.model_validate(output)
 
 
 @router.get(
@@ -253,8 +256,11 @@ async def read_profile_photo(
     responses=error_responses(*WRITE_PHOTO_ERRORS),
 )
 @inject
-async def delete_profile_photo(current_user: CurrentUser, *, operation: DeletePhoto):
-    return await operation.execute(DeletePhotoInput(current_user.id))
+async def delete_profile_photo(
+    current_user: CurrentUser, *, operation: DeletePhoto
+) -> UserResponse:
+    output = await operation.execute(DeletePhotoInput(current_user.id))
+    return UserResponse.model_validate(output)
 
 
 @router.post(
@@ -269,8 +275,9 @@ async def delete_profile_photo(current_user: CurrentUser, *, operation: DeletePh
 @inject
 async def request_deletion_code(
     language: PreferredLanguage, current_user: SessionUser, *, operation: RequestAccountDeletionCode
-):
-    return await operation.execute(RequestAccountDeletionCodeInput(current_user.id, language))
+) -> VerificationCodeResponse:
+    output = await operation.execute(RequestAccountDeletionCodeInput(current_user.id, language))
+    return VerificationCodeResponse.model_validate(output)
 
 
 @router.delete(

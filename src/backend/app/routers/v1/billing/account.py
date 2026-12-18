@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, status
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BeforeValidator, ConfigDict, Field
 
 from app.http.dependencies.authentication import CurrentUser
 from app.http.dependencies.billing import CheckoutId, IntentId, MethodCursor, MethodId
@@ -9,7 +9,7 @@ from app.http.dependencies.cache import no_store
 from app.http.openapi import error_responses
 from app.injection import inject
 from app.routers.common.requests import BillingSetupForm, EmailInput, RequestModel
-from app.routers.common.responses import BillingSetupResponse
+from app.routers.common.responses import BillingSetupResponse, ResponseModel
 from app.usecases.billing_account.card_setup_status import (
     CardSetupStatus,
     Input as CardSetupStatusInput,
@@ -29,13 +29,13 @@ from app.usecases.billing_account.setup_status import Input as SetupStatusInput,
 from app.usecases.billing_account.update_profile import Input as UpdateProfileInput, UpdateProfile
 
 
-class BillingSetupStatusResponse(BaseModel):
+class BillingSetupStatusResponse(ResponseModel):
     id: str
     status: Literal["open", "complete", "expired"]
     registered: bool
 
 
-class BillingPaymentMethodResponse(BaseModel):
+class BillingPaymentMethodResponse(ResponseModel):
     id: str
     type: Literal["card", "link"]
     brand: str | None = None
@@ -44,7 +44,7 @@ class BillingPaymentMethodResponse(BaseModel):
     exp_year: int | None = None
 
 
-class BillingPaymentMethodsResponse(BaseModel):
+class BillingPaymentMethodsResponse(ResponseModel):
     items: list[BillingPaymentMethodResponse]
     has_more: bool
     next_cursor: str | None = None
@@ -71,16 +71,16 @@ class BillingMethodForm(BillingSetupForm):
     action: Literal["default", "remove"]
 
 
-class BillingCardSetupResponse(BaseModel):
+class BillingCardSetupResponse(ResponseModel):
     id: str
     client_secret: str
 
 
-class BillingCardSetupStatus(BaseModel):
+class BillingCardSetupStatus(ResponseModel):
     registered: bool
 
 
-class BillingProfileResponse(BaseModel):
+class BillingProfileResponse(ResponseModel):
     email: str | None = None
     name: str | None = None
     address: list[str] = Field(default_factory=list)
@@ -103,8 +103,9 @@ router = APIRouter(dependencies=[Depends(no_store)])
 @inject
 async def create_setup(
     form: BillingSetupForm, current_user: CurrentUser, *, operation: CreateSetup
-):
-    return (await operation.execute(CreateSetupInput(current_user.id, str(form.request_id)))).result
+) -> BillingSetupResponse:
+    output = await operation.execute(CreateSetupInput(current_user.id, str(form.request_id)))
+    return BillingSetupResponse.model_validate(output.result)
 
 
 @router.get(
@@ -118,8 +119,9 @@ async def setup_status(
     current_user: CurrentUser,
     *,
     operation: SetupStatus,
-):
-    return (await operation.execute(SetupStatusInput(current_user.id, session_id))).result
+) -> BillingSetupStatusResponse:
+    output = await operation.execute(SetupStatusInput(current_user.id, session_id))
+    return BillingSetupStatusResponse.model_validate(output.result)
 
 
 @router.get(
@@ -135,12 +137,11 @@ async def list_payment_methods(
     starting_after: MethodCursor = None,
     *,
     operation: ListPaymentMethods,
-):
-    return (
-        await operation.execute(
-            ListPaymentMethodsInput(current_user.id, method_type, limit, starting_after)
-        )
-    ).result
+) -> BillingPaymentMethodsResponse:
+    output = await operation.execute(
+        ListPaymentMethodsInput(current_user.id, method_type, limit, starting_after)
+    )
+    return BillingPaymentMethodsResponse.model_validate(output.result)
 
 
 @router.get(
@@ -149,8 +150,11 @@ async def list_payment_methods(
     responses=error_responses(*BILLING_ERRORS, "BILLING_RECONCILIATION_REQUIRED"),
 )
 @inject
-async def billing_profile(current_user: CurrentUser, *, operation: GetProfile):
-    return (await operation.execute(GetProfileInput(current_user.id))).result
+async def billing_profile(
+    current_user: CurrentUser, *, operation: GetProfile
+) -> BillingProfileResponse:
+    output = await operation.execute(GetProfileInput(current_user.id))
+    return BillingProfileResponse.model_validate(output.result)
 
 
 @router.put(
@@ -165,18 +169,17 @@ async def billing_profile(current_user: CurrentUser, *, operation: GetProfile):
 @inject
 async def update_billing_profile(
     form: BillingProfileForm, current_user: CurrentUser, *, operation: UpdateProfile
-):
-    return (
-        await operation.execute(
-            UpdateProfileInput(
-                current_user.id,
-                str(form.request_id),
-                form.email,
-                form.name,
-                form.address.model_dump(),
-            )
+) -> BillingProfileResponse:
+    output = await operation.execute(
+        UpdateProfileInput(
+            current_user.id,
+            str(form.request_id),
+            form.email,
+            form.name,
+            form.address.model_dump(),
         )
-    ).result
+    )
+    return BillingProfileResponse.model_validate(output.result)
 
 
 @router.post(
@@ -196,12 +199,11 @@ async def manage_billing_method(
     current_user: CurrentUser,
     *,
     operation: ManageMethod,
-):
-    return (
-        await operation.execute(
-            ManageMethodInput(current_user.id, method_id, str(form.request_id), form.action)
-        )
-    ).result
+) -> BillingProfileResponse:
+    output = await operation.execute(
+        ManageMethodInput(current_user.id, method_id, str(form.request_id), form.action)
+    )
+    return BillingProfileResponse.model_validate(output.result)
 
 
 @router.post(
@@ -217,10 +219,9 @@ async def manage_billing_method(
 @inject
 async def create_card_setup(
     form: BillingSetupForm, current_user: CurrentUser, *, operation: CreateCardSetup
-):
-    return (
-        await operation.execute(CreateCardSetupInput(current_user.id, str(form.request_id)))
-    ).result
+) -> BillingCardSetupResponse:
+    output = await operation.execute(CreateCardSetupInput(current_user.id, str(form.request_id)))
+    return BillingCardSetupResponse.model_validate(output.result)
 
 
 @router.get(
@@ -234,5 +235,6 @@ async def card_setup_status(
     current_user: CurrentUser,
     *,
     operation: CardSetupStatus,
-):
-    return (await operation.execute(CardSetupStatusInput(current_user.id, intent_id))).result
+) -> BillingCardSetupStatus:
+    output = await operation.execute(CardSetupStatusInput(current_user.id, intent_id))
+    return BillingCardSetupStatus.model_validate(output.result)

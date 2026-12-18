@@ -410,6 +410,13 @@ def test_keyboard_shortcuts_reject_anonymous_updates(sample_user):
     assert response.json()["detail"]["error"] == "INVALID_TOKEN"
 
 
+def test_csrf_response_maps_the_internal_token_to_the_public_field():
+    output = SimpleNamespace(token="test-proof", session_id="private")
+    response = session.CsrfTokenResponse.model_validate(output)
+    assert response.model_dump(by_alias=True) == {"csrf_token": "test-proof"}
+    assert "test-proof" not in repr(response)
+
+
 def test_login_contract_reads_nested_attributes_and_excludes_private_fields(sample_user):
     from app.routers.v1.auth.login import LoginResponse
 
@@ -417,7 +424,7 @@ def test_login_contract_reads_nested_attributes_and_excludes_private_fields(samp
     result = SimpleNamespace(
         user=user, access_token="access", refresh_token="refresh", session_id="private"
     )
-    data = LoginResponse.model_validate(result, from_attributes=True).model_dump()
+    data = LoginResponse.model_validate(result).model_dump()
     assert data["user"] == sample_user.model_dump()
     assert set(data) == {"user", "access_token", "refresh_token", "token_type"}
 
