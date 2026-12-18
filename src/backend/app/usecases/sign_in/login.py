@@ -30,6 +30,7 @@ class Output(BaseOutput):
     session_id: str = field(repr=False)
     access_token: str = field(repr=False)
     refresh_token: str = field(repr=False)
+    remember_me: bool
 
 
 class Login(BaseUseCase[Input, Output]):
@@ -72,9 +73,10 @@ class Login(BaseUseCase[Input, Output]):
             session_id=issued.session_id,
             access_token=issued.access_token,
             refresh_token=issued.refresh_token,
+            remember_me=data.remember_me,
         )
 
     async def after_commit(self, data: Input, result: Output) -> None:
         await self._session.store(
-            result.user.id, result.session_id, result.refresh_token, data.remember_me
+            result.user.id, result.session_id, result.refresh_token, result.remember_me
         )

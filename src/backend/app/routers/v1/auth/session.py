@@ -8,8 +8,9 @@ from app.http.responses.cookies import (
     REFRESH_COOKIE_HEADERS,
     REFRESH_COOKIE_NAME,
     REFRESH_SID_COOKIE_NAME,
+    RefreshSession,
     clear_refresh_cookies,
-    set_refresh_cookies,
+    with_refresh_cookies,
 )
 from app.injection import inject
 from app.routers.common.requests import RequestModel
@@ -131,18 +132,19 @@ async def csrf_token(
         status.HTTP_200_OK: {"headers": REFRESH_COOKIE_HEADERS},
     },
 )
+@with_refresh_cookies
 @inject
 async def refresh_token(
     cookies: CurrentRefreshCookies,
-    request: Request,
     response: Response,
     form: RefreshForm | None = None,
     x_csrf_token: str | None = Header(default=None),
     *,
     operation: RefreshToken,
-):
+) -> RefreshSession:
+    response.headers["Cache-Control"] = "no-store"
     form = form or RefreshForm()
-    result = await operation.execute(
+    return await operation.execute(
         RefreshTokenInput(
             session_id=form.session_id,
             refresh_token=form.refresh_token,
@@ -152,12 +154,3 @@ async def refresh_token(
             csrf=x_csrf_token,
         )
     )
-    response.headers["Cache-Control"] = "no-store"
-    set_refresh_cookies(
-        response=response,
-        request=request,
-        refresh_token=result.refresh_token,
-        refresh_session_id=result.session_id,
-        remember_me=result.remember_me,
-    )
-    return result

@@ -102,7 +102,13 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
 3. Directory and Identity read separate projections in one transaction. The demo policy masks identifiers, rounds dates to UTC days and removes connection addresses before caching. Only aliases are searchable.
 4. Concurrent reads share a 30-second snapshot per process. Check demo access before and after loading. Clear snapshots at startup and shutdown.
 
-- `app/http/responses/cookies.py` owns refresh cookie names, settings and cleanup. The reader in `dependencies/cookies.py` shares only `refresh_cookie_names`.
+- `app/http/responses/cookies.py` owns refresh cookie names, settings and cleanup.
+  Place `@with_refresh_cookies` between the route decorator and `@inject` on login,
+  refresh and the OAuth callback. Session storage and cookie expiry use the same
+  `remember_me` output. JSON handlers return the output for response-model filtering.
+  OAuth pairs its success redirect and output in `RefreshRedirect`. Plain failure
+  redirects and exceptions issue no cookies. Leave the form token endpoint undecorated.
+  The reader in `dependencies/cookies.py` shares only `refresh_cookie_names`.
 - `app/cli/` contains role management, notification recovery and OpenAPI export commands.
 
 - `app/usecases/startup/` and `app/modules/billing/operations/`

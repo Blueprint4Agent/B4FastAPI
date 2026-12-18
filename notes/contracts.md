@@ -90,7 +90,8 @@ pass the same behavioral scenarios; publishing this file alone is insufficient.
   See [CSRF protection](authentication.md) for lifecycle and rollout requirements.
 - Successful refresh issues an access token, retains the existing refresh token
   and SID, extends server TTL, and reissues cookies according to the stored
-  remember-me setting. This is **not refresh-token rotation**.
+  remember-me setting. This is **not refresh-token rotation**. Failed refresh
+  requests leave the existing cookies unchanged.
 - Logout invalidates **all refresh sessions for that user** and expires both
   cookies. Previously issued JWT access tokens are not revoked by logout.
 - `/auth/token` accepts OAuth2 form data for token tooling. It returns tokens but
@@ -138,9 +139,6 @@ pass the same behavioral scenarios; publishing this file alone is insufficient.
 - Browser SSE reconnect currently does not guarantee a fresh REST snapshot;
   disconnected clients can miss changes. Add resource revalidation on reconnect
   before claiming loss recovery. Desktop session recovery alone is insufficient.
-- On failed refresh, the router attempts cookie deletion on its injected response,
-  but the global exception handler creates another response. Cookie deletion is
-  not currently guaranteed on this failure path.
 - Generated TypeScript is not runtime payload validation. The existing API-key
   event consumer only partially checks incoming records.
 - Spring Boot provider tests, database migration portability, and live stack switching are later work.

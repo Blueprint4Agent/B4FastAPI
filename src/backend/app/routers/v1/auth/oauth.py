@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from app.http.dependencies.client import CurrentClient
 from app.http.dependencies.language import AcceptLanguage
 from app.http.openapi import error_responses
-from app.http.responses.cookies import REFRESH_COOKIE_HEADERS, set_refresh_cookies
+from app.http.responses.cookies import REFRESH_COOKIE_HEADERS, RefreshRedirect, with_refresh_cookies
 from app.injection import inject
 from app.usecases.oauth.complete_login import (
     CompleteOAuthLogin,
@@ -83,6 +83,7 @@ async def oauth_start(
 @router.get(
     "/oauth/{provider}/callback",
     name="oauth_callback",
+    response_model=None,
     response_class=RedirectResponse,
     status_code=status.HTTP_307_TEMPORARY_REDIRECT,
     responses={
@@ -93,6 +94,7 @@ async def oauth_start(
         }
     },
 )
+@with_refresh_cookies
 @inject
 async def oauth_callback(
     client: CurrentClient,
@@ -104,7 +106,7 @@ async def oauth_callback(
     error: str | None = Query(default=None),
     *,
     operation: CompleteOAuthLogin,
-) -> RedirectResponse:
+) -> RefreshRedirect | RedirectResponse:
     # Provider-side errors are returned as a frontend redirect, not raised as API JSON errors.
     if error:
         failure_query = urlencode({"error": error})
@@ -128,11 +130,4 @@ async def oauth_callback(
     response = RedirectResponse(
         url=result.destination, status_code=status.HTTP_307_TEMPORARY_REDIRECT
     )
-    set_refresh_cookies(
-        response=response,
-        request=request,
-        refresh_token=result.refresh_token,
-        refresh_session_id=result.session_id,
-        remember_me=True,
-    )
-    return response
+    return RefreshRedirect(response, result)
