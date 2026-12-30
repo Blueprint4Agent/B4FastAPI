@@ -13,6 +13,7 @@ FastAPI + React 블루프린트입니다. 공통 애플리케이션 구조에서
 | 포함된 기반 | 서비스별 설정 |
 | --- | --- |
 | FastAPI·SQLAlchemy·Alembic과 타입 기반 React API 클라이언트 | 도메인 로직과 운영 데이터베이스 설정 |
+| 여러 모듈의 데이터를 결합하는 [조회 전용 계층](../architecture.md#read-only-queries) | 조회별 스키마 접근 범위 지정 및 모듈별 변경 정책 유지 |
 | 계정·역할·프로필·API 키·실시간 갱신 | 이메일·OAuth·Stripe 제공자 인증정보와 설정 |
 | 공통 UI·한국어/영어·테마·컴포넌트 쇼케이스 | project.json으로 브랜드 변경, 쇼케이스는 개발 전용 |
 | Docker 패키징·readiness·영속 저장소·선택형 HTTPS | 도메인·시크릿·백업과 배포 환경별 검증 |

@@ -31,7 +31,7 @@ See the [current request flow and module layout](../../notes/architecture.md).
   See the [module layout guide](../../notes/architecture.md#finding-an-implementation).
   For example, credentials require `CredentialRepository` and `PasswordHasher`. Each implementation
   inherits its `Protocol` directly. No registration list is needed.
-- On first use, `app/injection.py` discovers implementations in module files, module infrastructure
+- On first use, `app/injection.py` discovers implementations in module files, module and query infrastructure
   and `app/infrastructure/*/provider.py`. Zero-argument `provide_*` functions supply settings snapshots and resources
   by return type. At public entry points, `@inject` resolves keyword-only protocols and use cases.
   Missing, duplicate and circular dependencies are errors. Modules and workflows must never call the
@@ -73,7 +73,7 @@ See the [current request flow and module layout](../../notes/architecture.md).
    disposal fails. Keep the bootstrap account on the individual FastAPI application's state.
 
 - `app/modules/<domain>/infrastructure/schema.py`
-1. Module infrastructure owns SQLAlchemy tables and queries. Alembic registers each schema explicitly. User owns the users and role audit tables. Identity, Credential and API Key each own their tables and use foreign keys with cascading deletes.
+1. Module infrastructure owns SQLAlchemy tables and domain-specific queries. Alembic registers each schema explicitly. User owns the users and role audit tables. Identity, Credential and API Key each own their tables and use foreign keys with cascading deletes.
 2. Profile photo persistence maps only the required user columns locally. Keep revision checks and ambiguous write recovery. Do not import another module's repository.
 3. Account owns the user lifecycle and bootstrap. Profile owns editable settings. Directory owns contact projections, operator roles and role audit. Use cases combine profile fields with password presence and provider names. Development bootstrap writes the account, login identity and welcome message in one transaction. Operator role changes retain the last-admin lock and audit.
 4. Declare Pydantic models above the endpoints that use them. Group shared HTTP models in `app/routers/common/` by requests, responses (including `PageResponse`) and shared field types. The user domain owns the profile location catalog, license and validation policy. The architecture check rejects imports from the retired services and models packages.
@@ -111,9 +111,9 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
    individual routes in mixed groups. Streaming and binary responses set their own headers.
 
 - `app/usecases/` and `app/modules/`
-1. Use case constructors declare module interfaces. Modules enforce policy and use their own repository or adapter ports.
+1. Use case constructors declare public module or query interfaces. Modules enforce policy and use their own repository or adapter ports.
 2. The admin router exposes status and two demo reads. The status module receives a system probe. The demo module owns caching, public projections and aliases. The probe reads request-scoped storage and shared health checks.
-3. Directory and Identity read separate projections in one transaction. The demo policy masks identifiers, rounds dates to UTC days and removes connection addresses before caching. Only aliases are searchable.
+3. For the public demo, Directory and Identity read separate projections in one transaction. The demo policy masks identifiers, rounds dates to UTC days and removes connection addresses before caching. Only aliases are searchable.
 4. Concurrent reads share a 30-second snapshot per process. Check demo access before and after loading. Clear snapshots at startup and shutdown.
 
 - `app/http/responses/cookies.py` owns refresh cookie names, settings and cleanup.
@@ -190,7 +190,7 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
   SQL/query builders, SQLAlchemy exceptions, or database drivers into these layers is
   prohibited for those operations, including through helpers or aliases.
 - Put SQL predicates, joins, ordering, paging, locks and ORM persistence assignments
-  in module repositories. Modules consume
+  in module repositories. Read-only projections may use query repositories as specified below. Modules consume
   results; do not move query code into a module helper to evade the rule.
 - Use `@transactional` on the use case method for atomic workflows and keep direct DB operations inside persistence adapters. A repository-owned locking context may
   span a provider call when required for consistency, but must never expose its DB
@@ -205,8 +205,26 @@ to its allowed use-case package in `ROUTE_WORKFLOWS` in the architecture checker
 - Redis operations are outside this relational boundary. Infrastructure health
   probes live in infrastructure/observability; admin engine metadata inspection is not relational CRUD.
 - Review these rules manually before implementation and completion. Existing
-  `backend-architecture-check` only checks its documented import boundaries; passing
-  it does not establish this policy. No new automated checks/tests enforce it.
+  `backend-architecture-check` checks imports and common query write calls.
+  Passing it does not establish full compliance with the persistence policy.
+
+### Read-only query boundary
+
+- For cross-module projections use `app/queries/<group>/<purpose>/`. Keep initializers empty.
+  Define a `*QueryRepository` Protocol in `interface.py`, typed results in `model.py` and
+  its direct implementation in `infrastructure/repository.py`. Define the public
+  `*QueryFailed` error in the interface when needed and translate SQL errors in the adapter. See the
+  [user directory example](../../notes/architecture.md#read-only-queries).
+- Only use cases consume public query interfaces and models. Routers, modules,
+  other queries and workers cannot call a query directly. Keep guards at the
+  request boundary and recheck write eligibility in the owning module.
+- Only the SQL adapter may import the schema classes granted to its component in
+  `QUERY_SCHEMAS`. Select explicit public columns. Never import module logic,
+  repositories, external clients or other query implementations.
+- Use `CurrentSession` inside a transactional use case. Do not open a new session,
+  lock rows, mutate ORM state, run DML, manage transactions or return ORM entities.
+  The checker restricts imports and flags common write methods. Review SQL, field
+  exposure and call paths manually because these checks cannot prove read-only behavior.
 
 ### Modular auth workflows
 
@@ -388,8 +406,8 @@ New API behavior should follow this path:
 1. Request enters `app/routers/v1/*`.
 2. Auth/session/request context is resolved through `app/http/dependencies/authentication.py`.
 3. The router calls the matching public use case.
-4. Modules request relational reads/writes through repositories; transaction infrastructure manages the shared session.
-5. The module returns a domain result or raises a domain exception.
+4. Modules use their repositories. A use case can also call a read-only query. Transaction infrastructure manages the shared session.
+5. The module or query returns its typed result. Domain failures propagate to the HTTP boundary.
 6. Router/global handlers map the result or error to the HTTP response.
 
 Routers should not shortcut this loop by embedding use case orchestration, direct DB policy, or ad hoc error response construction.
@@ -452,7 +470,7 @@ Avoid hiding long-running external calls inside request handlers when a queued t
 ## Dependency direction
 
 Routers call use case classes in their own boundary. Use cases coordinate public module
-interfaces. A module owns its repository and never imports another module's repository.
+and query interfaces. A module owns its repository and never imports another module's repository.
 See [request boundaries](../../notes/architecture.md) for list contracts and pagination.
 
 ## 4) Exception Modeling Rules (Required)
@@ -660,9 +678,9 @@ loggers. Existing error ownership, masking and LOG_LEVEL policies still apply.
 runtime settings or connecting to services. Root `make check` and change-scoped
 backend verification run it; GitHub Actions are manual-only, not required status gates.
 
-- Routers cannot import modules, infrastructure, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
+- Routers cannot import modules, queries, infrastructure, SQLAlchemy, SQLite/PostgreSQL drivers or databases.
 - Keep HTTP validation in router models and domain checks in modules. Use cases must not import routers or Pydantic.
-- Workers, modules and use cases cannot import app.routers or app.main.
+- Workers, modules, queries and use cases cannot import app.routers or app.main.
 - Absolute and relative imports, aliases and nested imports are inspected.
   __import__/importlib.import_module calls are rejected in these layers.
 
@@ -723,7 +741,7 @@ Same-email Google/GitHub/email recent accounts display once using the latest log
 `GET /api/v1/auth/admin/users` requires the current database role `admin` or `manager`.
 Development bootstrap identities follow the same role check; production rejects them. Supports `page` (1+), `page_size` (1–100, default 20),
 `search` (literal name/email substring, max 200), `role` and `is_active` filters.
-Returns newest user IDs first with filtered total and global account counts.
+ListUsers delegates to UserDirectoryQueryRepository and returns newest user IDs first with filtered total and global account counts.
 Each user has identity, role, active/verified flags, signup time, login providers
 and the latest successful login across linked identities (nullable if never recorded).
 Active means account enabled, not currently online. IPs, user agents, passwords,

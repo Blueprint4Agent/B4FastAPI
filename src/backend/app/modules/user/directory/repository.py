@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from app.common.domain.directory import AccountSummary, DirectoryPage
+from app.common.domain.directory import AccountSummary
 
 from .interface import NotificationRecipient
 
@@ -11,10 +11,6 @@ class DirectoryRepository(Protocol):
     async def contacts(self, user_ids: tuple[int, ...]) -> dict[int, tuple[str, str]]: ...
 
     async def active_admin_ids(self) -> tuple[int, ...]: ...
-
-    async def directory(
-        self, page: int, page_size: int, search: str, role: str | None, is_active: bool | None
-    ) -> DirectoryPage: ...
 
     async def role_stats(self) -> dict[str, int]: ...
 

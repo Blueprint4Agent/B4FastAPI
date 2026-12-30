@@ -1,13 +1,12 @@
 from typing import Protocol
 
-from app.common.domain.directory import LoginRecord, LoginSummary
+from app.common.domain.directory import LoginRecord
 from app.common.domain.email import Email
 
 
 class IdentityModule(Protocol):
     """Resolve login identifiers and record provider activity."""
 
-    async def login_summary(self, user_ids: tuple[int, ...]) -> dict[int, LoginSummary]: ...
     async def bootstrap_owner(self, email: str) -> int | None: ...
 
     async def register_bootstrap(self, user_id: int, email: str) -> None: ...

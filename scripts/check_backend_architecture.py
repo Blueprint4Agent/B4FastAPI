@@ -103,12 +103,55 @@ WORKFLOW_IMPORTS = {
 
 GROUPS = {"admin", "auth", "user", "notification", "billing"}
 
+# Grant schema access to individual read models, never to a whole module group.
+QUERY_SCHEMAS = {
+    "app.queries.user.directory": {
+        "app.modules.user.common.infrastructure.schema.User",
+        "app.modules.auth.identity.infrastructure.schema.AuthIdentity",
+    },
+}
+QUERY_SQL = {
+    "app.infrastructure.database.interface.CurrentSession",
+    "sqlalchemy.select", "sqlalchemy.func", "sqlalchemy.or_", "sqlalchemy.exc.SQLAlchemyError",
+}
+QUERY_WRITES = {
+    "add", "add_all", "merge", "delete", "insert", "update", "flush", "commit",
+    "rollback", "begin", "begin_nested", "with_for_update", "exec_driver_sql",
+}
+
+
+def query_import_allowed(module: str, target: str) -> bool:
+    parts = module.split(".")
+    owner = ".".join(parts[:4])
+    layer = ".".join(parts[4:])
+    if target.split(".")[0] in {"typing", "datetime", "dataclasses", "collections"}:
+        return True
+    if layer == "interface":
+        return within(target, owner + ".model") or target == "app.common.exceptions.DomainError"
+    if layer == "infrastructure.repository":
+        return (
+            within(target, owner + ".interface") or within(target, owner + ".model")
+            or target in QUERY_SQL or target in QUERY_SCHEMAS.get(owner, ())
+        )
+    return False
+
 
 def module_depth(parts: list[str]) -> int:
     return 4 if len(parts) > 2 and parts[2] in GROUPS else 3
 
 
 def modular_import_allowed(module: str, target: str) -> bool:
+    if within(module, "app.queries"):
+        return query_import_allowed(module, target)
+    if within(target, "app.queries"):
+        parts = target.split(".")
+        return (
+            within(module, "app.usecases") and len(module.split(".")) == 4
+            and len(parts) == 6 and not parts[-1].startswith("_")
+            and (parts[-2] == "model" or (
+                parts[-2] == "interface" and parts[-1].endswith(("QueryRepository", "QueryFailed"))
+            ))
+        )
     if target == "app.common.logging.report_error" and not within(module, "app.infrastructure"):
         return module.startswith("app.modules.") and (
             module.endswith(".module") or ".infrastructure." in module
@@ -229,8 +272,6 @@ def modular_import_allowed(module: str, target: str) -> bool:
         )
     ):
         return False
-    if within(module, "app.usecases.user_directory") and target == "app.modules.user.directory.exceptions.DirectoryFailed":
-        return True
     if within(module, "app.usecases.admin") and target in {
         "app.modules.admin.status.exceptions.StatusFailed", "app.modules.admin.demo.exceptions.DemoFailed",
     }:
@@ -552,6 +593,14 @@ def main() -> int:
 
     errors = []
     for path, (module, tree, refs) in files.items():
+        query = within(module, "app.queries")
+        if query:
+            layer = ".".join(module.split(".")[4:])
+            if path.name == "__init__.py":
+                if tree.body:
+                    errors.append(f"{path.relative_to(ROOT)}: query packages must stay empty")
+            elif layer not in {"interface", "model", "infrastructure.repository"}:
+                errors.append(f"{path.relative_to(ROOT)}: invalid query component layout")
         if within(module, "app.usecases.contracts") or within(module, "app.core") or within(module, "app.common.providers"):
             errors.append(f"{path.relative_to(ROOT)}: retired package")
         if (within(module, "app.modules") or within(module, "app.routers.v1")) and path.name == "__init__.py" and tree.body:
@@ -563,7 +612,7 @@ def main() -> int:
         router = within(module, "app.routers")
         lower = any(
             within(module, f"app.{layer}")
-            for layer in ("workers", "modules", "usecases")
+            for layer in ("workers", "modules", "usecases", "queries")
         )
         config_owner = module in {
             "app.config.application", "app.config.runtime",
@@ -571,7 +620,7 @@ def main() -> int:
         } or (".infrastructure." in module and module.endswith(".config"))
         restricted = any(
             within(module, "app." + layer)
-            for layer in ("services", "routers", "http", "models", "utils", "usecases", "modules")
+            for layer in ("services", "routers", "http", "models", "utils", "usecases", "modules", "queries")
         )
         bindings = {
             local: target if not direct or local != target.split(".")[0] else local
@@ -662,6 +711,8 @@ def main() -> int:
             } if router else set()
             for node in ast.walk(tree):
                 workflow_route = module.startswith(V1)
+                if query and isinstance(node, ast.Attribute) and node.attr in QUERY_WRITES:
+                    errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: queries must be read-only ({node.attr})")
                 if workflow_route and isinstance(node, ast.Attribute) and node.attr == "state":
                     errors.append(f"{path.relative_to(ROOT)}:{node.lineno}: route must not read infrastructure from app state")
                 if (workflow_route or module == AUTH_DEPS or within(module, "app.usecases")) and isinstance(node, (ast.Try, ast.TryStar, ast.Raise)) and node not in validation_errors:
