@@ -1,9 +1,8 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import func, or_, select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import func, select, text
 
-from app.common.domain.directory import AccountSummary, DirectoryPage
+from app.common.domain.directory import AccountSummary
 from app.infrastructure.database.interface import CurrentSession, OpenSession
 from app.modules.user.common.infrastructure.schema import User
 from app.modules.user.directory.infrastructure.schema import RoleChangeAudit
@@ -94,64 +93,14 @@ class SqlDirectoryRepository(DirectoryRepository):
             await db.commit()
             return user.id, previous, role
 
-    async def directory(
-        self, page: int, page_size: int, search: str, role: str | None, is_active: bool | None
-    ) -> DirectoryPage:
-        filters = []
-        if search:
-            filters.append(
-                or_(
-                    User.email.icontains(search, autoescape=True),
-                    User.name.icontains(search, autoescape=True),
-                )
-            )
-        if role is not None:
-            filters.append(User.role == role)
-        if is_active is not None:
-            filters.append(User.is_active.is_(is_active))
-
-        db = self._session()
-        total = await db.scalar(select(func.count(User.id)).where(*filters))
-        result = await db.execute(
-            select(
-                User.id,
-                User.email,
-                User.name,
-                User.role,
-                User.is_active,
-                User.is_verified,
-                User.created_at,
-            )
-            .where(*filters)
-            .order_by(User.id.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-        )
-        items = []
-        for row in result.mappings():
-            item = dict(row)
-            if item["created_at"].tzinfo is None:
-                item["created_at"] = item["created_at"].replace(tzinfo=UTC)
-            items.append(item)
-        return dict(
-            items=items,
-            total=total or 0,
-            page=page,
-            page_size=page_size,
-            summary=await self._stats(db),
-        )
-
     async def role_stats(self) -> dict[str, int]:
         async with self._connection() as db:
-            return await self._stats(db)
-
-    async def _stats(self, db: AsyncSession) -> dict[str, int]:
-        result = await db.execute(
-            select(
-                func.count(User.id).label("total_users"),
-                func.count(User.id).filter(User.is_active.is_(True)).label("active_users"),
-                func.count(User.id).filter(User.role == "admin").label("admin_users"),
-                func.count(User.id).filter(User.role == "manager").label("manager_users"),
+            result = await db.execute(
+                select(
+                    func.count(User.id).label("total_users"),
+                    func.count(User.id).filter(User.is_active.is_(True)).label("active_users"),
+                    func.count(User.id).filter(User.role == "admin").label("admin_users"),
+                    func.count(User.id).filter(User.role == "manager").label("manager_users"),
+                )
             )
-        )
-        return dict(result.mappings().one())
+            return dict(result.mappings().one())

@@ -1,6 +1,4 @@
-from datetime import UTC
-
-from app.common.domain.directory import LoginRecord, LoginSummary
+from app.common.domain.directory import LoginRecord
 from app.common.domain.email import Email
 
 from .interface import IdentityModule
@@ -10,23 +8,6 @@ from .repository import IdentityRepository
 class IdentityModuleImpl(IdentityModule):
     def __init__(self, repository: IdentityRepository):
         self._repository = repository
-
-    async def login_summary(self, user_ids: tuple[int, ...]) -> dict[int, LoginSummary]:
-        result: dict[int, LoginSummary] = {
-            uid: LoginSummary(login_providers=[], last_login_at=None) for uid in user_ids
-        }
-        for row in await self._repository.login_rows(user_ids):
-            item = result[row["user_id"]]
-            item["login_providers"].append(row["provider"])
-            at = row["last_login_at"]
-            if at is not None:
-                if at.tzinfo is None:
-                    at = at.replace(tzinfo=UTC)
-                if item["last_login_at"] is None or at > item["last_login_at"]:
-                    item["last_login_at"] = at
-        for item in result.values():
-            item["login_providers"].sort()
-        return result
 
     async def bootstrap_owner(self, email: str) -> int | None:
         return await self._repository.resolve("bootstrap", email)

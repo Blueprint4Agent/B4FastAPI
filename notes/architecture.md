@@ -5,8 +5,9 @@ Follow [backend rules](../src/backend/BACKEND.md) and the [HTTP contract](contra
 | Layer | Responsibility |
 | --- | --- |
 | HTTP and routers | Read cookies and headers, validate request shape, call a public use case and serialize its result. |
-| Use cases | Coordinate operations, transactions and outputs across modules. |
+| Use cases | Coordinate module operations, read-only queries, transactions and outputs. |
 | Modules | Own domain rules, value objects and interfaces for their repositories and adapters. |
+| Queries | Build read models from explicitly allowed schemas in the current transaction. |
 | Infrastructure | Supply shared clients and implement integration interfaces. Keep SQL and ORM writes in the owning repository. |
 
 A module must never use another module's repository. Call its public interface from the use case.
@@ -75,6 +76,42 @@ flowchart LR
    The [executor](../src/backend/app/infrastructure/transaction.py) opens the session
    for the transactional operation. Repositories access that session through adapters.
    The signup workflow runs verification and mail follow-up after commit.
+
+## Read-only queries
+
+Use a query repository when a list or report needs a projection across module
+boundaries. Keep simple reads and checks that authorize a change in the owning
+module. A use case can still compose independent results from public interfaces.
+
+```mermaid
+flowchart LR
+    Router --> ListUsers --> Query
+    Query --> Users
+    Query --> Identities
+```
+
+[ListUsers](../src/backend/app/usecases/user_directory/list_users.py) receives the
+[query protocol](../src/backend/app/queries/user/directory/interface.py) by constructor
+injection. The HTTP dependency authorizes administrators and managers. The use
+case trims the search string and runs the query inside its existing transaction.
+The [SQL adapter](../src/backend/app/queries/user/directory/infrastructure/repository.py)
+returns a [typed page](../src/backend/app/queries/user/directory/model.py).
+
+One aggregate statement computes the filtered total and global role statistics.
+A second statement pages users by descending ID before a left join to identities.
+Only user fields currently affect membership and order. If a future filter or sort
+depends on identities, apply it to a one-row-per-user projection before paging
+and apply the same filters to the count. Never sort only a returned page.
+The adapter collects sorted provider names and the latest login for each user.
+Users without identities have an empty list and a null timestamp. The public
+demo continues to mask, cache and search its own projections separately.
+
+For another query, add an empty package under `app/queries/<group>/<purpose>/`
+with `interface.py`, `model.py` and `infrastructure/repository.py`. Inherit the
+protocol directly for discovery. Declare the required schema classes in
+`QUERY_SCHEMAS` in the [checker](../scripts/check_backend_architecture.py).
+Review column exposure, authorization, duplicate joins, empty pages and read-only
+behavior. See the [backend rules](../src/backend/BACKEND.md#read-only-query-boundary).
 
 ## Transaction scope
 
@@ -192,7 +229,7 @@ These are scalar query parameters, not a request body. FastAPI rejects invalid v
 
 Extend `PageResponse[DomainItemResponse]` for a named domain response; add summary metadata where needed. It supplies `items`, `total`, `page`, `page_size` while preserving the existing admin schema name and flat JSON. Reuse generated frontend types; do not introduce handwritten copies.
 
-Repositories own searchable fields and sorting. For literal substring matching, use `icontains(search, autoescape=True)` as in `Users.list_admin_users` so `%` and `_` are literal, not caller-provided wildcards. Case matching follows the database/collation; do not promise universal Unicode equivalence. Count and rows must use the same authorization/filter predicates. Use deterministic ordering with a unique tie-breaker (admin: descending ID), then offset `(page - 1) * page_size` and limit. Do not load all rows to count or paginate. The count and page are a read-time view, not a transactionally frozen snapshot across requests.
+Repositories own searchable fields and sorting. For literal substring matching, use `icontains(search, autoescape=True)` as in `SqlUserDirectoryQueryRepository.list_users` so `%` and `_` are literal, not caller-provided wildcards. Case matching follows the database/collation; do not promise universal Unicode equivalence. Count and rows must use the same authorization/filter predicates. Use deterministic ordering with a unique tie-breaker (admin: descending ID), then offset `(page - 1) * page_size` and limit. Do not load all rows to count or paginate. The count and page are a read-time view, not a transactionally frozen snapshot across requests.
 
 An out-of-range page returns empty `items`, the actual filtered `total` and the requested `page`. The UI may clamp/refetch after success. Empty results are 200, not 404. Keep authorization before list access. Domain summaries may be global; label them separately from filtered total.
 

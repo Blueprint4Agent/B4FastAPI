@@ -10,6 +10,64 @@ from unittest.mock import patch
 import check_backend_architecture as checker
 
 
+class QueryBoundaryTests(unittest.TestCase):
+    def test_only_use_cases_consume_public_query_contracts(self):
+        allowed = checker.modular_import_allowed
+        query = "app.queries.user.directory"
+        operation = "app.usecases.user_directory.list_users"
+        port = query + ".interface.UserDirectoryQueryRepository"
+        model = query + ".model.UserDirectoryPage"
+        for target in (port, model):
+            self.assertTrue(allowed(operation, target))
+            for source in ("app.routers.v1.auth.admin", "app.modules.user.directory.module",
+                           "app.modules.user.directory.infrastructure.repository",
+                           "app.queries.admin.users.infrastructure.repository", "app.workers.billing"):
+                self.assertFalse(allowed(source, target), source)
+        self.assertFalse(allowed(operation, query + ".infrastructure.repository.SqlUserDirectoryQueryRepository"))
+        self.assertFalse(allowed(operation, query + ".interface._PrivateQueryRepository"))
+        self.assertTrue(allowed(query + ".interface", model))
+        self.assertFalse(allowed(query + ".model", port))
+
+    def test_query_schema_grants_are_local_to_the_sql_adapter(self):
+        allowed = checker.modular_import_allowed
+        query = "app.queries.user.directory"
+        adapter = query + ".infrastructure.repository"
+        for target in ("app.modules.user.common.infrastructure.schema.User",
+                       "app.modules.auth.identity.infrastructure.schema.AuthIdentity"):
+            self.assertTrue(allowed(adapter, target))
+            for source in (query + ".interface", query + ".model",
+                           "app.queries.admin.users.infrastructure.repository"):
+                self.assertFalse(allowed(source, target))
+        self.assertTrue(allowed(adapter, "app.infrastructure.database.interface.CurrentSession"))
+        for target in ("app.infrastructure.database.interface.OpenSession",
+                       "app.modules.auth.credential.infrastructure.schema.Credential",
+                       "app.modules.auth.identity.repository.IdentityRepository",
+                       "app.modules.auth.identity.interface.IdentityModule",
+                       "app.modules.auth.identity.infrastructure.repository.SqlIdentityRepository",
+                       "sqlalchemy.update", "sqlalchemy.text", "sqlalchemy", "asyncpg"):
+            self.assertFalse(allowed(adapter, target), target)
+
+    def test_query_tree_rejects_writes_and_dynamic_imports(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = root / "src/backend/app"
+            folder = app / "queries/user/directory/infrastructure"
+            folder.mkdir(parents=True)
+            path = folder / "repository.py"
+            for code, expected in (
+                ("from sqlalchemy import select as read\ndb.execute(read(User.id))", 0),
+                ("db.commit()", 1), ("db.add(row)", 1), ("session.delete(row)", 1),
+                ("select(User.id).with_for_update()", 1),
+                ("from sqlalchemy import delete as remove", 1),
+                ("__import__('app.modules.auth.identity.module')", 1),
+            ):
+                path.write_text(code)
+                with self.subTest(code=code), patch.object(checker, "ROOT", root), patch.object(
+                    checker, "APP", app
+                ), redirect_stderr(StringIO()), redirect_stdout(StringIO()):
+                    self.assertEqual(checker.main(), expected)
+
+
 class GenericSchemaBoundaryTests(unittest.TestCase):
     def test_request_layers_do_not_configure_their_own_loggers(self):
         for module in ("app.routers.v1.auth.login", "app.usecases.sign_in.login",

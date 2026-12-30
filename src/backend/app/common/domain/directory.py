@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import NotRequired, TypedDict
+from typing import TypedDict
 
 
 class AccountSummary(TypedDict):
@@ -16,16 +16,11 @@ class LoginRecord(TypedDict):
     last_login_at: datetime | None
 
 
-class LoginSummary(TypedDict):
-    login_providers: list[str]
-    last_login_at: datetime | None
-
-
 class DirectoryUser(AccountSummary):
     email: str
     name: str
-    last_login_at: NotRequired[datetime | None]
-    login_providers: NotRequired[list[str]]
+    last_login_at: datetime | None
+    login_providers: list[str]
 
 
 class DirectoryPage(TypedDict):

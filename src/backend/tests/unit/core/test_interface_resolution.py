@@ -94,6 +94,14 @@ def test_login_uses_only_declared_interfaces():
     assert container().resolve(AccountModule) is not container().resolve(AccountChangeModule)
 
 
+def test_list_users_resolves_the_directory_query():
+    from app.queries.user.directory.interface import UserDirectoryQueryRepository
+    from app.usecases.user_directory.list_users import ListUsers
+
+    operation = container().resolve(ListUsers)
+    assert operation._users is container().resolve(UserDirectoryQueryRepository)
+
+
 def test_storage_is_not_shared_across_requests():
     for client in (object(), object()):
         token = request_storage.set(client)

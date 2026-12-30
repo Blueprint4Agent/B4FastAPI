@@ -21,14 +21,6 @@ class SqlIdentityRepository(IdentityRepository):
     def _db(self) -> AsyncSession:
         return self._session()
 
-    async def login_rows(self, user_ids: tuple[int, ...]) -> list[dict]:
-        if not user_ids:
-            return []
-        rows = await self._db.execute(
-            select(Row.user_id, Row.provider, Row.last_login_at).where(Row.user_id.in_(user_ids))
-        )
-        return [dict(row) for row in rows.mappings()]
-
     async def register_bootstrap(self, user_id: int, email: str) -> None:
         self._db.add(Row(user_id=user_id, provider="bootstrap", identifier=email))
         await self._db.flush()

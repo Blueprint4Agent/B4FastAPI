@@ -1,4 +1,4 @@
-from app.common.domain.directory import AccountSummary, DirectoryPage
+from app.common.domain.directory import AccountSummary
 
 from .interface import DirectoryModule, NotificationRecipient
 from .repository import DirectoryRepository
@@ -19,11 +19,6 @@ class DirectoryModuleImpl(DirectoryModule):
 
     async def notification_recipient(self, user_id: int) -> NotificationRecipient | None:
         return await self._repository.notification_recipient(user_id)
-
-    async def directory(
-        self, page: int, page_size: int, search: str, role: str | None, is_active: bool | None
-    ) -> DirectoryPage:
-        return await self._repository.directory(page, page_size, search.strip(), role, is_active)
 
     async def role_stats(self) -> dict[str, int]:
         return await self._repository.role_stats()

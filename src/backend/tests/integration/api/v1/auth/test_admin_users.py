@@ -14,7 +14,7 @@ from tests.fixtures.payload_data import build_login_payload, build_signup_payloa
 
 @pytest.mark.primary_data
 def test_admin_directory_access_filters_and_login_metadata(integration_client):
-    """Scenario: only admins see a paginated directory with the latest linked-provider login."""
+    """Scenario: authorized operators see a paginated directory with the latest linked-provider login."""
     # Given: two users, one promoted admin, and linked provider metadata.
     client = integration_client
     endpoint = "/api/v1/auth/admin/users"
@@ -65,6 +65,10 @@ def test_admin_directory_access_filters_and_login_metadata(integration_client):
         "admin_users": 1,
         "manager_users": 0,
     }
+    assert (
+        result["summary"]
+        == client.get("/api/v1/auth/admin/user-role-stats", headers=headers).json()
+    )
     member = result["items"][0]
     assert member["email"] == "member@example.com"
     assert member["login_providers"] == ["email", "google"]
@@ -84,6 +88,9 @@ def test_admin_directory_access_filters_and_login_metadata(integration_client):
         endpoint, headers=headers, params={"search": "100%", "role": "user", "is_active": False}
     ).json()
     assert filtered["total"] == 1
+    assert filtered["summary"] == result["summary"]
+    second = client.get(endpoint, headers=headers, params={"page": 2, "page_size": 1}).json()
+    assert [item["email"] for item in second["items"]] == ["admin@example.com"]
     assert (
         client.get(endpoint, headers=headers, params={"search": "no-match"}).json()["items"] == []
     )
@@ -113,3 +120,39 @@ def test_admin_directory_access_filters_and_login_metadata(integration_client):
         {"search": "x" * 201},
     ):
         assert client.get(endpoint, headers=headers, params=params).status_code == 422
+
+
+@pytest.mark.primary_data
+def test_directory_keeps_users_without_login_identities(integration_client):
+    # Given an authorized reader and a user with no linked login method.
+    client = integration_client
+    email = "reader@example.com"
+    assert (
+        client.post("/api/v1/auth/signup", json=build_signup_payload(email=email)).status_code
+        == 200
+    )
+    asyncio.run(change_role(email, UserRole.MANAGER))
+    login = client.post("/api/v1/auth/login", json=build_login_payload(email=email))
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    async def seed_unlinked_user():
+        async with get_db() as db:
+            db.add(User(email="unlinked@example.com", name="Unlinked"))
+            await db.commit()
+
+    asyncio.run(seed_unlinked_user())
+    # When filtering by a literal substring, only the unlinked account matches.
+    endpoint = "/api/v1/auth/admin/users"
+    params = {"search": "unlinked", "page_size": 1}
+    first = client.get(endpoint, headers=headers, params=params).json()
+    second = client.get(endpoint, headers=headers, params={**params, "page": 2}).json()
+
+    # Then login details are empty and pagination never drops the global statistics.
+    (item,) = first["items"]
+    assert item["email"] == "unlinked@example.com"
+    assert item["login_providers"] == []
+    assert item["last_login_at"] is None
+    assert first["summary"]["manager_users"] == 1
+    assert first["summary"]["total_users"] == 2
+    assert second == {**first, "items": [], "page": 2, "total": 1}
+    assert first["total"] == 1

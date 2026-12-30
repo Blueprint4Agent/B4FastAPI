@@ -13,6 +13,7 @@ the product identity and domain logic to your service.
 | Included foundation | Configuration boundary |
 | --- | --- |
 | FastAPI, SQLAlchemy, Alembic and typed React API clients | Domain logic and production database settings belong to your service |
+| [Read-only queries](notes/architecture.md#read-only-queries) for cross-module lists | Grant schema access per query and keep write decisions in modules |
 | Accounts, roles, profile, API keys and realtime refresh | Email, OAuth and Stripe require provider credentials and configuration |
 | Shared UI, English/Korean text, theme and component showcase | Customize identity with project.json; showcase is development-only |
 | Docker packaging, readiness, persistent storage and optional HTTPS | Configure domain, secrets, backups and deployment-specific validation |

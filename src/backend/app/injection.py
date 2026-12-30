@@ -28,6 +28,7 @@ def _module_sources(package: str) -> Iterable[ModuleType]:
 
 def _sources() -> Iterable[ModuleType]:
     yield from _module_sources("app.modules")
+    yield from _module_sources("app.queries")
     for package in iter_modules(
         import_module("app.infrastructure").__path__, "app.infrastructure."
     ):
